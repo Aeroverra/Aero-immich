@@ -26,6 +26,13 @@ class SearchApiRepository extends ApiRepository {
         ? const Optional.absent()
         : Optional.present(filter.private.isPrivate);
 
+    // a null tagIds asks the server for assets without any tag
+    final Optional<List<String>?> tagIds = filter.display.hasNoTags
+        ? const Optional.present(null)
+        : filter.tagIds == null
+        ? const Optional.absent()
+        : Optional.present(filter.tagIds);
+
     if ((filter.context != null && filter.context!.isNotEmpty) ||
         (filter.assetId != null && filter.assetId!.isNotEmpty)) {
       return _api.searchSmart(
