@@ -612,6 +612,54 @@ describe('TimelineManager', () => {
     });
   });
 
+  describe('AssetsRestore events', () => {
+    let timelineManager: TimelineManager;
+
+    beforeEach<Context>(async ({ api }) => {
+      timelineManager = new TimelineManager();
+      api.on({ getTimeBuckets: () => ({ json: [] }) });
+
+      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+    });
+
+    afterEach(() => {
+      timelineManager.destroy();
+    });
+
+    test('puts assets restored from the trash back in the timeline', async () => {
+      await timelineManager.updateOptions({ visibility: AssetVisibility.Timeline });
+      const restored = deriveLocalDateTimeFromFileCreatedAt(
+        factory.timelineAsset({ isTrashed: false, visibility: AssetVisibility.Timeline }),
+      );
+
+      eventManager.emit('AssetsRestore', [restored]);
+
+      expect(timelineManager.assetCount).toEqual(1);
+      expect(timelineManager.months[0].getFirstAsset().id).toEqual(restored.id);
+    });
+
+    test('leaves out restored assets the timeline does not show', async () => {
+      await timelineManager.updateOptions({ visibility: AssetVisibility.Timeline });
+      const archived = deriveLocalDateTimeFromFileCreatedAt(
+        factory.timelineAsset({ isTrashed: false, visibility: AssetVisibility.Archive }),
+      );
+
+      eventManager.emit('AssetsRestore', [archived]);
+
+      expect(timelineManager.assetCount).toEqual(0);
+    });
+
+    test('does not add restored assets to the trash timeline', async () => {
+      await timelineManager.updateOptions({ isTrashed: true });
+
+      eventManager.emit('AssetsRestore', [
+        deriveLocalDateTimeFromFileCreatedAt(factory.timelineAsset({ isTrashed: false })),
+      ]);
+
+      expect(timelineManager.assetCount).toEqual(0);
+    });
+  });
+
   describe('private mode', () => {
     let timelineManager: TimelineManager;
 

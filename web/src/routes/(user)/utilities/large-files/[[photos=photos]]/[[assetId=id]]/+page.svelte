@@ -55,6 +55,14 @@
     queryClient.setQueryData(searchLargeAssetsQuery().queryKey, (assets) => assets?.filter(({ id }) => !ids.has(id)));
   };
 
+  // an undone trash reloads the list and reopens the restored asset
+  const onAssetsRestore = () => queryClient.invalidateQueries({ queryKey: searchLargeAssetsQuery().queryKey });
+
+  const onAssetReturn = async (asset: AssetResponseDto) => {
+    assetViewerManager.setAsset(asset);
+    await navigate({ targetRoute: 'current', assetId: asset.id });
+  };
+
   const onViewAsset = async (asset: AssetResponseDto) => {
     await navigate({ targetRoute: 'current', assetId: asset.id });
   };
@@ -66,8 +74,8 @@
   });
 </script>
 
-<OnEvents {onAssetsDelete} />
-<AssetViewerEvents {onAssetLeave} />
+<OnEvents {onAssetsDelete} {onAssetsRestore} />
+<AssetViewerEvents {onAssetLeave} {onAssetReturn} />
 
 <UserPageLayout title={data.meta.title} scrollbar={true}>
   <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">

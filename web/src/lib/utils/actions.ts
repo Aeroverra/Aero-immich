@@ -1,3 +1,4 @@
+import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { TimelineManager } from '#lib/managers/timeline-manager/timeline-manager.svelte.ts';
 import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
 import { deleteAssetsMutation } from '#lib/queries/asset.query.ts';
@@ -28,30 +29,52 @@ export const deleteAssets = async (
   await executeMutation(deleteAssetsMutation, [{ assetBulkDeleteDto: { ids, force } }], {
     onSuccess: () => {
       onAssetDelete(ids);
+
+      if (force) {
+        toastManager.primary(
+          { description: $t('assets_permanently_deleted_count', { values: { count: ids.length } }) },
+          { timeout: 5000 },
+        );
+        return;
+      }
+
+      // every trash can be undone, also from views that do not know how to put the assets back themselves
       toastManager.primary(
         {
-          description: force
-            ? $t('assets_permanently_deleted_count', { values: { count: ids.length } })
-            : $t('assets_trashed_count', { values: { count: ids.length } }),
-          button:
-            onUndoDelete && !force
-              ? {
-                  label: $t('undo'),
-                  color: 'secondary',
-                  onclick: () => undoDeleteAssets(onUndoDelete, assets, stackedAssetIds),
-                }
-              : undefined,
+          description: $t('assets_trashed_count', { values: { count: ids.length } }),
+          button: (close) => ({
+            label: $t('undo'),
+            color: 'secondary',
+            onclick: () => {
+              close();
+              void undoDeleteAssets(assets, stackedAssetIds, onUndoDelete);
+            },
+          }),
         },
-        { timeout: 5000 },
+        { timeout: UNDO_TOAST_TIMEOUT },
       );
     },
   });
 };
 
-const undoDeleteAssets = (onUndoDelete: OnUndoDelete, assets: TimelineAsset[], stackedAssetIds: string[]) =>
-  executeMutation(restoreAssetsMutation, [{ bulkIdsDto: { ids: [...assets.map((a) => a.id), ...stackedAssetIds] } }], {
-    onSuccess: () => onUndoDelete(assets),
+/** how long the "Undo" button of a trash toast stays clickable */
+export const UNDO_TOAST_TIMEOUT = 8000;
+
+export const undoDeleteAssets = (
+  assets: TimelineAsset[],
+  stackedAssetIds: string[] = [],
+  onUndoDelete?: OnUndoDelete,
+) => {
+  const ids = [...assets.map((a) => a.id), ...stackedAssetIds];
+  return executeMutation(restoreAssetsMutation, [{ bulkIdsDto: { ids } }], {
+    onSuccess: () => {
+      const restored = assets.map((asset) => ({ ...asset, isTrashed: false }));
+      eventManager.emit('AssetsRestore', restored);
+      onUndoDelete?.(restored);
+      toastManager.primary(get(t)('assets_restored_count', { values: { count: ids.length } }));
+    },
   });
+};
 
 /**
 Update the asset stack state in the asset store based on the provided stack response.
