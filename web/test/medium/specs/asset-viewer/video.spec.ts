@@ -88,6 +88,31 @@ test.describe('video viewer', () => {
     await expect(panel.getByText('video_bookmark_untitled')).toBeVisible();
   });
 
+  test('says whether the transcoded copy or the original file plays', async ({ page, data, app }) => {
+    const transcoded = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000, hasEncodedVideo: true });
+    const original = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000, hasEncodedVideo: false });
+    data.addAssets([transcoded, original]);
+    const label = page.getByTestId('video-playback-source');
+
+    await page.goto(Route.viewAsset({ id: transcoded.id }));
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(false);
+    await expect(label).toContainText('video_source_transcoded');
+    await expect(label).toHaveAttribute('title', 'video_source_transcoded_description');
+
+    await page.goto(Route.viewAsset({ id: original.id }));
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(false);
+    await expect(label).toContainText('video_source_original');
+  });
+
+  test('has no playback source label when the server does not say', async ({ page, data, app }) => {
+    const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
+    data.addAssets(video);
+
+    await page.goto(Route.viewAsset({ id: video.id }));
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(false);
+    await expect(page.getByTestId('video-playback-source')).toHaveCount(0);
+  });
+
   test('has no bookmarks in a shared link', async ({ page, context, data, app }) => {
     const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
     const link = factory.sharedLink({ assets: [video] });
