@@ -17,6 +17,7 @@ import {
   ToneMapping,
   TranscodeHWAccel,
   TranscodePolicy,
+  TranscriptionComputeType,
   VideoCodec,
   VideoContainer,
 } from '@immich/sdk';
@@ -104,6 +105,7 @@ const serverFeatures = (overrides: Partial<ResponseOf<'getServerFeatures'>> = {}
   email: false,
   realtimeTranscoding: false,
   videoFrameAnalysis: false,
+  videoTranscription: false,
   ...overrides,
 });
 
@@ -224,6 +226,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
     editor: { concurrency: 2 },
     integrityCheck: { concurrency: 1 },
     videoFrameAnalysis: { concurrency: 1 },
+    videoTranscription: { concurrency: 1 },
   },
   logging: { enabled: true, level: LogLevel.Log },
   machineLearning: {
@@ -260,6 +263,12 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
       maxFrames: 30,
       detectFaces: true,
       createPeople: false,
+    },
+    videoTranscription: {
+      enabled: false,
+      modelName: 'large-v3-turbo',
+      language: '',
+      computeType: TranscriptionComputeType.Auto,
     },
   },
   map: {
@@ -368,6 +377,7 @@ const queues = (): ResponseOf<'getQueuesLegacy'> => ({
   thumbnailGeneration: idleQueue(),
   videoConversion: idleQueue(),
   videoFrameAnalysis: idleQueue(),
+  videoTranscription: idleQueue(),
   workflow: idleQueue(),
 });
 
