@@ -1,11 +1,14 @@
 import { tagPicker } from '#lib/components/tags/tag-picker.svelte.ts';
+import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
+import { viewManager } from '#lib/managers/view-manager.svelte.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { Mock } from '#test/unit/mocks/mock.ts';
 import type { TagResponseDto, TagsForAssetsResponseDto } from '@immich/sdk';
 import { modalManager } from '@immich/ui';
 import { tick } from 'svelte';
-import { beforeEach, expect, vi } from 'vitest';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import AssetTagModal from './AssetTagModal.svelte';
@@ -46,6 +49,13 @@ const saveChanges = async () => {
 beforeEach(() => {
   tagPicker.expanded.current = [];
   tagPicker.recent.current = [];
+  tagPicker.pinned.current = [];
+});
+
+afterEach(() => {
+  assetMultiSelectManager.clear();
+  viewManager.reset();
+  vi.restoreAllMocks();
 });
 
 const setup = async (
@@ -263,4 +273,65 @@ test('keeps the modal open when untagging fails after tagging', async ({ api, se
   expect(api.bulkUntagAssets).toHaveBeenCalledWith({ body: { assetIds, tagIds: [simpleTag.id] } });
   expect(onClose).not.toHaveBeenCalled();
   expect(logger.error).toHaveBeenCalledWith(/\[handleError\].*500/);
+});
+
+test('pins a tag to the selection bar from the tree and unpins it', async ({ api, settle }) => {
+  await setup(api, settle);
+  const pin = (name: string) =>
+    page
+      .getByRole('treeitem')
+      .filter({ has: checkbox(name) })
+      .getByTestId('tag-picker-pin');
+
+  await expect.element(pin(simpleTag.name)).toHaveAccessibleName('tag_pin');
+  await pin(simpleTag.name).click();
+  expect(tagPicker.pinned.current).toEqual([simpleTag.id]);
+  await expect.element(pin(simpleTag.name)).toHaveAccessibleName('tag_unpin');
+
+  await pin(simpleTag.name).click();
+  expect(tagPicker.pinned.current).toEqual([]);
+  await expect.element(save()).toBeDisabled();
+});
+
+test('takes the assets a saved tag hides from the view out of the selection and reloads', async ({ api, settle }) => {
+  const assetIds = ['asset-id', 'asset-id2'];
+  assetMultiSelectManager.selectAssets(assetIds.map((id) => factory.timelineAsset({ id })));
+  viewManager.active = {
+    viewId: 'view-id',
+    expiresAt: null,
+    view: factory.customView({ id: 'view-id', includeAll: true, excludeTagIds: [parentTag.id] }),
+  };
+  const invalidate = vi.spyOn(privateModeManager, 'invalidate').mockReturnValue();
+  const onClose = await setup(api, settle, assetIds);
+
+  await expand(parentTag.name);
+  await checkbox(childTag.name).click();
+  await saveChanges();
+  await settle();
+
+  expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds, tagIds: [childTag.id] } });
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledExactlyOnceWith(true));
+  expect(assetMultiSelectManager.assets).toHaveLength(0);
+  expect(invalidate).toHaveBeenCalledOnce();
+});
+
+test('keeps the selection when the saved tags do not touch the view', async ({ api, settle }) => {
+  const assetIds = ['asset-id', 'asset-id2'];
+  assetMultiSelectManager.selectAssets(assetIds.map((id) => factory.timelineAsset({ id })));
+  viewManager.active = {
+    viewId: 'view-id',
+    expiresAt: null,
+    view: factory.customView({ id: 'view-id', includeAll: true, excludeTagIds: [parentTag.id] }),
+  };
+  const invalidate = vi.spyOn(privateModeManager, 'invalidate').mockReturnValue();
+  const onClose = await setup(api, settle, assetIds);
+
+  await checkbox(simpleTag.name).click();
+  await saveChanges();
+  await settle();
+
+  expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds, tagIds: [simpleTag.id] } });
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledExactlyOnceWith(true));
+  expect(assetMultiSelectManager.assets).toHaveLength(2);
+  expect(invalidate).not.toHaveBeenCalled();
 });
