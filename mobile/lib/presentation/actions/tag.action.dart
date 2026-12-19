@@ -118,9 +118,29 @@ class UntagAction extends AssetActionBuilder {
     return .new(icon: Icons.close, label: context.t.remove_tag, onAction: () => _untag(context, ref, assetIds, tagId));
   }
 
-  Future<void> _untag(BuildContext context, WidgetRef ref, List<String> assetIds, String tagId) async {
+  Future<void> _untag(BuildContext context, WidgetRef ref, List<String> selectedIds, String tagId) async {
     final clearSelection = ref.read(clearSelectionProvider(source));
     try {
+      var assetIds = selectedIds;
+      // a manual stack (a Video Boost pair, RAW and JPEG) is one item in the viewer: the tag chips of the asset
+      // details change the whole stack, as adding a tag there does
+      if (source == ActionSource.viewer) {
+        final selectedAssets = ref
+            .read(ownedAssetsActionProvider(source))
+            .where((asset) => selectedIds.contains(asset.id));
+        final stacked = await resolveStackedAssets(
+          context,
+          ref,
+          source,
+          selectedAssets,
+          wholeManualStackInViewer: true,
+        );
+        if (stacked == null || !context.mounted) {
+          return;
+        }
+        assetIds = [...selectedIds, ...stacked.map((asset) => asset.id)];
+      }
+
       final int count;
       // servers with custom views sync the tags: remove the local link too, so views follow before the next sync
       if (ref.read(customViewsSupportedProvider)) {

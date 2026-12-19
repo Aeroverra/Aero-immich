@@ -1,10 +1,11 @@
+import { tagPicker } from '#lib/components/tags/tag-picker.svelte.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { Mock } from '#test/unit/mocks/mock.ts';
 import type { TagResponseDto, TagsForAssetsResponseDto } from '@immich/sdk';
 import { modalManager } from '@immich/ui';
 import { tick } from 'svelte';
-import { expect, vi } from 'vitest';
+import { beforeEach, expect, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import AssetTagModal from './AssetTagModal.svelte';
@@ -18,15 +19,34 @@ const childTag = factory.tag({
   parentId: parentTag.id,
 });
 const tags = [simpleTag, parentTag, childTag];
-const pills = () => page.getByTestId('tag-pill-label');
-const options = () => page.getByRole('option');
-const combobox = () => page.getByRole('combobox');
+const chips = () => page.getByTestId('tag-chip');
+const chipTexts = () =>
+  chips()
+    .elements()
+    .map((element) => element.textContent?.trim());
+// the chips are in path order, so removing the first one takes them in that order
+const removeFirstChip = () => chips().first().getByRole('button', { name: 'remove_tag' }).click();
+const rows = () =>
+  page
+    .getByTestId('tag-picker-row')
+    .elements()
+    .map((element) => (element as HTMLElement).dataset.tagValue);
+// the checkbox of a tree row, by the name the row shows (the last part of the path)
+const checkbox = (name: string) => page.getByLabelText(name, { exact: true });
+const expand = (name: string) =>
+  page.getByRole('treeitem').filter({ hasText: name }).getByRole('button', { name: 'expand' }).click();
+const search = () => page.getByLabelText('search_or_create_tags');
 const save = () => page.getByRole('button', { name: 'save_tags' });
 const saveChanges = async () => {
   (save().element() as HTMLElement).focus();
   await tick();
   await save().click();
 };
+
+beforeEach(() => {
+  tagPicker.expanded.current = [];
+  tagPicker.recent.current = [];
+});
 
 const setup = async (
   api: Mock['api'],
@@ -40,30 +60,19 @@ const setup = async (
   await render(AssetTagModal, { assetIds, onClose });
   await settle();
   expect(api.queryTagsForAssets).toHaveBeenCalledWith({ body: { assetIds } });
-  await expect.element(combobox()).toBeEnabled();
+  await expect.element(checkbox(simpleTag.name)).toBeVisible();
   return onClose;
 };
 
-const openOptions = async () => {
-  await combobox().click();
-};
-
-const expectOptions = (values: string[]) => {
-  expect(
-    options()
-      .elements()
-      .map((element) => element.textContent?.trim()),
-  ).toEqual(values);
-};
-
-test('renders available tags and no pills when no tags are assigned', async ({ api, settle }) => {
+test('renders the tag tree and no chips when no tags are assigned', async ({ api, settle }) => {
   await setup(api, settle);
-  expect(pills().elements()).toHaveLength(0);
-  await openOptions();
-  expectOptions(tags.map(({ value }) => value));
+  expect(chips().elements()).toHaveLength(0);
+  expect(rows()).toEqual([simpleTag.value, parentTag.value]);
+  await expand(parentTag.name);
+  expect(rows()).toEqual([simpleTag.value, parentTag.value, childTag.value]);
 });
 
-test('renders existing tags and returns removed tags to the combobox', async ({ api, settle }) => {
+test('renders existing tags checked and as chips, and unchecks a removed one', async ({ api, settle }) => {
   await setup(
     api,
     settle,
@@ -73,50 +82,31 @@ test('renders existing tags and returns removed tags to the combobox', async ({ 
       { tagId: parentTag.id, assetIds: ['asset-id'] },
     ],
   );
-  expect(
-    pills()
-      .elements()
-      .map((element) => element.textContent?.trim()),
-  ).toEqual([simpleTag.value, parentTag.value]);
-  await page.getByTestId('tag-pill-remove-button').first().click();
-  expect(
-    pills()
-      .elements()
-      .map((element) => element.textContent?.trim()),
-  ).toEqual([parentTag.value]);
-  await openOptions();
-  expectOptions([simpleTag.value, childTag.value]);
+  expect(chipTexts()).toEqual([simpleTag.value, parentTag.value]);
+  await expect.element(checkbox(simpleTag.name)).toBeChecked();
+  await removeFirstChip();
+  expect(chipTexts()).toEqual([parentTag.value]);
+  await expect.element(checkbox(simpleTag.name)).not.toBeChecked();
+  await expect.element(checkbox(parentTag.name)).toBeChecked();
 });
 
-test('focuses the tag input when the assets have no tags', async ({ api, settle }) => {
+test('focuses the search field', async ({ api, settle }) => {
   await setup(api, settle);
-  await expect.element(combobox()).toHaveFocus();
+  await expect.element(search()).toHaveFocus();
 });
 
-test('keeps the tag list closed over existing tags', async ({ api, settle }) => {
-  await setup(api, settle, ['asset-id'], [{ tagId: simpleTag.id, assetIds: ['asset-id'] }]);
-  await expect.element(combobox()).not.toHaveFocus();
-  expect(options().elements()).toHaveLength(0);
-});
-
-test('moves selected options into pills', async ({ api, settle }) => {
+test('checks tags into chips grouped under their parent', async ({ api, settle }) => {
   await setup(api, settle);
-  await openOptions();
-  await options().first().click();
-  await expect.element(pills().first()).toHaveTextContent(simpleTag.value);
-  await openOptions();
-  expectOptions([parentTag.value, childTag.value]);
-  await options().first().click();
-  expect(
-    pills()
-      .elements()
-      .map((element) => element.textContent?.trim()),
-  ).toEqual([simpleTag.value, parentTag.value]);
-  await openOptions();
-  expectOptions([childTag.value]);
+  await checkbox(simpleTag.name).click();
+  await expand(parentTag.name);
+  await checkbox(childTag.name).click();
+  expect(chipTexts()).toEqual([simpleTag.name, childTag.name]);
+  await expect.element(page.getByTestId('tag-group').getByText(parentTag.value, { exact: true })).toBeVisible();
+  await checkbox(simpleTag.name).click();
+  expect(chipTexts()).toEqual([childTag.name]);
 });
 
-test('shows partial tags and allows them to be promoted to full tags', async ({ api, settle }) => {
+test('shows partial tags half checked and checking one puts it on all assets', async ({ api, settle }) => {
   await setup(
     api,
     settle,
@@ -126,20 +116,19 @@ test('shows partial tags and allows them to be promoted to full tags', async ({ 
       { tagId: parentTag.id, assetIds: ['asset-id'] },
     ],
   );
-  await expect.element(pills().first()).toHaveClass('bg-primary');
-  await expect.element(pills().nth(1)).toHaveClass('bg-gray-500');
-  await openOptions();
-  expectOptions([parentTag.value, childTag.value]);
-  await options().first().click();
-  await expect.element(pills().nth(1)).toHaveClass('bg-primary');
-  await openOptions();
-  expectOptions([childTag.value]);
+  await expect.element(checkbox(simpleTag.name)).toBeChecked();
+  await expect.element(checkbox(parentTag.name)).toBePartiallyChecked();
+  await expect.element(chips().nth(0)).not.toHaveAttribute('data-partial');
+  await expect.element(chips().nth(1)).toHaveAttribute('data-partial');
+  await checkbox(parentTag.name).click();
+  await expect.element(checkbox(parentTag.name)).toBeChecked();
+  await expect.element(chips().nth(1)).not.toHaveAttribute('data-partial');
 });
 
-test('filters available tags', async ({ api, settle }) => {
+test('filters the tree by the search, with the parents of matches', async ({ api, settle }) => {
   await setup(api, settle);
-  await combobox().fill('TagParent');
-  expectOptions([parentTag.value, childTag.value]);
+  await search().fill('child');
+  expect(rows()).toEqual([parentTag.value, childTag.value]);
 });
 
 test('creates a new tag and selects it', async ({ api, settle }) => {
@@ -152,12 +141,12 @@ test('creates a new tag and selects it', async ({ api, settle }) => {
       return { json: [newTag] };
     },
   });
-  await combobox().fill('NewTag');
+  await search().fill('NewTag');
   await userEvent.keyboard('{Enter}');
   await settle();
   expect(api.upsertTags).toHaveBeenCalledWith({ body: { tags: ['NewTag'] } });
-  await expect.element(pills().first()).toHaveTextContent('NewTag');
-  await expect.element(pills().first()).toHaveClass('bg-primary');
+  await expect.element(chips().first()).toHaveTextContent('NewTag');
+  await expect.element(checkbox('NewTag')).toBeChecked();
 });
 
 for (const { count, confirmed } of [
@@ -172,8 +161,7 @@ for (const { count, confirmed } of [
     try {
       const assetIds = Array.from({ length: count }, (_, index) => `asset-id-${index}`);
       const onClose = await setup(api, settle, assetIds);
-      await openOptions();
-      await options().first().click();
+      await checkbox(simpleTag.name).click();
       await saveChanges();
       await settle();
       if (count > 40) {
@@ -196,30 +184,30 @@ for (const { count, confirmed } of [
   });
 }
 
-test('saves a promoted partial tag', async ({ api, settle }) => {
+test('saves a promoted partial tag and remembers it as a recent tag', async ({ api, settle }) => {
   const assetIds = ['asset-id', 'asset-id2'];
   const onClose = await setup(api, settle, assetIds, [{ tagId: simpleTag.id, assetIds: ['asset-id'] }]);
-  await openOptions();
-  await options().first().click();
+  await checkbox(simpleTag.name).click();
   await saveChanges();
   await settle();
   expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds, tagIds: [simpleTag.id] } });
   expect(api.bulkUntagAssets).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(onClose).toHaveBeenCalledExactlyOnceWith(true));
+  expect(tagPicker.recent.current).toEqual([simpleTag.id]);
 });
 
 test('keeps the modal open when saving a promoted partial tag fails', async ({ api, settle, logger }) => {
   const assetIds = ['asset-id', 'asset-id2'];
   const onClose = await setup(api, settle, assetIds, [{ tagId: simpleTag.id, assetIds: ['asset-id'] }]);
   api.on({ bulkTagAssets: () => ({ status: 500, json: { message: 'Failed', statusCode: 500 } }) });
-  await openOptions();
-  await options().first().click();
+  await checkbox(simpleTag.name).click();
   await saveChanges();
   await settle();
   expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds, tagIds: [simpleTag.id] } });
   expect(api.bulkUntagAssets).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
   expect(logger.error).toHaveBeenCalledWith(/\[handleError\].*500/);
+  expect(tagPicker.recent.current).toEqual([]);
 });
 
 test('closes without updating when full and partial tags are unchanged', async ({ api, settle }) => {
@@ -249,14 +237,12 @@ test('saves only added and removed tag ids, leaving unchanged partial tags alone
     ],
     [...tags, addedTag1, addedTag2],
   );
-  await page.getByTestId('tag-pill-remove-button').nth(0).click();
-  await page.getByTestId('tag-pill-remove-button').nth(0).click();
-  await openOptions();
-  expect(options().elements()).toHaveLength(5);
-  await page.getByRole('option', { name: addedTag2.value }).click();
-  await openOptions();
-  expect(options().elements()).toHaveLength(4);
-  await page.getByRole('option', { name: addedTag1.value }).click();
+  expect(chipTexts()).toEqual([simpleTag.value, parentTag.value, childTag.name]);
+  await removeFirstChip();
+  await removeFirstChip();
+  expect(chipTexts()).toEqual([childTag.name]);
+  await checkbox(addedTag2.name).click();
+  await checkbox(addedTag1.name).click();
   await saveChanges();
   await settle();
   expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds, tagIds: [addedTag2.id, addedTag1.id] } });
@@ -269,9 +255,8 @@ test('keeps the modal open when untagging fails after tagging', async ({ api, se
   const assetIds = ['asset-id'];
   const onClose = await setup(api, settle, assetIds, [{ tagId: simpleTag.id, assetIds }], [...tags, addedTag]);
   api.on({ bulkUntagAssets: () => ({ status: 500, json: { message: 'Failed', statusCode: 500 } }) });
-  await page.getByTestId('tag-pill-remove-button').nth(0).click();
-  await openOptions();
-  await page.getByRole('option', { name: addedTag.value }).click();
+  await checkbox(simpleTag.name).click();
+  await checkbox(addedTag.name).click();
   await saveChanges();
   await settle();
   expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds, tagIds: [addedTag.id] } });
