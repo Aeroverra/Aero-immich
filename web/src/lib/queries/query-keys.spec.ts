@@ -5,6 +5,7 @@ import {
   getAlbumQuery,
   getAlbumStatisticsQuery,
   getAlbumsByAssetQuery,
+  getAlbumsForAssetsQuery,
   getAllAlbumsQuery,
   getRecentAlbumsQuery,
 } from '#lib/queries/album.query.ts';
@@ -135,6 +136,7 @@ const queries: Record<string, QueryFactory> = {
   getRecentAlbumsQuery: () => getRecentAlbumsQuery(),
   getAlbumQuery: () => getAlbumQuery(id),
   getAlbumsByAssetQuery: () => getAlbumsByAssetQuery('asset-id'),
+  getAlbumsForAssetsQuery: () => getAlbumsForAssetsQuery(['asset-id']),
   getAlbumStatisticsQuery: () => getAlbumStatisticsQuery(),
   getAlbumInfoQuery: () => getAlbumInfoQuery(id),
   getAlbumMapMarkersQuery: () => getAlbumMapMarkersQuery(id),
@@ -237,6 +239,7 @@ const queries: Record<string, QueryFactory> = {
 
 const clientOnlyQueries = new Set(['getQueueSnapshotsQuery']);
 const nonGetQueries = new Set([
+  'getAlbumsForAssetsQuery',
   'getPersonAssetCountsQuery',
   'getStorageTemplatePreviewQuery',
   'getTagsForAssetsQuery',
