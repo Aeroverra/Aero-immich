@@ -25,7 +25,6 @@ import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/feature_check.dart';
 import 'package:immich_mobile/widgets/common/search_field.dart';
-import 'package:immich_mobile/widgets/common/tag_picker.dart';
 import 'package:immich_mobile/widgets/search/search_filter/camera_picker.dart';
 import 'package:immich_mobile/widgets/search/search_filter/display_option_picker.dart';
 import 'package:immich_mobile/widgets/search/search_filter/filter_bottom_sheet_scaffold.dart';
@@ -36,6 +35,7 @@ import 'package:immich_mobile/widgets/search/search_filter/private_picker.dart';
 import 'package:immich_mobile/widgets/search/search_filter/search_filter_chip.dart';
 import 'package:immich_mobile/widgets/search/search_filter/search_filter_utils.dart';
 import 'package:immich_mobile/widgets/search/search_filter/star_rating_picker.dart';
+import 'package:immich_mobile/widgets/search/search_filter/tag_filter_picker.dart';
 
 @RoutePage()
 class SearchPage extends HookConsumerWidget {
@@ -102,6 +102,16 @@ class SearchPage extends HookConsumerWidget {
       unawaited(ref.read(paginatedSearchProvider.notifier).search(filter.value));
     }
 
+    // the tags a search needs, then the ones it leaves out
+    String tagFilterLabel(Set<Tag>? included, Set<Tag>? excluded) {
+      final withTags = (included ?? const <Tag>{}).map((tag) => tag.value).join(', ');
+      final withoutTags = (excluded ?? const <Tag>{}).map((tag) => tag.value).join(', ');
+      return [
+        if (withTags.isNotEmpty) withTags,
+        if (withoutTags.isNotEmpty) context.t.search_without_tag(tag: withoutTags),
+      ].join(' · ');
+    }
+
     void applyPreFilter(SearchFilter preFilter) {
       if (!context.mounted) {
         return;
@@ -118,7 +128,7 @@ class SearchPage extends HookConsumerWidget {
       locationCurrentFilterWidget.value = preFilter.location.city != null
           ? Text(preFilter.location.city!, style: context.textTheme.labelLarge)
           : null;
-      final tagLabel = (preFilter.tags ?? const <Tag>{}).map((tag) => tag.value).join(', ');
+      final tagLabel = tagFilterLabel(preFilter.tags, preFilter.excludeTags);
       tagCurrentFilterWidget.value = tagLabel.isNotEmpty ? Text(tagLabel, style: context.textTheme.labelLarge) : null;
       search(preFilter);
     }
@@ -182,20 +192,22 @@ class SearchPage extends HookConsumerWidget {
 
     void showTagPicker() {
       var tags = filter.value.tags ?? const <Tag>{};
+      var excludeTags = filter.value.excludeTags ?? const <Tag>{};
 
-      void handleOnSelect(Iterable<Tag> value) {
-        tags = value.toSet();
+      void handleOnChanged(Set<Tag> included, Set<Tag> excluded) {
+        tags = included;
+        excludeTags = excluded;
       }
 
       void handleClear() {
         tagCurrentFilterWidget.value = null;
-        search(filter.value.copyWith(tags: const {}));
+        search(filter.value.copyWith(tags: const {}, excludeTags: const {}));
       }
 
       void handleApply() {
-        final label = tags.map((tag) => tag.value).join(', ');
+        final label = tagFilterLabel(tags, excludeTags);
         tagCurrentFilterWidget.value = label.isNotEmpty ? Text(label, style: context.textTheme.labelLarge) : null;
-        search(filter.value.copyWith(tags: tags));
+        search(filter.value.copyWith(tags: tags, excludeTags: excludeTags));
       }
 
       unawaited(
@@ -209,10 +221,7 @@ class SearchPage extends HookConsumerWidget {
               expanded: true,
               onSearch: handleApply,
               onClear: handleClear,
-              child: TagPicker(
-                onSelectExistingTag: handleOnSelect,
-                initialSelection: tags.map((tag) => tag.id).toSet(),
-              ),
+              child: TagFilterPicker(initialIncluded: tags, initialExcluded: excludeTags, onChanged: handleOnChanged),
             ),
           ),
         ),
