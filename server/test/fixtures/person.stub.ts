@@ -18,6 +18,8 @@ export const personThumbnailStub = {
     exifOrientation: '1',
     previewPath: AssetFileFactory.create({ type: AssetFileType.Preview }).path,
     edits: [],
+    frameTimestamp: null,
+    videoStream: null,
   }),
   newThumbnailMiddle: Object.freeze({
     ownerId: userStub.admin.id,
@@ -33,6 +35,8 @@ export const personThumbnailStub = {
     exifOrientation: '1',
     previewPath: AssetFileFactory.create({ type: AssetFileType.Preview }).path,
     edits: [],
+    frameTimestamp: null,
+    videoStream: null,
   }),
   newThumbnailEnd: Object.freeze({
     ownerId: userStub.admin.id,
@@ -48,6 +52,8 @@ export const personThumbnailStub = {
     exifOrientation: '1',
     previewPath: AssetFileFactory.create({ type: AssetFileType.Preview }).path,
     edits: [],
+    frameTimestamp: null,
+    videoStream: null,
   }),
   rawEmbeddedThumbnail: Object.freeze({
     ownerId: userStub.admin.id,
@@ -63,6 +69,8 @@ export const personThumbnailStub = {
     exifOrientation: '1',
     previewPath: AssetFileFactory.create({ type: AssetFileType.Preview }).path,
     edits: [],
+    frameTimestamp: null,
+    videoStream: null,
   }),
   negativeCoordinate: Object.freeze({
     ownerId: userStub.admin.id,
@@ -78,6 +86,8 @@ export const personThumbnailStub = {
     exifOrientation: '1',
     previewPath: AssetFileFactory.create({ type: AssetFileType.Preview }).path,
     edits: [],
+    frameTimestamp: null,
+    videoStream: null,
   }),
   overflowingCoordinate: Object.freeze({
     ownerId: userStub.admin.id,
@@ -93,6 +103,8 @@ export const personThumbnailStub = {
     exifOrientation: '1',
     previewPath: AssetFileFactory.create({ type: AssetFileType.Preview }).path,
     edits: [],
+    frameTimestamp: null,
+    videoStream: null,
   }),
   videoThumbnail: Object.freeze({
     ownerId: userStub.admin.id,
@@ -108,6 +120,8 @@ export const personThumbnailStub = {
     exifOrientation: '1',
     previewPath: AssetFileFactory.create({ type: AssetFileType.Preview }).path,
     edits: [],
+    frameTimestamp: null,
+    videoStream: null,
   }),
   editedThumbnailMiddle: Object.freeze({
     ownerId: userStub.admin.id,
@@ -126,5 +140,7 @@ export const personThumbnailStub = {
       { action: AssetEditAction.Crop, parameters: { x: 10, y: 10, width: 380, height: 480 } },
       { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
     ] as AssetEditActionItem[],
+    frameTimestamp: null,
+    videoStream: null,
   }),
 };
