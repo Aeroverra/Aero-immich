@@ -566,9 +566,9 @@ export class SearchRepository {
     const ids = candidates.map(({ asset }) => asset.id);
     const { rows } = await sql<{ assetId: string; frameTimestamp: number | null; distance: number }>`
       with "member" as (
-        select "assetId", "frameTimestamp", "embedding" from "smart_search_frame" where "assetId" = any(${ids}::uuid[])
+        select "assetId", "frameTimestamp", "embedding"::vector as "embedding" from "smart_search_frame" where "assetId" = any(${ids}::uuid[])
         union all
-        select "assetId", null::integer, "embedding" from "smart_search" where "assetId" = any(${ids}::uuid[])
+        select "assetId", null::integer, "embedding"::vector from "smart_search" where "assetId" = any(${ids}::uuid[])
       ),
       "scored" as (
         select

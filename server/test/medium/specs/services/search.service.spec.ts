@@ -1664,6 +1664,25 @@ describe(SearchService.name, () => {
         expect(result.frameTimestamps.get(video.id)).toBe(5000);
       });
 
+      it('should rank a video by its frames together when some of its values are tiny', async () => {
+        const { ctx } = setup();
+        const { user } = await ctx.newUser();
+        const { searchRepository, video, photo } = await newCombinedFramesLibrary(ctx, user.id);
+        const { asset: faint } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+        await searchRepository.upsert(faint.id, vector({ 100: 0.7, 5: 0.71, 7: 0.0005 }));
+        await searchRepository.replaceFrames(faint.id, [{ frameTimestamp: 1000, embedding: frameImage({ 0: 1 }) }]);
+
+        const cakeAndTruck = vector({ 0: Math.SQRT1_2, 1: Math.SQRT1_2 });
+        const result = await searchRepository.searchSmartV3(
+          { take: 10 },
+          { filter: {}, embedding: cakeAndTruck },
+          userScope(user.id),
+        );
+
+        expect(result.items.map(({ id }) => id)).toEqual(expect.arrayContaining([video.id, faint.id, photo.id]));
+        expect(result.items[0].id).toBe(video.id);
+      });
+
       it('should compute the library centroid in the background', async () => {
         const { ctx } = setup();
         const { user } = await ctx.newUser();
