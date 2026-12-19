@@ -265,6 +265,14 @@ export const createHandlers = (data: MockData): Handlers => {
     createActivity: ({ body }) => ({ status: 201, json: data.createActivity(body) }),
     deleteActivity: ({ params }) => (data.deleteActivity(params.id) ? { status: 204 } : notFound),
 
+    getVideoBookmarks: ({ params }) => ({ json: data.getVideoBookmarks(params.assetId) }),
+    createVideoBookmark: ({ body }) => ({ status: 201, json: data.createVideoBookmark(body) }),
+    updateVideoBookmark: ({ params, body }) => {
+      const bookmark = data.updateVideoBookmark(params.id, body);
+      return bookmark ? { json: bookmark } : notFound;
+    },
+    deleteVideoBookmark: ({ params }) => (data.deleteVideoBookmark(params.id) ? { status: 204 } : notFound),
+
     getAllTags: () => ({ json: data.tagList() }),
     getTagById: ({ params }) => {
       const tag = data.getTag(params.id);
