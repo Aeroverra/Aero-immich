@@ -55,6 +55,7 @@ import { TakeoutService } from 'src/services/takeout.service.js';
 import { TelemetryService } from 'src/services/telemetry.service.js';
 import { TimelineService } from 'src/services/timeline.service.js';
 import { TranscodingService } from 'src/services/transcoding.service.js';
+import { TranscriptService } from 'src/services/transcript.service.js';
 import { TrashService } from 'src/services/trash.service.js';
 import { UserAdminService } from 'src/services/user-admin.service.js';
 import { UserService } from 'src/services/user.service.js';
@@ -123,6 +124,7 @@ export const services = [
   TelemetryService,
   TimelineService,
   TranscodingService,
+  TranscriptService,
   TrashService,
   UserAdminService,
   UserService,

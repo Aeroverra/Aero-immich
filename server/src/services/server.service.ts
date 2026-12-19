@@ -27,6 +27,7 @@ import {
   isOcrEnabled,
   isSmartSearchEnabled,
   isVideoFrameAnalysisEnabled,
+  isVideoTranscriptionEnabled,
 } from 'src/utils/misc.js';
 
 @Injectable()
@@ -115,6 +116,7 @@ export class ServerService extends BaseService {
       realtimeTranscoding: ffmpeg.realtime.enabled,
       stackSource: true,
       videoFrameAnalysis: isVideoFrameAnalysisEnabled(machineLearning),
+      videoTranscription: isVideoTranscriptionEnabled(machineLearning),
     };
   }
 

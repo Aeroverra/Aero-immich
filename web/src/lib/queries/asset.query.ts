@@ -10,6 +10,7 @@ import {
   getAssetMetadata,
   getAssetOcr,
   getAssetStatistics,
+  getAssetTranscript,
   removeAssetEdits,
   runAssetJobs,
   updateAsset,
@@ -39,6 +40,13 @@ export const getAssetOcrQuery = (id: string) =>
   queryOptions({
     queryKey: QueryKeys.assetOcr({ id }),
     queryFn: ({ signal }) => getAssetOcr({ id }, { signal }),
+    staleTime: 0,
+  });
+
+export const getAssetTranscriptQuery = (id: string) =>
+  queryOptions({
+    queryKey: QueryKeys.assetTranscript({ id }),
+    queryFn: ({ signal }) => getAssetTranscript({ id }, { signal }),
     staleTime: 0,
   });
 

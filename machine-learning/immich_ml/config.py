@@ -34,10 +34,15 @@ class OcrSettings(BaseModel):
     max_resolution: int = 736  # must match the server's OCR setting, or the preloaded model will not be used
 
 
+class SpeechToTextSettings(BaseModel):
+    transcription: str | None = None
+
+
 class PreloadModelData(BaseModel):
     clip: ClipSettings = ClipSettings()
     facial_recognition: FacialRecognitionSettings = FacialRecognitionSettings()
     ocr: OcrSettings = OcrSettings()
+    speech_to_text: SpeechToTextSettings = SpeechToTextSettings()
 
 
 class MaxBatchSize(BaseModel):
@@ -74,6 +79,7 @@ class Settings(BaseSettings):
     ann_tuning_level: int = 2
     rknn: bool = True
     rknn_threads: int | None = None
+    transcription_threads: int = 4  # CPU threads of one transcription, so it leaves the other cores to other models
     preload: PreloadModelData | None = None
     max_batch_size: MaxBatchSize = MaxBatchSize()
     model_organization: ModelOrganization = ModelOrganization.APP

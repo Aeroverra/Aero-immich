@@ -77,6 +77,7 @@ export const QueryKeys = {
   assetStatistics: (params: Parameters<typeof getAssetStatistics>[0]) => ['assets', 'statistics', params],
   asset: ({ id, ...params }: IdParams & { key?: string; slug?: string }) => ['assets', id, params],
   assetOcr: ({ id }: IdParams) => ['assets', id, 'ocr'],
+  assetTranscript: ({ id }: IdParams) => ['assets', id, 'transcript'],
   assetEdits: ({ id }: IdParams) => ['assets', id, 'edits'],
   assetMetadata: ({ id }: IdParams) => ['assets', id, 'metadata'],
 
