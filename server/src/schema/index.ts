@@ -88,6 +88,7 @@ import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { SmartSearchTable } from 'src/schema/tables/smart-search.table.js';
 import { StackAuditTable } from 'src/schema/tables/stack-audit.table.js';
+import { StackAutoExclusionTable } from 'src/schema/tables/stack-auto-exclusion.table.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.table.js';
 import { SystemMetadataTable } from 'src/schema/tables/system-metadata.table.js';
@@ -166,6 +167,7 @@ export class ImmichDatabase {
     SmartSearchTable,
     StackTable,
     StackAuditTable,
+    StackAutoExclusionTable,
     SessionSyncCheckpointTable,
     SystemMetadataTable,
     TagTable,
@@ -309,6 +311,7 @@ export interface DB {
 
   stack: StackTable;
   stack_audit: StackAuditTable;
+  stack_auto_exclusion: StackAutoExclusionTable;
 
   system_metadata: SystemMetadataTable;
 
