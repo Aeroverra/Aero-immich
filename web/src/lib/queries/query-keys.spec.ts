@@ -12,6 +12,7 @@ import { getApiKeysQuery } from '#lib/queries/api-key.query.ts';
 import {
   getAssetEditsQuery,
   getAssetInfoQuery,
+  getAssetMetadataQuery,
   getAssetOcrQuery,
   getAssetStatisticsQuery,
 } from '#lib/queries/asset.query.ts';
@@ -145,6 +146,7 @@ const queries: Record<string, QueryFactory> = {
   getAssetInfoQuery: () => getAssetInfoQuery({ id }),
   getAssetOcrQuery: () => getAssetOcrQuery(id),
   getAssetEditsQuery: () => getAssetEditsQuery(id),
+  getAssetMetadataQuery: () => getAssetMetadataQuery(id),
   getAuthStatusQuery: () => getAuthStatusQuery(),
   getClusterGroupRequestsQuery: () => getClusterGroupRequestsQuery(),
   getClusterGroupRequestsForGroupQuery: () => getClusterGroupRequestsForGroupQuery(id),
