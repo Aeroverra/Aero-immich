@@ -79,7 +79,8 @@ select
         where
           "asset_exif"."assetId" = "asset"."id"
       ) as obj
-  ) as "exifInfo"
+  ) as "exifInfo",
+  "asset_exif"."updateId" as "exifUpdateId"
 from
   "asset"
   inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
@@ -451,6 +452,14 @@ where
 -- AssetJobRepository.getLockedPropertiesForMetadataExtraction
 select
   "asset_exif"."lockedProperties"
+from
+  "asset_exif"
+where
+  "asset_exif"."assetId" = $1
+
+-- AssetJobRepository.getExifUpdateIdForMetadataExtraction
+select
+  "asset_exif"."updateId"
 from
   "asset_exif"
 where
