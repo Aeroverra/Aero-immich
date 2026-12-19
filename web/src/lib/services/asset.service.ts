@@ -7,6 +7,7 @@ import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
 import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
 import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
+import { videoTranscriptManager } from '#lib/managers/video-transcript-manager.svelte.ts';
 import AssetAddToAlbumModal from '#lib/modals/AssetAddToAlbumModal.svelte';
 import AssetDeleteConfirmModal from '#lib/modals/AssetDeleteConfirmModal.svelte';
 import AssetPeopleModal from '#lib/modals/AssetPeopleModal.svelte';
@@ -87,6 +88,7 @@ import {
   mdiPlus,
   mdiPresentationPlay,
   mdiShareVariantOutline,
+  mdiSubtitlesOutline,
   mdiTagMultipleOutline,
   mdiTagPlusOutline,
   mdiText,
@@ -309,6 +311,13 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     $if: () => ownedAssets.every((asset) => asset.isVideo),
   };
 
+  const TranscribeVideoJob: ActionItem = {
+    title: $t('transcribe_videos'),
+    icon: mdiSubtitlesOutline,
+    onAction: () => onAction(AssetJobName.TranscribeVideo),
+    $if: () => !!featureFlagsManager.value.videoTranscription && ownedAssets.every((asset) => asset.isVideo),
+  };
+
   return {
     AddPeople,
     AddToAlbum,
@@ -328,6 +337,7 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     RefreshMetadataJob,
     RegenerateThumbnailJob,
     TranscodeVideoJob,
+    TranscribeVideoJob,
   };
 };
 
@@ -638,6 +648,14 @@ export const getAssetActions = (
     $if: () => asset.type === AssetTypeEnum.Video,
   };
 
+  const hasTranscript = videoTranscriptManager.assetId === asset.id && videoTranscriptManager.segments.length > 0;
+  const TranscribeVideoJob: ActionItem = {
+    title: hasTranscript ? $t('refresh_transcript') : $t('transcribe_video'),
+    icon: mdiSubtitlesOutline,
+    onAction: () => handleRunAssetJob({ name: AssetJobName.TranscribeVideo, assetIds: [asset.id] }),
+    $if: () => !!featureFlagsManager.value.videoTranscription && asset.type === AssetTypeEnum.Video,
+  };
+
   return {
     Share,
     Download,
@@ -675,6 +693,7 @@ export const getAssetActions = (
     RefreshMetadataJob,
     RegenerateThumbnailJob,
     TranscodeVideoJob,
+    TranscribeVideoJob,
   };
 };
 
@@ -1062,6 +1081,7 @@ const getAssetJobMessage = ($t: MessageFormatter, job: AssetJobName) => {
     [AssetJobName.RefreshMetadata]: $t('refreshing_metadata'),
     [AssetJobName.RegenerateThumbnail]: $t('regenerating_thumbnails'),
     [AssetJobName.TranscodeVideo]: $t('refreshing_encoded_video'),
+    [AssetJobName.TranscribeVideo]: $t('transcription_queued'),
   };
 
   return messages[job];
