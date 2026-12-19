@@ -7,7 +7,16 @@ import { EventConfig } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
 import type { MaintenanceStatusResponseDto } from 'src/dtos/maintenance.dto.js';
-import { ImmichWorker, JobStatus, MetadataKey, QueueName, UserAvatarColor, UserStatus } from 'src/enum.js';
+import {
+  ImmichWorker,
+  JobStatus,
+  MetadataKey,
+  QueueName,
+  StackSource,
+  StackUserEditAction,
+  UserAvatarColor,
+  UserStatus,
+} from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import type { JobItem, JobSource, UploadFile } from 'src/types.js';
@@ -94,6 +103,12 @@ type EventMap = {
   // stack bulk events
   StackDeleteAll: [{ stackIds: string[]; userId: string }];
 
+  /**
+  a user changed a stack by hand (deleted it, took assets out, picked another primary asset or merged it into
+  another stack); emitted for manual and automatic stacks so that automatic stacking never undoes the change
+  */
+  StackUserEdit: [StackUserEditEvent];
+
   // upload events
   UploadAbort: [{ key: string; abortTime: string }];
 
@@ -125,6 +140,21 @@ type EventMap = {
 
 export type AppRestartEvent = {
   isMaintenanceMode: boolean;
+};
+
+export type StackUserEditEvent = {
+  userId: string;
+  /** the stack as it was before the change */
+  stackId: string;
+  source: StackSource;
+  action: StackUserEditAction;
+  /**
+  delete: every member of the deleted stack; removeAssets: the assets taken out; updatePrimary: the new primary
+  asset; merge: the members that moved into `targetStackId`
+  */
+  assetIds: string[];
+  /** merge only: the stack that received the assets */
+  targetStackId?: string;
 };
 
 type JobSuccessEvent = { job: JobItem; response?: JobStatus };

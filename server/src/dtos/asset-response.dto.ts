@@ -16,6 +16,7 @@ import {
   AssetVisibility,
   AssetVisibilitySchema,
   ChecksumAlgorithm,
+  StackSourceSchema,
 } from 'src/enum.js';
 import type { MaybeDehydrated } from 'src/types.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
@@ -55,6 +56,7 @@ const AssetStackResponseSchema = z
     id: z.uuidv4().describe('Stack ID'),
     primaryAssetId: z.uuidv4().describe('Primary asset ID'),
     assetCount: z.int().min(0).describe('Number of assets in stack'),
+    source: StackSourceSchema,
   })
   .meta({ id: 'AssetStackResponseDto' });
 
@@ -183,6 +185,7 @@ const mapStack = (entity: { stack?: Stack | null }) => {
     id: entity.stack.id,
     primaryAssetId: entity.stack.primaryAssetId,
     assetCount: entity.stack.assetCount ?? entity.stack.assets.length + 1,
+    source: entity.stack.source,
   };
 };
 
@@ -221,7 +224,7 @@ export function mapAsset(entity: MaybeDehydrated<MapAsset>, options: AssetMapOpt
     localDateTime: asDateTimeString(entity.localDateTime),
     updatedAt: asDateTimeString(entity.updatedAt),
     isFavorite: options.auth?.user.id === entity.ownerId && entity.isFavorite,
-    isPrivate: options.auth?.sharedLink ? false : entity.isPrivate,
+    isPrivate: !options.auth?.sharedLink && entity.isPrivate,
     isArchived: entity.visibility === AssetVisibility.Archive,
     isTrashed: !!entity.deletedAt,
     visibility: entity.visibility,

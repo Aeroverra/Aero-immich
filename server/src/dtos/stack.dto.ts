@@ -3,12 +3,14 @@ import z from 'zod';
 import { Stack } from 'src/database.js';
 import { AssetResponseSchema, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
+import { StackSourceSchema } from 'src/enum.js';
 
 const StackResponseSchema = z
   .object({
     id: z.uuidv4().describe('Stack ID'),
     primaryAssetId: z.uuidv4().describe('Primary asset ID'),
     assets: z.array(AssetResponseSchema),
+    source: StackSourceSchema,
   })
   .describe('Stack response')
   .meta({ id: 'StackResponseDto' });
@@ -35,5 +37,6 @@ export const mapStack = (stack: Stack, { auth }: { auth?: AuthDto }) => {
     id: stack.id,
     primaryAssetId: stack.primaryAssetId,
     assets: [...primary, ...others].map((asset) => mapAsset(asset, { auth })),
+    source: stack.source,
   };
 };
