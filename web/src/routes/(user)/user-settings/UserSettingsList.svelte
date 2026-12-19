@@ -1,6 +1,7 @@
 <script lang="ts">
   import SettingAccordion from '#lib/components/shared-components/settings/SettingAccordion.svelte';
   import { OpenQueryParam, QueryParameter } from '#lib/constants.ts';
+  import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
   import { createPreloadedQuery } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { oauth } from '#lib/utils.ts';
@@ -14,6 +15,7 @@
     mdiDevices,
     mdiDownload,
     mdiFeatureSearchOutline,
+    mdiFilterVariant,
     mdiFormTextboxPassword,
     mdiImageMultipleOutline,
     mdiKeyOutline,
@@ -40,6 +42,7 @@
   import UserProfileSettings from './UserProfileSettings.svelte';
   import UserPurchaseSettings from './UserPurchaseSettings.svelte';
   import UserUsageStatistic from './UserUsageStatistic.svelte';
+  import ViewsSettings from './ViewsSettings.svelte';
 
   const query = createPreloadedQuery(getUserConfigQuery);
   const config = $derived(query.data);
@@ -117,6 +120,17 @@
 >
   <StackActionsSettings />
 </SettingAccordion>
+
+{#if featureFlagsManager.value.customViews}
+  <SettingAccordion
+    icon={mdiFilterVariant}
+    key="views"
+    title={$t('custom_views')}
+    subtitle={$t('custom_views_settings_subtitle')}
+  >
+    <ViewsSettings />
+  </SettingAccordion>
+{/if}
 
 <SettingAccordion
   icon={mdiBellOutline}

@@ -946,7 +946,13 @@ export class MockData {
       }
     }
 
-    const updated = { ...tag, name, value, color: dto.color === undefined ? tag.color : (dto.color ?? undefined) };
+    const updated = {
+      ...tag,
+      name,
+      value,
+      color: dto.color === undefined ? tag.color : (dto.color ?? undefined),
+      isHidden: dto.isHidden ?? tag.isHidden,
+    };
     this.tags.set(id, updated);
     return updated;
   }
