@@ -31,7 +31,8 @@ import { AuthChallengeType, AuthType, ImmichCookie, ImmichHeader, ImmichQuery, J
 import { OAuthConfig, OAuthRawProfile } from 'src/repositories/oauth.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
-import { isGranted } from 'src/utils/access.js';
+import { isGranted, isPrivateMode } from 'src/utils/access.js';
+import { getPreferences } from 'src/utils/preferences.js';
 import { generateProfileImage } from 'src/utils/profile-image.js';
 import { getUserAgentDetails, isCrossOriginRequest } from 'src/utils/request.js';
 
@@ -639,12 +640,28 @@ export class AuthService extends BaseService {
         }
       }
 
+      // Private mode check (sliding window, renewed on activity)
+      let privateMode = false;
+
+      if (session.privateModeExpiresAt) {
+        const privateModeExpiresAt = DateTime.fromJSDate(session.privateModeExpiresAt);
+        privateMode = privateModeExpiresAt > now;
+
+        if (privateMode && now.plus({ minutes: 5 }) > privateModeExpiresAt) {
+          const timeoutMinutes = await this.getPrivateModeTimeout(session.user.id);
+          await this.sessionRepository.update(session.id, {
+            privateModeExpiresAt: DateTime.now().plus({ minutes: timeoutMinutes }).toJSDate(),
+          });
+        }
+      }
+
       return {
         user: session.user,
         session: {
           id: session.id,
           hasElevatedPermission,
           explicit,
+          privateMode,
         },
       };
     }
@@ -673,6 +690,35 @@ export class AuthService extends BaseService {
 
     await this.sessionRepository.update(auth.session.id, { pinExpiresAt: null });
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.authStatus()] });
+  }
+
+  async enablePrivateMode(auth: AuthDto, dto: SessionUnlockDto): Promise<void> {
+    if (!auth.session) {
+      throw new BadRequestException('This endpoint can only be used with a session token');
+    }
+
+    const user = await this.userRepository.getForPinCode(auth.user.id);
+    this.validatePinCode(user, { pinCode: dto.pinCode });
+
+    const timeoutMinutes = await this.getPrivateModeTimeout(auth.user.id);
+    await this.sessionRepository.update(auth.session.id, {
+      privateModeExpiresAt: DateTime.now().plus({ minutes: timeoutMinutes }).toJSDate(),
+    });
+    this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.authStatus()] });
+  }
+
+  async disablePrivateMode(auth: AuthDto): Promise<void> {
+    if (!auth.session) {
+      throw new BadRequestException('This endpoint can only be used with a session token');
+    }
+
+    await this.sessionRepository.update(auth.session.id, { privateModeExpiresAt: null });
+    this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.authStatus()] });
+  }
+
+  private async getPrivateModeTimeout(userId: string): Promise<number> {
+    const metadata = await this.userRepository.getMetadata(userId);
+    return getPreferences(metadata).privateMode.timeoutMinutes;
   }
 
   private async syncOAuthClaims(user: UserAdmin, profile: OAuthProfile, oauth: OAuthClaimsConfig): Promise<UserAdmin> {
@@ -736,6 +782,8 @@ export class AuthService extends BaseService {
       isElevated: !!auth.session?.hasElevatedPermission,
       expiresAt: session?.expiresAt?.toISOString(),
       pinExpiresAt: session?.pinExpiresAt?.toISOString(),
+      privateMode: isPrivateMode(auth),
+      privateModeExpiresAt: session?.privateModeExpiresAt?.toISOString(),
     };
   }
 }

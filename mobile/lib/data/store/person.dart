@@ -5,6 +5,7 @@ import 'package:immich_mobile/data/store/user_metadata.dart';
 import 'package:immich_mobile/data/store/util/cache.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/private_mode.provider.dart';
 
 /// People representing collections of faces and assets
 ///
@@ -44,7 +45,7 @@ final _allProvider = StreamProvider.autoDispose<List<Person>>((ref) async* {
 
   yield* ref
       .watch(_peopleDb)
-      .watchAll(minFaces: prefs?.minimumFaces ?? 3)
+      .watchAll(minFaces: prefs?.minimumFaces ?? 3, privateFilter: ref.watch(privateModeFilterProvider))
       .distinct(const ListEquality<Person>().equals);
 });
 

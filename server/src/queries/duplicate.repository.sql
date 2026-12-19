@@ -42,7 +42,8 @@ with
       ) as "asset2" on true
     where
       "asset"."visibility" in ('archive', 'timeline')
-      and "asset"."ownerId" = $1::uuid
+      and "asset"."isPrivate" = $1
+      and "asset"."ownerId" = $2::uuid
       and "asset"."duplicateId" is not null
       and "asset"."deletedAt" is null
       and "asset"."stackId" is null
@@ -54,7 +55,7 @@ select
 from
   "duplicates"
 where
-  json_array_length("assets") > $2
+  json_array_length("assets") > $3
 
 -- DuplicateRepository.cleanupSingletonGroups
 with
@@ -121,8 +122,9 @@ from
   ) as "asset2" on true
 where
   "asset"."visibility" in ('archive', 'timeline')
-  and "asset"."ownerId" = $1::uuid
-  and "asset"."duplicateId" = $2::uuid
+  and "asset"."isPrivate" = $1
+  and "asset"."ownerId" = $2::uuid
+  and "asset"."duplicateId" = $3::uuid
   and "asset"."deletedAt" is null
   and "asset"."stackId" is null
 group by

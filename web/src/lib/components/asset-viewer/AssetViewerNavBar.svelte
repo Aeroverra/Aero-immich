@@ -139,6 +139,8 @@
         <ActionMenuItem action={Actions.SetProfilePicture} />
         <ActionMenuItem action={Actions.Archive} />
         <ActionMenuItem action={Actions.Unarchive} />
+        <ActionMenuItem action={Actions.MarkPrivate} />
+        <ActionMenuItem action={Actions.UnmarkPrivate} />
         <ActionMenuItem action={Actions.ViewInTimeline} />
         <ActionMenuItem action={Actions.ViewSimilar} />
         <ActionMenuItem action={Actions.Lock} />

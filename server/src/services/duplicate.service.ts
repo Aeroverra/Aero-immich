@@ -9,6 +9,7 @@ import { AssetDuplicateResult } from 'src/repositories/search.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobOf } from 'src/types.js';
+import { toPrivateScope } from 'src/utils/access.js';
 import { suggestDuplicateKeepAssetIds } from 'src/utils/duplicate.js';
 import { batched, isDuplicateDetectionEnabled } from 'src/utils/misc.js';
 
@@ -70,15 +71,20 @@ export class DuplicateService extends BaseService {
     // Clean up singleton groups (assets that are the only member of their duplicate group)
     await this.duplicateRepository.cleanupSingletonGroups(auth.user.id);
 
-    const duplicates = await this.duplicateRepository.getAll(auth.user.id);
-    return duplicates.map(({ duplicateId, assets }) => {
-      const mappedAssets = assets.map((asset) => mapAsset(asset, { auth }));
-      return {
-        duplicateId,
-        assets: mappedAssets,
-        suggestedKeepAssetIds: suggestDuplicateKeepAssetIds(mappedAssets),
-      };
-    });
+    const duplicates = await this.duplicateRepository.getAll(auth.user.id, toPrivateScope(auth));
+    return (
+      duplicates
+        // a group whose private members are hidden may no longer have anything to compare
+        .filter(({ assets }) => assets.length > 1)
+        .map(({ duplicateId, assets }) => {
+          const mappedAssets = assets.map((asset) => mapAsset(asset, { auth }));
+          return {
+            duplicateId,
+            assets: mappedAssets,
+            suggestedKeepAssetIds: suggestDuplicateKeepAssetIds(mappedAssets),
+          };
+        })
+    );
   }
 
   async delete(auth: AuthDto, id: string): Promise<void> {
@@ -119,7 +125,7 @@ export class DuplicateService extends BaseService {
   private async resolveGroup(auth: AuthDto, group: DuplicateResolveGroupDto): Promise<BulkIdResponseDto> {
     const { duplicateId, keepAssetIds, trashAssetIds } = group;
 
-    const duplicateGroup = await this.duplicateRepository.get(auth.user.id, duplicateId);
+    const duplicateGroup = await this.duplicateRepository.get(auth.user.id, duplicateId, toPrivateScope(auth));
     if (!duplicateGroup) {
       return { id: duplicateId, success: false, error: BulkIdErrorReason.NOT_FOUND };
     }
@@ -164,7 +170,11 @@ export class DuplicateService extends BaseService {
 
     // Only merge metadata into the keeper when exactly one asset can absorb trashed duplicates.
     if (idsToKeep.length === 1 && idsToTrash.length > 0) {
-      const assetAlbumMap = await this.albumRepository.getByAssetIds(auth.user.id, [...groupAssetIds]);
+      const assetAlbumMap = await this.albumRepository.getByAssetIds(
+        auth.user.id,
+        [...groupAssetIds],
+        toPrivateScope(auth),
+      );
 
       const { assetUpdate, exifUpdate, mergedAlbumIds, mergedTagIds, mergedTagValues } = this.getSyncMergeResult(
         duplicateGroup.assets,

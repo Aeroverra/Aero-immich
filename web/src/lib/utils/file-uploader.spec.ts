@@ -8,8 +8,9 @@ import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { setPage } from '#test/unit/mocks/app-state.svelte.ts';
 import { AssetMediaStatus, AssetUploadAction, type AssetMediaResponseDto } from '@immich/sdk';
+import { modalManager } from '@immich/ui';
 import { get } from 'svelte/store';
-import { beforeEach, describe, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
 import { fileUploadHandler, openFilePicker } from './file-uploader';
 
 vi.mock('#lib/utils.ts', { spy: true });
@@ -140,5 +141,154 @@ describe('openFilePicker', () => {
 
     await expect(picked).resolves.toEqual([file]);
     expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+});
+
+describe('fileUploader private assets', () => {
+  const newFile = () => new File(['content'], `${crypto.randomUUID()}.jpg`, { type: 'image/jpeg' });
+  const created = () => ({ id: crypto.randomUUID(), status: AssetMediaStatus.Created }) as AssetMediaResponseDto;
+  const duplicate = (id: string) => ({ id, status: AssetMediaStatus.Duplicate }) as AssetMediaResponseDto;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(uploadManager, 'getExtensions').mockReturnValue(['.jpg']);
+    uploadAssetsStore.reset();
+    queryClient.clear();
+    authManager.setUser(factory.user());
+    // resetPage() cannot reset the class-based page state, so undo the shared link route set by an earlier test
+    setPage({ route: { id: null }, params: {} });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('uploading into a shared album', () => {
+    test('asks first when the upload resolves to an existing private asset', async ({ data, api }) => {
+      const existing = factory.asset({ isPrivate: true });
+      const album = factory.album({ shared: true, isPrivate: false });
+      data.addAssets(existing);
+      data.addAlbums(album);
+      vi.mocked(uploadRequest).mockResolvedValue({ status: 200, data: duplicate(existing.id) });
+      const showDialog = vi
+        .spyOn(modalManager, 'showDialog')
+        .mockReturnValue(Promise.resolve(true) as ReturnType<typeof modalManager.showDialog>);
+
+      await fileUploadHandler({ files: [newFile()], albumId: album.id });
+
+      expect(showDialog).toHaveBeenCalledOnce();
+      expect(showDialog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringContaining('add_to_album_shared_private_prompt'),
+          confirmText: 'add_to_album_private_confirm',
+        }),
+      );
+      expect(api.addAssetsToAlbum).toHaveBeenCalledWith({
+        params: { id: album.id },
+        body: { ids: [existing.id], confirmPrivate: true },
+      });
+    });
+
+    test('does not ask for a new upload', async ({ data, api }) => {
+      const album = factory.album({ shared: true, isPrivate: false });
+      data.addAlbums(album);
+      const response = created();
+      vi.mocked(uploadRequest).mockResolvedValue({ status: 201, data: response });
+      const showDialog = vi.spyOn(modalManager, 'showDialog');
+
+      await fileUploadHandler({ files: [newFile()], albumId: album.id });
+
+      expect(showDialog).not.toHaveBeenCalled();
+      expect(api.addAssetsToAlbum).toHaveBeenCalledWith({ params: { id: album.id }, body: { ids: [response.id] } });
+    });
+
+    test('keeps the upload but leaves the album alone when the warning is cancelled', async ({ data, api }) => {
+      const existing = factory.asset({ isPrivate: true });
+      const album = factory.album({ shared: true, isPrivate: false });
+      data.addAssets(existing);
+      data.addAlbums(album);
+      vi.mocked(uploadRequest).mockResolvedValue({ status: 200, data: duplicate(existing.id) });
+      vi.spyOn(modalManager, 'showDialog').mockReturnValue(
+        Promise.resolve(false) as ReturnType<typeof modalManager.showDialog>,
+      );
+
+      await fileUploadHandler({ files: [newFile()], albumId: album.id });
+
+      const [item] = get(uploadAssetsStore);
+      expect(item.state).toBe(UploadState.DUPLICATED);
+      expect(api.addAssetsToAlbum).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('uploading into a private album', () => {
+    test('asks once for the whole batch and then uploads every file', async ({ data, api }) => {
+      const album = factory.album({ albumName: 'Secret', isPrivate: true });
+      data.addAlbums(album);
+      const [first, second] = [created(), created()];
+      vi.mocked(uploadRequest)
+        .mockResolvedValueOnce({ status: 201, data: first })
+        .mockResolvedValueOnce({ status: 201, data: second });
+      const showDialog = vi
+        .spyOn(modalManager, 'showDialog')
+        .mockReturnValue(Promise.resolve(true) as ReturnType<typeof modalManager.showDialog>);
+
+      await fileUploadHandler({ files: [newFile(), newFile()], albumId: album.id });
+
+      expect(showDialog).toHaveBeenCalledOnce();
+      expect(showDialog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringContaining('upload_to_private_album_prompt'),
+          confirmText: 'upload_to_private_album_confirm',
+        }),
+      );
+      expect(uploadRequest).toHaveBeenCalledTimes(2);
+      expect(api.addAssetsToAlbum).toHaveBeenCalledWith({
+        params: { id: album.id },
+        body: { ids: [first.id], confirmPrivate: true },
+      });
+      expect(api.addAssetsToAlbum).toHaveBeenCalledWith({
+        params: { id: album.id },
+        body: { ids: [second.id], confirmPrivate: true },
+      });
+    });
+
+    test('uploads nothing when the batch is cancelled', async ({ data, api }) => {
+      const album = factory.album({ isPrivate: true });
+      data.addAlbums(album);
+      vi.spyOn(modalManager, 'showDialog').mockReturnValue(
+        Promise.resolve(false) as ReturnType<typeof modalManager.showDialog>,
+      );
+
+      const result = await fileUploadHandler({ files: [newFile(), newFile()], albumId: album.id });
+
+      expect(result).toEqual([]);
+      expect(uploadRequest).not.toHaveBeenCalled();
+      expect(api.addAssetsToAlbum).not.toHaveBeenCalled();
+      expect(get(uploadAssetsStore)).toHaveLength(0);
+    });
+
+    test('folds the shared warning into the batch dialog and does not ask again per file', async ({ data, api }) => {
+      const existing = factory.asset({ isPrivate: true });
+      const album = factory.album({ albumName: 'Secret', isPrivate: true, shared: true });
+      data.addAssets(existing);
+      data.addAlbums(album);
+      vi.mocked(uploadRequest).mockResolvedValue({ status: 200, data: duplicate(existing.id) });
+      const showDialog = vi
+        .spyOn(modalManager, 'showDialog')
+        .mockReturnValue(Promise.resolve(true) as ReturnType<typeof modalManager.showDialog>);
+
+      await fileUploadHandler({ files: [newFile()], albumId: album.id });
+
+      expect(showDialog).toHaveBeenCalledOnce();
+      expect(showDialog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringMatching(/upload_to_private_album_prompt.*add_to_album_shared_private_prompt/),
+        }),
+      );
+      expect(api.addAssetsToAlbum).toHaveBeenCalledWith({
+        params: { id: album.id },
+        body: { ids: [existing.id], confirmPrivate: true },
+      });
+    });
   });
 });

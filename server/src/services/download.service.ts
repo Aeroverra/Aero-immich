@@ -10,6 +10,7 @@ import {
 import { Permission } from 'src/enum.js';
 import { ImmichReadStream } from 'src/repositories/storage.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { toPrivateScope } from 'src/utils/access.js';
 import { HumanReadableSize } from 'src/utils/bytes.js';
 import { getDownloadFile } from 'src/utils/file.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -26,11 +27,13 @@ export class DownloadService extends BaseService {
     } else if (dto.albumId) {
       const albumId = dto.albumId;
       await this.requireAccess({ auth, permission: Permission.AlbumDownload, ids: [albumId] });
-      assets = this.downloadRepository.downloadAlbumId(albumId);
+      // a shared-link download covers everything the owner put behind the link, private assets included
+      const scope = auth.sharedLink ? { privateMode: true, userId: auth.user.id } : toPrivateScope(auth);
+      assets = this.downloadRepository.downloadAlbumId(albumId, scope);
     } else if (dto.userId) {
       const userId = dto.userId;
       await this.requireAccess({ auth, permission: Permission.TimelineDownload, ids: [userId] });
-      assets = this.downloadRepository.downloadUserId(userId);
+      assets = this.downloadRepository.downloadUserId(userId, toPrivateScope(auth));
     } else {
       throw new BadRequestException('assetIds, albumId, or userId is required');
     }

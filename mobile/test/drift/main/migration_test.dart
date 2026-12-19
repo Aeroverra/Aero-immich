@@ -41,6 +41,56 @@ void main() {
     }
   });
 
+  // see lib/data/db/main/fork_schema.dart
+  group('old fork database', () {
+    // A database of the v3.2.2 based fork: upstream v31 plus the fork's
+    // private mode step, stamped with a fork version number that upstream v4
+    // uses for steps this database never ran
+    Future<Drift> openOldForkDatabase(int userVersion) async {
+      final schema = await verifier.schemaAt(31);
+      schema.rawDatabase.execute('''
+        ALTER TABLE remote_asset_entity ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0 CHECK ("is_private" IN (0, 1));
+        ALTER TABLE remote_album_entity ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0 CHECK ("is_private" IN (0, 1));
+        CREATE INDEX IF NOT EXISTS idx_remote_asset_owner_private ON remote_asset_entity (owner_id, is_private);
+        INSERT INTO store_entity (id, string_value) VALUES (1, 'old');
+        PRAGMA user_version = $userVersion;
+      ''');
+      return Drift(schema.newConnection());
+    }
+
+    for (final userVersion in [32, 35]) {
+      test(
+        'at user_version $userVersion is recreated empty at the current schema',
+        () async {
+          final db = await openOldForkDatabase(userVersion);
+          await verifier.migrateAndValidate(db, db.schemaVersion);
+
+          final store = await db
+              .customSelect('SELECT * FROM store_entity')
+              .get();
+          expect(store, isEmpty);
+          await db.close();
+        },
+      );
+    }
+
+    test(
+      'an upstream database at a fork version number migrates step by step',
+      () async {
+        final schema = await verifier.schemaAt(35);
+        schema.rawDatabase.execute(
+          "INSERT INTO store_entity (id, string_value) VALUES (1, 'kept')",
+        );
+        final db = Drift(schema.newConnection());
+        await verifier.migrateAndValidate(db, db.schemaVersion);
+
+        final store = await db.customSelect('SELECT * FROM store_entity').get();
+        expect(store, hasLength(1));
+        await db.close();
+      },
+    );
+  });
+
   group('v35 group_date backfill', () {
     Future<List<Bucket>> loadBuckets(Drift db) => TimelineRepository(
       db,

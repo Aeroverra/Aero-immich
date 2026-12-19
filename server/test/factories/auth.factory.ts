@@ -35,7 +35,7 @@ export class AuthFactory {
   }
 
   session(dto: Partial<AuthDto['session']> = {}) {
-    this.#session = { id: newUuid(), hasElevatedPermission: false, explicit: false, ...dto };
+    this.#session = { id: newUuid(), hasElevatedPermission: false, explicit: false, privateMode: false, ...dto };
     return this;
   }
 

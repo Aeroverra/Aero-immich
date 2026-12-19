@@ -5,24 +5,45 @@ import { StackCreateDto, StackResponseDto, StackSearchDto, StackUpdateDto, mapSt
 import { Permission } from 'src/enum.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
+import { toPrivateScope } from 'src/utils/access.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { UUIDAssetIDParamDto } from 'src/validation.js';
 
 @Injectable()
 export class StackService extends BaseService {
   async search(auth: AuthDto, dto: StackSearchDto): Promise<StackResponseDto[]> {
-    const stacks = await this.stackRepository.search({
-      ownerId: auth.user.id,
-      primaryAssetId: dto.primaryAssetId,
-    });
+    const stacks = await this.stackRepository.search(
+      {
+        ownerId: auth.user.id,
+        primaryAssetId: dto.primaryAssetId,
+      },
+      toPrivateScope(auth),
+    );
 
-    return stacks.map((stack) => mapStack(stack, { auth }));
+    return (
+      stacks
+        // a stack whose primary asset is hidden by private mode is hidden as a whole
+        .filter((stack) => stack.assets.some(({ id }) => id === stack.primaryAssetId))
+        .map((stack) => mapStack(stack, { auth }))
+    );
   }
 
   async create(auth: AuthDto, dto: StackCreateDto): Promise<StackResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.assetIds });
 
-    const stack = await this.stackRepository.create({ ownerId: auth.user.id }, dto.assetIds);
+    const stack = await this.stackRepository.create({ ownerId: auth.user.id }, dto.assetIds, toPrivateScope(auth));
+
+    // a stack is never half private: one private member makes every member private
+    if (stack.assets.some(({ isPrivate }) => isPrivate)) {
+      const assetIds = stack.assets.filter(({ isPrivate }) => !isPrivate).map(({ id }) => id);
+      if (assetIds.length > 0) {
+        await this.assetRepository.updateAll(assetIds, { isPrivate: true });
+        await this.eventRepository.emit('AssetPrivateUpdateAll', { assetIds, userId: auth.user.id });
+      }
+      for (const asset of stack.assets) {
+        asset.isPrivate = true;
+      }
+    }
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.stacks()] });
 
     await this.eventRepository.emit('StackCreate', { stackId: stack.id, userId: auth.user.id });
@@ -32,18 +53,22 @@ export class StackService extends BaseService {
 
   async get(auth: AuthDto, id: string): Promise<StackResponseDto> {
     await this.requireAccess({ auth, permission: Permission.StackRead, ids: [id] });
-    const stack = await this.findOrFail(id);
+    const stack = await this.findOrFail(id, auth);
     return mapStack(stack, { auth });
   }
 
   async update(auth: AuthDto, id: string, dto: StackUpdateDto): Promise<StackResponseDto> {
     await this.requireAccess({ auth, permission: Permission.StackUpdate, ids: [id] });
-    const stack = await this.findOrFail(id);
+    const stack = await this.findOrFail(id, auth);
     if (dto.primaryAssetId && stack.assets.every(({ id }) => id !== dto.primaryAssetId)) {
       throw new BadRequestException('Primary asset must be in the stack');
     }
 
-    const updatedStack = await this.stackRepository.update(id, { id, primaryAssetId: dto.primaryAssetId });
+    const updatedStack = await this.stackRepository.update(
+      id,
+      { id, primaryAssetId: dto.primaryAssetId },
+      toPrivateScope(auth),
+    );
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.stack({ id })] });
 
     await this.eventRepository.emit('StackUpdate', { stackId: id, userId: auth.user.id });
@@ -84,7 +109,7 @@ export class StackService extends BaseService {
     await this.eventRepository.emit('StackUpdate', { stackId, userId: auth.user.id });
   }
 
-  private findOrFail(id: string) {
-    return findOrFail(() => this.stackRepository.getById(id), 'Asset stack');
+  private findOrFail(id: string, auth: AuthDto) {
+    return findOrFail(() => this.stackRepository.getById(id, toPrivateScope(auth)), 'Asset stack');
   }
 }
