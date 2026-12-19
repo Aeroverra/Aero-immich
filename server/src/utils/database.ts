@@ -961,7 +961,9 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
             eb
               .selectFrom('asset_file')
               .whereRef('assetId', '=', 'asset.id')
-              .where('type', '=', AssetFileType.EncodedVideo),
+              .where('type', '=', AssetFileType.EncodedVideo)
+              // a rotated video has an edited video file of its own; only the transcoded copy counts
+              .where('isEdited', '=', false),
           );
           return options.isEncoded ? exists : eb.not(exists);
         }),
@@ -1180,7 +1182,8 @@ function branchPredicates(eb: AssetExpressionBuilder, branch: SearchFilterBranch
     ...(branch.isPrivate ? [eb('asset.isPrivate', '=', branch.isPrivate.eq)] : []),
     ...(branch.isOffline ? [eb('asset.isOffline', '=', branch.isOffline.eq)] : []),
     ...(branch.isMotion ? [eb('asset.livePhotoVideoId', branch.isMotion.eq ? 'is not' : 'is', null)] : []),
-    ...existsPredicates(eb, branch.isEncoded, () => encodedVideoFiles(eb)),
+    // a rotated video has an edited video file of its own; only the transcoded copy counts
+    ...existsPredicates(eb, branch.isEncoded, () => encodedVideoFiles(eb).where('asset_file.isEdited', '=', false)),
     ...existsPredicates(eb, branch.hasAlbums, () => albumAssets(eb)),
     ...existsPredicates(eb, branch.hasPeople, () => visibleFaces(eb)),
     ...existsPredicates(eb, branch.hasTags, () => tagAssets(eb)),
