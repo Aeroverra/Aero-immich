@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AssetViewerEvents from '#lib/components/AssetViewerEvents.svelte';
   import OnEvents from '#lib/components/OnEvents.svelte';
   import type { AssetCursor } from '#lib/components/asset-viewer/AssetViewer.svelte';
   import Thumbnail from '#lib/components/assets/thumbnail/Thumbnail.svelte';
@@ -26,6 +27,7 @@
   import { modalManager, shortcuts, type ShortcutOptions } from '@immich/ui';
   import { debounce } from 'lodash-es';
   import { t } from 'svelte-i18n';
+  import { SvelteMap } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
 
   const {
@@ -187,6 +189,61 @@
     handlePromiseError(trashOrDelete(hasTrashedAsset));
   };
 
+  /** where trashed assets were in the grid, so an undo puts them back in place */
+  const trashedPositions = new SvelteMap<string, { asset: AssetResponseDto; index: number }>();
+
+  const rememberPositions = (assetIds: string[]) => {
+    for (const id of assetIds) {
+      const index = assets.findIndex((asset) => asset.id === id);
+      if (index !== -1) {
+        trashedPositions.set(id, { asset: assets[index], index });
+      }
+    }
+  };
+
+  const putBackRestoredAssets = (restored: { id: string }[]) => {
+    const positions = restored
+      .map(({ id }) => trashedPositions.get(id))
+      .filter((position) => position !== undefined)
+      .sort((a, b) => a.index - b.index);
+
+    let listed = assets;
+    for (const { asset, index } of positions) {
+      trashedPositions.delete(asset.id);
+      if (listed.some(({ id }) => id === asset.id)) {
+        continue;
+      }
+      listed = [...listed.slice(0, index), { ...asset, isTrashed: false }, ...listed.slice(index)];
+    }
+    assets = listed;
+  };
+
+  const handleUndoDelete = (restored: { id: string }[]) => {
+    if (onReload) {
+      for (const { id } of restored) {
+        trashedPositions.delete(id);
+      }
+      onReload();
+      return;
+    }
+    putBackRestoredAssets(restored);
+  };
+
+  const onAssetLeave = ({ asset, reason }: { asset: AssetResponseDto; reason: string }) => {
+    if (reason === 'trash') {
+      rememberPositions([asset.id]);
+    }
+  };
+
+  const onAssetReturn = async (asset: AssetResponseDto) => {
+    const position = trashedPositions.get(asset.id);
+    if (!position) {
+      return;
+    }
+    handleUndoDelete([asset]);
+    await navigateToAsset(position.asset);
+  };
+
   const trashOrDelete = async (force: boolean = false) => {
     const forceOrNoTrash = force || !featureFlagsManager.value.trash;
     const selectedAssets = assetInteraction.assets;
@@ -198,11 +255,15 @@
       }
     }
 
+    if (!forceOrNoTrash && !onReload) {
+      rememberPositions(selectedAssets.map(({ id }) => id));
+    }
+
     await deleteAssets(
       forceOrNoTrash,
       (assetIds) => (assets = assets.filter((asset) => !assetIds.includes(asset.id))),
       selectedAssets,
-      onReload,
+      handleUndoDelete,
     );
 
     assetInteraction.clear();
@@ -344,6 +405,7 @@
 </script>
 
 <svelte:window {@attach shortcuts(shortcutList)} />
+<AssetViewerEvents {onAssetLeave} {onAssetReturn} />
 <svelte:document onselectstart={onSelectStart} onscroll={() => updateSlidingWindow()} />
 
 {#if assets.length > 0}
