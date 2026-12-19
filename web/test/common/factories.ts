@@ -5,6 +5,7 @@ import {
   AssetOrder,
   AssetTypeEnum,
   AssetVisibility,
+  DeletedReimportMode,
   IntegrityReport,
   MemoryType,
   PersonUpdateStrategy,
@@ -78,6 +79,7 @@ const preferences = (overrides: Partial<UserPreferencesResponseDto> = {}): UserP
   tags: { enabled: false, sidebarWeb: false },
   recentlyAdded: { sidebarWeb: false },
   privateMode: { sidebarWeb: false, timeoutMinutes: 30, includeInMemories: false },
+  deletedReimport: { mode: DeletedReimportMode.Trash, albumId: null },
   ...overrides,
 });
 const memories = (assets: AssetResponseDto[], years: MemoryYearSpec[], seed = 42): MemoryResponseDto[] => {

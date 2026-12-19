@@ -27,6 +27,7 @@ import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { AppRepository } from 'src/repositories/app.repository.js';
 import { AppriseRepository } from 'src/repositories/apprise.repository.js';
+import { AssetDeletedChecksumRepository } from 'src/repositories/asset-deleted-checksum.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetFileRepository } from 'src/repositories/asset-file.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
@@ -256,6 +257,7 @@ export type ServiceOverrides = {
   app: AppRepository;
   apprise: AppriseRepository;
   asset: AssetRepository;
+  assetDeletedChecksum: AssetDeletedChecksumRepository;
   assetEdit: AssetEditRepository;
   assetFile: AssetFileRepository;
   assetJob: AssetJobRepository;
@@ -349,6 +351,7 @@ export const getMocks = () => {
     album: automock(AlbumRepository, { strict: false }),
     albumUser: automock(AlbumUserRepository),
     asset: newAssetRepositoryMock(),
+    assetDeletedChecksum: automock(AssetDeletedChecksumRepository, { strict: false }),
     assetEdit: automock(AssetEditRepository),
     assetFile: automock(AssetFileRepository),
     assetJob: automock(AssetJobRepository),
@@ -444,6 +447,7 @@ export const newTestService = <T extends BaseService>(
     overrides.app || (mocks.app as As<AppRepository>),
     overrides.apprise || (mocks.apprise as As<AppriseRepository>),
     overrides.asset || (mocks.asset as As<AssetRepository>),
+    overrides.assetDeletedChecksum || (mocks.assetDeletedChecksum as As<AssetDeletedChecksumRepository>),
     overrides.assetEdit || (mocks.assetEdit as As<AssetEditRepository>),
     overrides.assetFile || (mocks.assetFile as As<AssetFileRepository>),
     overrides.assetJob || (mocks.assetJob as As<AssetJobRepository>),
