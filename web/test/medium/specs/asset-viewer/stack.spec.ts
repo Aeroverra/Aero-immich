@@ -17,10 +17,10 @@ test.describe('stack', () => {
     await expect(app.viewer.stackAssets).toHaveCount(2);
 
     await app.viewer.openDetailPanel();
-    await expect(app.viewer.tags.first()).toHaveText('test/1');
+    await expect(app.viewer.tags.first()).toHaveAttribute('title', 'test/1');
 
     await app.viewer.stackThumbnail(second).click();
-    await expect(app.viewer.tags.first()).toHaveText('test/2');
+    await expect(app.viewer.tags.first()).toHaveAttribute('title', 'test/2');
   });
 
   test('stack strip is hidden during a slideshow', async ({ page, data, app }) => {
