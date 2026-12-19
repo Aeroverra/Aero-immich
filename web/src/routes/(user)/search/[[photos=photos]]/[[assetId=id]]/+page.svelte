@@ -16,6 +16,7 @@
   import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import type { TimelineAsset, Viewport } from '#lib/managers/timeline-manager/types.ts';
+  import { videoSearchMatchManager } from '#lib/managers/video-search-match-manager.svelte.ts';
   import { getAlbumInfoQuery } from '#lib/queries/album.query.ts';
   import { createInfiniteQuery, createPreloadedQuery, queryClient } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
@@ -79,6 +80,15 @@
   const searchResultAssets = $derived(
     withoutShownStacks(resultsQuery.data?.pages.flatMap(({ assets }) => assets.items) ?? []),
   );
+
+  // where smart search matched inside the videos of the loaded pages, so the player can jump to that moment; a new
+  // search (or leaving the page) forgets the matches of the previous one
+  const matchedFrames = $derived(resultsQuery.data?.pages.flatMap(({ assets }) => assets.matchedFrames ?? []) ?? []);
+  $effect(() => {
+    const matches = matchedFrames;
+    untrack(() => videoSearchMatchManager.add(matches));
+    return () => videoSearchMatchManager.clear();
+  });
 
   const loadNextPage = () => {
     if (resultsQuery.hasNextPage && !resultsQuery.isFetchingNextPage) {
