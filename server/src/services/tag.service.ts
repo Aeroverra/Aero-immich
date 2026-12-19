@@ -17,6 +17,7 @@ import { JobName, JobStatus, Permission, QueueName } from 'src/enum.js';
 import { Resource } from 'src/resource-paths.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
+import { isPrivateMode } from 'src/utils/access.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { updateLockedColumns } from 'src/utils/database.js';
 import { findOrFail } from 'src/utils/misc.js';
@@ -25,7 +26,7 @@ import { upsertTags } from 'src/utils/tag.js';
 @Injectable()
 export class TagService extends BaseService {
   async getAll(auth: AuthDto) {
-    const tags = await this.tagRepository.getAll(auth.user.id);
+    const tags = await this.tagRepository.getAll(auth.user.id, { withHidden: isPrivateMode(auth) });
     return tags.map((tag) => mapTag(tag));
   }
 
@@ -37,7 +38,7 @@ export class TagService extends BaseService {
 
   async getAllForAssets(auth: AuthDto, assetIds: string[]): Promise<TagsForAssetsResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: assetIds });
-    return this.tagRepository.getIdsForAssets(assetIds);
+    return this.tagRepository.getIdsForAssets(assetIds, { withHidden: isPrivateMode(auth) });
   }
 
   async create(auth: AuthDto, dto: TagCreateDto) {
@@ -57,8 +58,8 @@ export class TagService extends BaseService {
       throw new BadRequestException(`A tag with that name already exists`);
     }
 
-    const { color } = dto;
-    const tag = await this.tagRepository.create({ userId, value, color, parentId: parent?.id });
+    const { color, isHidden } = dto;
+    const tag = await this.tagRepository.create({ userId, value, color, parentId: parent?.id, isHidden });
     this.resourceRepository.send({ userIds: [userId], changed: [Resource.tags()] });
 
     return mapTag(tag);
@@ -67,7 +68,7 @@ export class TagService extends BaseService {
   async update(auth: AuthDto, id: string, dto: TagUpdateDto): Promise<TagResponseDto> {
     await this.requireAccess({ auth, permission: Permission.TagUpdate, ids: [id] });
 
-    const { name, color } = dto;
+    const { name, color, isHidden } = dto;
     const existing = await this.findOrFail(id);
 
     let value;
@@ -80,7 +81,7 @@ export class TagService extends BaseService {
     }
 
     const assetIds = value === existing.value ? [] : await this.tagRepository.getAssetIdsByTagId(id);
-    const tag = await this.tagRepository.update(id, { value, color });
+    const tag = await this.tagRepository.update(id, { value, color, isHidden });
     await this.syncAssetTags(assetIds);
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tag({ id })] });
 

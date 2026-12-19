@@ -5,7 +5,7 @@
   import { updateTagMutation } from '#lib/queries/tag.query.ts';
   import { Route } from '#lib/route.ts';
   import type { TreeNode } from '#lib/utils/tree-utils.ts';
-  import { FormModal, Text, toastManager } from '@immich/ui';
+  import { Field, FormModal, Switch, Text, toastManager } from '@immich/ui';
   import { mdiTag } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
@@ -19,6 +19,7 @@
 
   let tagColor = $state(tag.color ?? '');
   let tagName = $state(tag.value ?? '');
+  let isHidden = $state(tag.isHidden ?? false);
   let tagPath = $state(tag.path ?? '');
   const tagPathDisplay = $state(tagPath.endsWith(tagName) ? tagPath.slice(0, -tagName.length) : tagPath);
 
@@ -29,7 +30,7 @@
 
     await executeMutation(
       updateTagMutation,
-      [{ id: tag.id, tagUpdateDto: { color: tagColor || null, name: tagName } }],
+      [{ id: tag.id, tagUpdateDto: { color: tagColor || null, name: tagName, isHidden } }],
       {
         onSuccess: (updated) => {
           toastManager.primary($t('tag_updated', { values: { tag: updated.value } }));
@@ -49,4 +50,7 @@
   {#if tagPathDisplay !== ''}
     <Text size="small">{$t('tag_full_path', { values: { tag: tagPathDisplay } })}{tagName}</Text>
   {/if}
+  <Field label={$t('tag_hidden')} description={$t('tag_hidden_description')} class="mt-4">
+    <Switch bind:checked={isHidden} data-testid="tag-hidden" />
+  </Field>
 </FormModal>

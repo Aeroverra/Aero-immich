@@ -1,6 +1,13 @@
 import { get, isEqual, set } from 'lodash-es';
 import { UserPreferencesUpdateDto } from 'src/dtos/user-preferences.dto.js';
-import { AssetOrder, DeletedReimportMode, PersonUpdateStrategy, StackActionMode, UserMetadataKey } from 'src/enum.js';
+import {
+  AssetOrder,
+  DeletedReimportMode,
+  LockTrigger,
+  PersonUpdateStrategy,
+  StackActionMode,
+  UserMetadataKey,
+} from 'src/enum.js';
 import type { DeepPartial, UserMetadataItem, UserPreferences } from 'src/types.js';
 import { HumanReadableSize } from 'src/utils/bytes.js';
 import { getKeysDeep } from 'src/utils/misc.js';
@@ -70,6 +77,10 @@ const getDefaultPreferences = (): UserPreferences => {
       timeoutMinutes: 30,
       sidebarWeb: true,
       includeInMemories: false,
+      lockTrigger: LockTrigger.AppPause,
+    },
+    customViews: {
+      lockTrigger: LockTrigger.ScreenOff,
     },
     autoStack: {
       enabled: false,
