@@ -106,7 +106,7 @@
   <CommandPaletteDefaultProvider name={$t('assets')} actions={Object.values(Actions)} />
 
   <Portal target="body">
-    <AssetSelectControlBar>
+    <AssetSelectControlBar pinnedTags>
       <ActionButton action={Actions.CreateSharedLink} />
       <SelectAllAction {timelineManager} assetInteraction={assetMultiSelectManager} />
       <ActionButton action={Actions.AddToAlbum} />

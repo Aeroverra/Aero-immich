@@ -98,7 +98,7 @@
 </UserPageLayout>
 
 {#if assetMultiSelectManager.selectionActive}
-  <AssetSelectControlBar>
+  <AssetSelectControlBar pinnedTags>
     {const Actions = $derived(getAssetBulkActions($t))}
     {const StackActions = $derived(getStackBulkActions($t))}
     <CommandPaletteDefaultProvider name={$t('assets')} actions={Object.values(Actions)} />

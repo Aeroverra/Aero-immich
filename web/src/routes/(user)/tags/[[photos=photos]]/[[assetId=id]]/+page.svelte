@@ -94,7 +94,7 @@
 <section>
   {#if assetMultiSelectManager.selectionActive}
     <div class="fixed inset-s-0 top-0 w-full">
-      <AssetSelectControlBar>
+      <AssetSelectControlBar pinnedTags>
         {const Actions = $derived(getAssetBulkActions($t))}
         <CommandPaletteDefaultProvider name={$t('assets')} actions={Object.values(Actions)} />
         <ActionButton action={Actions.CreateSharedLink} />
