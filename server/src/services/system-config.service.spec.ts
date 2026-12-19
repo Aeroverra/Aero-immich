@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { get, snakeCase } from 'lodash-es';
-import { SystemConfig, configFields, defaults } from 'src/dtos/config.dto.js';
+import { SystemConfig, configFields, defaults, takeoutReadDefaults } from 'src/dtos/config.dto.js';
 import {
   AudioCodec,
   CQMode,
@@ -307,6 +307,11 @@ const updatedConfig = Object.freeze<SystemConfig>({
       albumUpdateTemplate: '',
     },
   },
+  takeout: {
+    readers: 3,
+    throttleMBps: null,
+    readaheadDepth: 4,
+  },
 });
 
 describe(SystemConfigService.name, () => {
@@ -585,6 +590,26 @@ describe(SystemConfigService.name, () => {
       await expect(sut.getAdminConfig()).rejects.toThrow(
         'oauth.issuerUrl="accounts.google.com": Issuer URL must be an empty string or a valid URL',
       );
+    });
+
+    it('should accept the takeout read settings, with 0 or null as no read limit', async () => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
+      mocks.systemMetadata.readFile.mockResolvedValue(
+        JSON.stringify({ takeout: { readers: 1, throttleMBps: 0, readaheadDepth: 8 } }),
+      );
+
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        takeout: { readers: 1, throttleMBps: 0, readaheadDepth: 8 },
+      });
+    });
+
+    it('should reject takeout read settings out of range', async () => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
+      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ takeout: { readers: 5 } }));
+      await expect(sut.getAdminConfig()).rejects.toThrow('takeout.readers=5');
+
+      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ takeout: { readaheadDepth: 0 } }));
+      await expect(sut.getAdminConfig()).rejects.toThrow('takeout.readaheadDepth=0');
     });
 
     it('should reject invalid cron expressions', async () => {
@@ -868,6 +893,86 @@ describe(SystemConfigService.name, () => {
       await sut.onBootstrap();
 
       expect(mocks.logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('should store a cleared takeout read limit as no limit when the environment sets a default limit', async () => {
+      const takeout = defaults.takeout as { throttleMBps: number | null };
+      const envDefault = takeout.throttleMBps;
+      // IMMICH_TAKEOUT_READ_THROTTLE_MBPS=40
+      takeout.throttleMBps = 40;
+      try {
+        let stored: any = {};
+        mocks.systemMetadata.set.mockImplementation((_key, value) => {
+          stored = value;
+          return Promise.resolve();
+        });
+        mocks.systemMetadata.get.mockImplementation(() => Promise.resolve(stored));
+
+        // the admin clears the field: null, which would otherwise not be stored and bring the limit of 40 back
+        const cleared = await sut.updateAdminConfig({
+          ...defaults,
+          takeout: { ...defaults.takeout, throttleMBps: null },
+        });
+        expect(stored.takeout).toEqual({ throttleMBps: 0 });
+        expect(cleared.takeout.throttleMBps).toBe(0);
+        expect(mocks.event.emit).toHaveBeenCalledWith(
+          'ConfigUpdate',
+          expect.objectContaining({
+            newConfig: expect.objectContaining({ takeout: expect.objectContaining({ throttleMBps: 0 }) }),
+          }),
+        );
+
+        // left at the default limit: nothing is stored, the environment keeps deciding
+        const kept = await sut.updateAdminConfig({ ...defaults, takeout: { ...defaults.takeout } });
+        expect(stored.takeout).toBeUndefined();
+        expect(kept.takeout.throttleMBps).toBe(40);
+      } finally {
+        takeout.throttleMBps = envDefault;
+      }
+    });
+
+    it('should keep a cleared takeout read limit empty when no default limit is set', async () => {
+      const takeout = defaults.takeout as { throttleMBps: number | null };
+      const envDefault = takeout.throttleMBps;
+      takeout.throttleMBps = null;
+      try {
+        let stored: any = {};
+        mocks.systemMetadata.set.mockImplementation((_key, value) => {
+          stored = value;
+          return Promise.resolve();
+        });
+        mocks.systemMetadata.get.mockImplementation(() => Promise.resolve(stored));
+        const config = await sut.updateAdminConfig({
+          ...defaults,
+          takeout: { ...defaults.takeout, throttleMBps: null },
+        });
+        expect(stored.takeout).toBeUndefined();
+        expect(config.takeout.throttleMBps).toBeNull();
+      } finally {
+        takeout.throttleMBps = envDefault;
+      }
+    });
+  });
+
+  describe('takeout read defaults', () => {
+    it('come from the environment variables that set them before, kept in range', () => {
+      expect(
+        takeoutReadDefaults({
+          IMMICH_TAKEOUT_READERS: '9',
+          IMMICH_TAKEOUT_READ_THROTTLE_MBPS: '40',
+          IMMICH_TAKEOUT_READAHEAD: '2',
+        }),
+      ).toEqual({ readers: 4, throttleMBps: 40, readaheadDepth: 2 });
+      expect(takeoutReadDefaults({ IMMICH_TAKEOUT_READERS: '1', IMMICH_TAKEOUT_READAHEAD: '20' })).toEqual({
+        readers: 1,
+        throttleMBps: null,
+        readaheadDepth: 8,
+      });
+    });
+
+    it('are 3 readers, no read limit and a readahead of 4 without them', () => {
+      expect(takeoutReadDefaults({})).toEqual({ readers: 3, throttleMBps: null, readaheadDepth: 4 });
+      expect(defaults.takeout).toEqual(takeoutReadDefaults());
     });
   });
 
