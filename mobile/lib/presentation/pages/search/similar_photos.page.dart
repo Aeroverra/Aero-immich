@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:immich_mobile/presentation/pages/search/paginated_search.provider.dart';
 import 'package:immich_mobile/presentation/pages/search/search.page.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/search.provider.dart';
 
 /// The search results for photos similar to [assetId], pushed on top of the viewer the search was started from.
@@ -26,7 +27,9 @@ class SimilarPhotosPage extends StatelessWidget {
 /// Gives the search page opened for [assetId] a filter and results of its own instead of the Search tab's.
 List<Override> similarPhotosSearchOverrides(String assetId) => [
   searchPreFilterProvider.overrideWith(() => _SimilarPhotosFilter(assetId)),
-  paginatedSearchProvider.overrideWith((ref) => PaginatedSearchNotifier(ref.watch(searchServiceProvider))),
+  paginatedSearchProvider.overrideWith(
+    (ref) => PaginatedSearchNotifier(ref.watch(searchServiceProvider), ref.watch(driftProvider).remoteAssetRepository),
+  ),
 ];
 
 class _SimilarPhotosFilter extends SearchFilterProvider {

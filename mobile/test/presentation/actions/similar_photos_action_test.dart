@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/locales.dart';
+import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/search_result.model.dart';
@@ -21,16 +22,17 @@ import 'package:immich_mobile/presentation/pages/search/search.page.dart';
 import 'package:immich_mobile/presentation/pages/search/similar_photos.page.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/search.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/user_metadata.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../fixtures/asset.stub.dart';
+import '../../infrastructure/repository.mock.dart';
 import '../../service.mocks.dart';
 import '../../unit/factories/remote_asset_factory.dart';
 
@@ -121,6 +123,7 @@ void main() {
         mediaType: AssetType.other,
       ),
     );
+    registerFallbackValue(AssetVisibility.timeline);
   });
 
   setUp(() {
@@ -130,13 +133,18 @@ void main() {
     when(() => searchService.search(any(), any())).thenAnswer(
       (call) async => (call.positionalArguments.first as SearchFilter).assetId == null ? tabResults : similarResults,
     );
+    final remoteAssetRepository = MockRemoteAssetRepository();
+    when(() => remoteAssetRepository.watchDeletedAssetIds(any(), any())).thenAnswer((_) => Stream.value(const {}));
+    final drift = MockDrift();
+    when(() => drift.remoteAssetRepository).thenReturn(remoteAssetRepository);
     container = ProviderContainer(
       overrides: [
+        driftProvider.overrideWithValue(drift),
         assetServiceProvider.overrideWithValue(assetService),
         searchServiceProvider.overrideWithValue(searchService),
         timelineFactoryProvider.overrideWithValue(_FakeTimelineFactory()),
         serverInfoProvider.overrideWith((ref) => ServerInfoNotifier(MockServerInfoService())),
-        userMetadataPreferencesProvider.overrideWith((ref) async => null),
+        Store.userMetadata.preferences().overrideWith((ref) => Stream.value(null)),
         readonlyModeProvider.overrideWith(_ReadOnlyModeOff.new),
         appConfigProvider.overrideWithValue(const AppConfig()),
       ],
