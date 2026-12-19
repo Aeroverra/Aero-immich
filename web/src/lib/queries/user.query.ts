@@ -3,9 +3,11 @@ import { asMutation, queryClient } from '#lib/queries/client.ts';
 import { QueryKeys } from '#lib/queries/query-keys.ts';
 import {
   createProfileImage,
+  deleteMyDeletedChecksums,
   deleteProfileImage,
   deleteUserLicense,
   getMyCalendarHeatmap,
+  getMyDeletedChecksumStatistics,
   getMyPreferences,
   getMyUser,
   getUser,
@@ -31,6 +33,14 @@ export const getMyPreferencesQuery = () =>
     queryKey: QueryKeys.myPreferences(),
     queryFn: ({ signal }) => getMyPreferences({ signal }),
     gcTime: Infinity,
+  });
+
+export const getMyDeletedChecksumStatisticsQuery = () =>
+  queryOptions({
+    queryKey: QueryKeys.myDeletedChecksumStatistics(),
+    queryFn: ({ signal }) => getMyDeletedChecksumStatistics({ signal }),
+    staleTime: 0,
+    meta: { error: { toast: 'errors.unable_to_load_previously_deleted_files' } },
   });
 
 export const getMyCalendarHeatmapQuery = ($type: CalendarHeatmapType) =>
@@ -64,6 +74,15 @@ export const updateMyPreferencesMutation = (meta?: MutationMeta) =>
   asMutation(updateMyPreferences, {
     onSuccess: (preferences) => queryClient.setQueryData(getMyPreferencesQuery().queryKey, preferences),
     meta: meta ?? { success: { toast: 'saved_settings' }, error: { toast: 'errors.unable_to_update_settings' } },
+  });
+
+export const deleteMyDeletedChecksumsMutation = () =>
+  asMutation(deleteMyDeletedChecksums, {
+    onSuccess: () => queryClient.setQueryData(getMyDeletedChecksumStatisticsQuery().queryKey, { count: 0 }),
+    meta: {
+      success: { toast: 'previously_deleted_forgotten' },
+      error: { toast: 'errors.unable_to_forget_previously_deleted_files' },
+    },
   });
 
 export const createProfileImageMutation = () =>

@@ -42,6 +42,7 @@ import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { ApiKeyTable } from 'src/schema/tables/api-key.table.js';
 import { AssetAuditTable } from 'src/schema/tables/asset-audit.table.js';
 import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema/tables/asset-av.table.js';
+import { AssetDeletedChecksumTable } from 'src/schema/tables/asset-deleted-checksum.table.js';
 import { AssetEditAuditTable } from 'src/schema/tables/asset-edit-audit.table.js';
 import { AssetEditTable } from 'src/schema/tables/asset-edit.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
@@ -126,6 +127,7 @@ export class ImmichDatabase {
     AssetUploadTable,
     AssetMetadataAuditTable,
     AssetJobStatusTable,
+    AssetDeletedChecksumTable,
     AssetOcrTable,
     AssetOcrAuditTable,
     AssetTable,
@@ -247,6 +249,7 @@ export interface DB {
   asset_metadata: AssetMetadataTable;
   asset_metadata_audit: AssetMetadataAuditTable;
   asset_job_status: AssetJobStatusTable;
+  asset_deleted_checksum: AssetDeletedChecksumTable;
   asset_ocr: AssetOcrTable;
   asset_ocr_audit: AssetOcrAuditTable;
   asset_upload: AssetUploadTable;

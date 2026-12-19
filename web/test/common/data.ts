@@ -184,6 +184,7 @@ export class MockData {
   readonly backups = payload.backups();
   readonly storageTemplateOptions = payload.storageTemplateOptions();
   isOnboarded = true;
+  deletedChecksumCount = 0;
 
   private preferences = factory.preferences();
   private serverLicense: LicenseResponseDto | null = null;
@@ -356,6 +357,11 @@ export class MockData {
 
   deleteUserLicense() {
     this.user.license = null;
+  }
+
+  setDeletedChecksumCount(count: number) {
+    this.deletedChecksumCount = count;
+    return this;
   }
 
   albumStatistics() {

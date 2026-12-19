@@ -84,6 +84,7 @@ export const Resource = {
 
   myUser: () => '/users/me',
   myPreferences: () => '/users/me/preferences',
+  myDeletedChecksumStatistics: () => '/users/me/deleted-checksums/statistics',
   myLicense: () => '/users/me/license',
   myOnboarding: () => '/users/me/onboarding',
   user: ({ id }: IdParams) => `/users/${id}`,
