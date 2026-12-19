@@ -46,6 +46,7 @@ import { AssetDeletedChecksumTable } from 'src/schema/tables/asset-deleted-check
 import { AssetEditAuditTable } from 'src/schema/tables/asset-edit-audit.table.js';
 import { AssetEditTable } from 'src/schema/tables/asset-edit.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
+import { AssetFaceAttributeTable } from 'src/schema/tables/asset-face-attribute.table.js';
 import { AssetFaceAuditTable } from 'src/schema/tables/asset-face-audit.table.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
@@ -54,6 +55,7 @@ import { AssetMetadataAuditTable } from 'src/schema/tables/asset-metadata-audit.
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetOcrAuditTable } from 'src/schema/tables/asset-ocr-audit.table.js';
 import { AssetOcrTable } from 'src/schema/tables/asset-ocr.table.js';
+import { AssetQualityTable } from 'src/schema/tables/asset-quality.table.js';
 import { AssetUploadTable } from 'src/schema/tables/asset-upload.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { AuthChallengeTable } from 'src/schema/tables/auth-challenge.table.js';
@@ -128,6 +130,8 @@ export class ImmichDatabase {
     AssetMetadataAuditTable,
     AssetJobStatusTable,
     AssetDeletedChecksumTable,
+    AssetFaceAttributeTable,
+    AssetQualityTable,
     AssetOcrTable,
     AssetOcrAuditTable,
     AssetTable,
@@ -250,6 +254,8 @@ export interface DB {
   asset_metadata_audit: AssetMetadataAuditTable;
   asset_job_status: AssetJobStatusTable;
   asset_deleted_checksum: AssetDeletedChecksumTable;
+  asset_face_attribute: AssetFaceAttributeTable;
+  asset_quality: AssetQualityTable;
   asset_ocr: AssetOcrTable;
   asset_ocr_audit: AssetOcrAuditTable;
   asset_upload: AssetUploadTable;
