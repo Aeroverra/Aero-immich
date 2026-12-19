@@ -61,6 +61,7 @@ const userConfig = (overrides: Partial<ResponseOf<'getUserConfig'>> = {}): Respo
     clip: { enabled: true },
     duplicateDetection: { enabled: true },
     facialRecognition: { enabled: true, minFaces: 3 },
+    personSuggestions: { enabled: true },
     faceAttributes: { enabled: true },
     ocr: { enabled: true },
     videoFrameAnalysis: { enabled: false },
@@ -243,6 +244,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
       maxSmileChange: 0.4,
     },
     facialRecognition: { enabled: true, modelName: 'buffalo_l', minScore: 0.7, maxDistance: 0.5, minFaces: 3 },
+    personSuggestions: { enabled: true, minScore: 0.35 },
     faceAttributes: { enabled: true, modelName: 'face_landmarker' },
     ocr: {
       enabled: true,

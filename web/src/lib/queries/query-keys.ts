@@ -10,6 +10,9 @@ import type {
   getAssetStatistics,
   getMapMarkers,
   getMySharedLink,
+  getPersonSuggestionAnswers,
+  getPersonSuggestionStatistics,
+  getPersonSuggestions,
   getSearchSuggestions,
   getTimeBucket,
   getTimeBuckets,
@@ -127,6 +130,21 @@ export const QueryKeys = {
   person: ({ id }: IdParams) => [...QueryKeys.people(), id],
   personStatistics: ({ id }: IdParams) => [...QueryKeys.person({ id }), 'statistics'],
   personAssetCounts: (params: { assetIds: string[] }) => [...QueryKeys.people(), 'assets', 'counts', params],
+  personSuggestions: (...params: [Parameters<typeof getPersonSuggestions>[0]?]) => [
+    ...QueryKeys.people(),
+    'suggestions',
+    ...params,
+  ],
+  personSuggestionAnswers: (params: Parameters<typeof getPersonSuggestionAnswers>[0]) => [
+    ...QueryKeys.personSuggestions(),
+    'answers',
+    params,
+  ],
+  personSuggestionStatistics: (params: Parameters<typeof getPersonSuggestionStatistics>[0]) => [
+    ...QueryKeys.personSuggestions(),
+    'count',
+    params,
+  ],
 
   // plugins
   pluginMethods: (params: { trigger?: WorkflowTrigger }) => ['plugins', 'methods', params],

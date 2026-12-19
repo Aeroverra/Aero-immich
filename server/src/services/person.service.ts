@@ -157,10 +157,17 @@ export class PersonService extends BaseService {
         { viewingUserId: auth.user.id },
       );
 
+      // a face answered to be someone else is never moved to this person
+      const different = new Set(
+        await this.personSuggestionRepository.getFacesDifferentFrom(
+          faces.map(({ id }) => id),
+          person.personGroupId,
+        ),
+      );
       for (const face of faces) {
         const ids = await this.checkAccess({ auth, permission: Permission.PersonCreate, ids: [face.id] });
 
-        if (ids.size !== 1) {
+        if (ids.size !== 1 || different.has(face.id)) {
           continue;
         }
 
@@ -201,6 +208,11 @@ export class PersonService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.PersonCreate, ids: [dto.id] });
     const face = await this.personRepository.getFaceById(dto.id, { viewingUserId: auth.user.id });
     const person = await this.findOrFail(auth, personGroupId);
+
+    const [different] = await this.personSuggestionRepository.getFacesDifferentFrom([face.id], person.personGroupId);
+    if (different) {
+      throw new BadRequestException('This face was answered to be a different person');
+    }
 
     await this.personRepository.reassignFace(face.id, person.personGroupId);
     if (person.faceAssetId === null) {
@@ -831,6 +843,9 @@ export class PersonService extends BaseService {
 
       await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { lastRun });
 
+      // the queue runs one job at a time in order, so the suggestions are worked out once these faces are recognized
+      await this.jobRepository.queue({ name: JobName.PersonSuggestionsQueueAll, data: { force } });
+
       return JobStatus.Success;
     });
   }
@@ -890,7 +905,11 @@ export class PersonService extends BaseService {
         return JobStatus.Skipped;
       }
 
-      let personGroupId = matches.find((match) => match.personGroupId)?.personGroupId;
+      // a face answered to be someone else is never matched to that person
+      const different = new Set(await this.personSuggestionRepository.getDifferentPersonGroupIds(id));
+      const isAllowed = (groupId: string | null): groupId is string => !!groupId && !different.has(groupId);
+
+      let personGroupId = matches.find((match) => isAllowed(match.personGroupId))?.personGroupId ?? undefined;
       if (!personGroupId) {
         const [matchWithPerson] = await this.searchRepository.searchFaces({
           clusterGroupId,
@@ -901,7 +920,7 @@ export class PersonService extends BaseService {
           minBirthDate: new Date(face.asset.fileCreatedAt),
         });
 
-        personGroupId = matchWithPerson?.personGroupId ?? undefined;
+        personGroupId = isAllowed(matchWithPerson?.personGroupId ?? null) ? matchWithPerson.personGroupId! : undefined;
       }
 
       // faces found only in video frames wait for a matching person unless creating people from them is allowed
@@ -999,6 +1018,16 @@ export class PersonService extends BaseService {
           continue;
         }
 
+        // two people the owner answered to be different are never merged
+        const [isDifferent] = await this.personSuggestionRepository.getPeopleDifferentFrom(ownerId, targetId, [id]);
+        if (isDifferent) {
+          this.logger.log(`Not merging ${source.name || id} for ${ownerId}: it was answered to be a different person`);
+          if (isAuthUser) {
+            results.set(id, { id, success: false, error: BulkIdErrorReason.VALIDATION });
+          }
+          continue;
+        }
+
         try {
           if (!target) {
             // user has no person in the target group yet, so this one is updated to it
@@ -1006,6 +1035,7 @@ export class PersonService extends BaseService {
               ownerId,
               await this.personRepository.updateGroupId({ ownerId, oldPersonGroupId: id, newPersonGroupId: targetId }),
             );
+            await this.personSuggestionRepository.moveToPerson(ownerId, id, targetId);
             merged.push({ ownerId, id });
             continue;
           }
@@ -1023,6 +1053,7 @@ export class PersonService extends BaseService {
           }
 
           await this.personRepository.reassignFaces({ oldPersonGroupId: id, newPersonGroupId: targetId, ownerId });
+          await this.personSuggestionRepository.moveToPerson(ownerId, id, targetId);
           await this.removeAllPersonGroups([id], ownerId);
           merged.push({ ownerId, id });
           this.logger.log(`Merged ${source.name || id} into ${target.name || targetId}`);

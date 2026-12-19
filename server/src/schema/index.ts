@@ -88,6 +88,7 @@ import { PasskeyTable } from 'src/schema/tables/passkey.table.js';
 import { PersonAuditTable } from 'src/schema/tables/person-audit.table.js';
 import { PersonGroupAuditTable } from 'src/schema/tables/person-group-audit.table.js';
 import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
+import { PersonSuggestionTable } from 'src/schema/tables/person-suggestion.table.js';
 import { PersonUserTable } from 'src/schema/tables/person-user.table.js';
 import { PersonTable } from 'src/schema/tables/person.table.js';
 import { PluginMethodTable } from 'src/schema/tables/plugin-method.table.js';
@@ -187,6 +188,7 @@ export class ImmichDatabase {
     PersonUserTable,
     PersonGroupTable,
     PersonGroupAuditTable,
+    PersonSuggestionTable,
     SessionTable,
     SharedLinkAssetTable,
     SharedLinkTable,
@@ -351,6 +353,7 @@ export interface DB {
   person_user: PersonUserTable;
   person_group: PersonGroupTable;
   person_group_audit: PersonGroupAuditTable;
+  person_suggestion: PersonSuggestionTable;
 
   cluster_group: ClusterGroupTable;
   cluster_group_request: ClusterGroupRequestTable;

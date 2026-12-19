@@ -380,3 +380,14 @@ test('keeps a typed name when renamed elsewhere', async ({ data, router, render,
   await settle();
   expect(api.updatePerson).toHaveBeenCalledWith({ params: { id: person.id }, body: { name: 'Ariel typed' } });
 });
+
+test('offers the possible matches of the person to review', async ({ data, router, render, settle, app }) => {
+  const person = factory.person({ name: 'Alice' });
+  data.addPersonSuggestions(factory.personSuggestion({ target: factory.personSuggestionSide({ person }) }));
+
+  await showPerson({ data, router, render, settle }, person);
+
+  await expect
+    .element(app.person.suggestionsButton)
+    .toHaveAttribute('href', Route.peopleSuggestions({ personId: person.id }));
+});
