@@ -8,7 +8,7 @@ import { BaseService } from 'src/services/base.service.js';
 import type { JobItem } from 'src/types.js';
 import { AUTO_STACK_UPLOAD_DELAY } from 'src/utils/auto-stack.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
-import { isVideoFrameAnalysisEnabled } from 'src/utils/misc.js';
+import { isVideoFrameAnalysisEnabled, isVideoTranscriptionEnabled } from 'src/utils/misc.js';
 
 const asJobItem = (dto: JobCreateDto): JobItem => {
   switch (dto.name) {
@@ -177,6 +177,11 @@ export class JobService extends BaseService {
 
         if (asset.type === AssetType.Video) {
           jobs.push({ name: JobName.AssetEncodeVideo, data: item.data });
+
+          const { machineLearning } = await this.getConfig({ withCache: true });
+          if (item.data.source === 'upload' && isVideoTranscriptionEnabled(machineLearning)) {
+            jobs.push({ name: JobName.AssetTranscribeVideo, data: { id: item.data.id } });
+          }
         }
 
         await this.jobRepository.queueAll(jobs);

@@ -8,6 +8,7 @@
   import DetailPanelSectionEditor from '#lib/components/asset-viewer/DetailPanelSectionEditor.svelte';
   import DetailPanelStarRating from '#lib/components/asset-viewer/DetailPanelStarRating.svelte';
   import DetailPanelTags from '#lib/components/asset-viewer/DetailPanelTags.svelte';
+  import DetailPanelTranscript from '#lib/components/asset-viewer/DetailPanelTranscript.svelte';
   import DetailPanelUploadDate from '#lib/components/asset-viewer/DetailPanelUploadDate.svelte';
   import { timeToLoadTheMap } from '#lib/constants.ts';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
@@ -121,6 +122,7 @@
     [DetailPanelSection.Description]: descriptionSection,
     [DetailPanelSection.Rating]: ratingSection,
     [DetailPanelSection.Bookmarks]: bookmarksSection,
+    [DetailPanelSection.Transcript]: transcriptSection,
     [DetailPanelSection.People]: peopleSection,
     [DetailPanelSection.Details]: detailsSection,
     [DetailPanelSection.Map]: mapSection,
@@ -223,6 +225,12 @@
 {#snippet bookmarksSection()}
   <div class="relative px-2">
     <DetailPanelBookmarks {asset} />
+  </div>
+{/snippet}
+
+{#snippet transcriptSection()}
+  <div class="relative px-2">
+    <DetailPanelTranscript {asset} />
   </div>
 {/snippet}
 

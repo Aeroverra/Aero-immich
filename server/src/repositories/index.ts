@@ -59,6 +59,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { TakeoutRepository } from 'src/repositories/takeout.repository.js';
 import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
+import { TranscriptRepository } from 'src/repositories/transcript.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { VersionHistoryRepository } from 'src/repositories/version-history.repository.js';
@@ -131,6 +132,7 @@ export const repositories = [
   TakeoutRepository,
   PersonSuggestionRepository,
   TelemetryRepository,
+  TranscriptRepository,
   TrashRepository,
   UserRepository,
   VideoBookmarkRepository,
