@@ -7,6 +7,7 @@
   import AssetSelectControlBar from '#lib/components/timeline/AssetSelectControlBar.svelte';
   import GroupAutoStacksButton from '#lib/components/timeline/GroupAutoStacksButton.svelte';
   import Timeline from '#lib/components/timeline/Timeline.svelte';
+  import ViewSwitcherButton from '#lib/components/timeline/ViewSwitcherButton.svelte';
   import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAction.svelte';
   import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
   import LinkLivePhotoAction from '#lib/components/timeline/actions/LinkLivePhotoAction.svelte';
@@ -79,6 +80,7 @@
 
 <UserPageLayout hideNavbar={assetMultiSelectManager.selectionActive} scrollbar={false}>
   {#snippet navbarButtons()}
+    <ViewSwitcherButton />
     <GroupAutoStacksButton />
   {/snippet}
   <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager} withStacked>

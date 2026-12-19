@@ -2,9 +2,9 @@
   import SettingInputField from '#lib/components/shared-components/settings/SettingInputField.svelte';
   import { SettingInputFieldType } from '#lib/constants.ts';
   import { executeMutation } from '#lib/queries/client.ts';
-  import { upsertTagsMutation } from '#lib/queries/tag.query.ts';
+  import { createTagMutation } from '#lib/queries/tag.query.ts';
   import type { TreeNode } from '#lib/utils/tree-utils.ts';
-  import { FormModal, Text, toastManager } from '@immich/ui';
+  import { Field, FormModal, Switch, Text, toastManager } from '@immich/ui';
   import { mdiTag } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
@@ -17,10 +17,11 @@
 
   let tagValue = $state(baseTag?.path ? `${baseTag.path}/` : '');
   let tagName = $state('');
+  let isHidden = $state(false);
 
   const onSubmit = async () => {
-    await executeMutation(upsertTagsMutation, [{ tagUpsertDto: { tags: [tagValue + tagName] } }], {
-      onSuccess: ([tag]) => {
+    await executeMutation(createTagMutation, [{ value: tagValue + tagName, isHidden }], {
+      onSuccess: (tag) => {
         toastManager.primary($t('tag_created', { values: { tag: tag.value } }));
         onClose();
       },
@@ -34,4 +35,7 @@
   {#if tagValue !== ''}
     <Text size="small">{$t('tag_full_path', { values: { tag: tagValue } })}{tagName}</Text>
   {/if}
+  <Field label={$t('tag_hidden')} description={$t('tag_hidden_description')} class="mt-4">
+    <Switch bind:checked={isHidden} data-testid="tag-hidden" />
+  </Field>
 </FormModal>

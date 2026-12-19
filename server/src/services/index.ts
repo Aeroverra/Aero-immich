@@ -11,6 +11,7 @@ import { AuthService } from 'src/services/auth.service.js';
 import { AutoStackService } from 'src/services/auto-stack.service.js';
 import { CliService } from 'src/services/cli.service.js';
 import { ClusterGroupService } from 'src/services/cluster-group.service.js';
+import { CustomViewService } from 'src/services/custom-view.service.js';
 import { DatabaseBackupService } from 'src/services/database-backup.service.js';
 import { DatabaseService } from 'src/services/database.service.js';
 import { DownloadService } from 'src/services/download.service.js';
@@ -90,6 +91,7 @@ export const services = [
   OcrService,
   FaceAttributeService,
   ClusterGroupService,
+  CustomViewService,
   PartnerService,
   PasskeyService,
   PersonService,

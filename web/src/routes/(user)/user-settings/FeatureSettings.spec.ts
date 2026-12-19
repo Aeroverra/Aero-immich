@@ -4,6 +4,7 @@ import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { Mock } from '#test/unit/mocks/mock.ts';
+import { LockTrigger } from '@immich/sdk';
 import { expect } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
@@ -26,7 +27,14 @@ test('saves the private memories preference with the other private mode settings
   api,
 }) => {
   data.setPreferences(
-    factory.preferences({ privateMode: { sidebarWeb: true, timeoutMinutes: 45, includeInMemories: false } }),
+    factory.preferences({
+      privateMode: {
+        sidebarWeb: true,
+        timeoutMinutes: 45,
+        includeInMemories: false,
+        lockTrigger: LockTrigger.AppPause,
+      },
+    }),
   );
   await renderSettings(router);
 
@@ -46,7 +54,14 @@ test('saves the private memories preference with the other private mode settings
 
 test('reads the current private memories preference', async ({ data, router }) => {
   data.setPreferences(
-    factory.preferences({ privateMode: { sidebarWeb: true, timeoutMinutes: 30, includeInMemories: true } }),
+    factory.preferences({
+      privateMode: {
+        sidebarWeb: true,
+        timeoutMinutes: 30,
+        includeInMemories: true,
+        lockTrigger: LockTrigger.AppPause,
+      },
+    }),
   );
 
   await renderSettings(router);

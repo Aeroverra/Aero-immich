@@ -6,12 +6,14 @@ import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
+import 'package:immich_mobile/providers/custom_view.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/settings/advanced_settings.dart';
 import 'package:immich_mobile/widgets/settings/asset_list_settings/asset_list_settings.dart';
 import 'package:immich_mobile/widgets/settings/asset_viewer_settings/asset_viewer_settings.dart';
 import 'package:immich_mobile/widgets/settings/backup_settings/backup_settings.dart';
 import 'package:immich_mobile/widgets/settings/beta_sync_settings/sync_status_and_actions.dart';
+import 'package:immich_mobile/widgets/settings/custom_views_settings.dart';
 import 'package:immich_mobile/widgets/settings/free_up_space_settings.dart';
 import 'package:immich_mobile/widgets/settings/language_settings.dart';
 import 'package:immich_mobile/widgets/settings/networking_settings/networking_settings.dart';
@@ -20,12 +22,14 @@ import 'package:immich_mobile/widgets/settings/passkey_settings.dart';
 import 'package:immich_mobile/widgets/settings/preference_settings/preference_setting.dart';
 import 'package:immich_mobile/widgets/settings/previously_deleted_settings/previously_deleted_settings.dart';
 import 'package:immich_mobile/widgets/settings/stack_actions_settings/stack_actions_settings.dart';
+import 'package:immich_mobile/widgets/settings/tags_settings.dart';
 import 'package:immich_ui/immich_ui.dart';
 
 enum SettingSection {
   advanced(Icons.build_outlined),
   assetViewer(Icons.image_outlined),
   backup(Icons.cloud_upload_outlined),
+  customViews(Icons.filter_alt_outlined),
   freeUpSpace(Icons.cleaning_services_outlined),
   languages(Icons.language),
   networking(Icons.wifi),
@@ -34,6 +38,7 @@ enum SettingSection {
   preferences(Icons.interests_outlined),
   previouslyDeleted(Icons.restore_from_trash_outlined),
   stackActions(Icons.burst_mode_outlined),
+  tags(Icons.sell_outlined),
   timeline(Icons.auto_awesome_mosaic_outlined),
   beta(Icons.sync_outlined);
 
@@ -43,6 +48,7 @@ enum SettingSection {
     SettingSection.advanced => t.advanced,
     SettingSection.assetViewer => t.asset_viewer_settings_title,
     SettingSection.backup => t.backup,
+    SettingSection.customViews => t.custom_views,
     SettingSection.freeUpSpace => t.free_up_space,
     SettingSection.languages => t.language,
     SettingSection.networking => t.networking_settings,
@@ -51,6 +57,7 @@ enum SettingSection {
     SettingSection.preferences => t.preferences_settings_title,
     SettingSection.previouslyDeleted => t.previously_deleted_files,
     SettingSection.stackActions => t.stack_actions,
+    SettingSection.tags => t.tags,
     SettingSection.timeline => t.asset_list_settings_title,
     SettingSection.beta => t.sync_status,
   };
@@ -59,6 +66,7 @@ enum SettingSection {
     SettingSection.advanced => t.advanced_settings_tile_subtitle,
     SettingSection.assetViewer => t.asset_viewer_settings_subtitle,
     SettingSection.backup => t.backup_settings_subtitle,
+    SettingSection.customViews => t.custom_views_settings_subtitle,
     SettingSection.freeUpSpace => t.free_up_space_settings_subtitle,
     SettingSection.languages => t.setting_languages_subtitle,
     SettingSection.networking => t.networking_subtitle,
@@ -67,6 +75,7 @@ enum SettingSection {
     SettingSection.preferences => t.preferences_settings_subtitle,
     SettingSection.previouslyDeleted => t.previously_deleted_files_description,
     SettingSection.stackActions => t.stack_actions_description,
+    SettingSection.tags => t.tags_settings_subtitle,
     SettingSection.timeline => t.asset_list_settings_subtitle,
     SettingSection.beta => t.sync_status_subtitle,
   };
@@ -75,6 +84,7 @@ enum SettingSection {
     SettingSection.advanced => const AdvancedSettings(),
     SettingSection.assetViewer => const AssetViewerSettings(),
     SettingSection.backup => const BackupSettings(),
+    SettingSection.customViews => const CustomViewsSettings(),
     SettingSection.freeUpSpace => const FreeUpSpaceSettings(),
     SettingSection.languages => const LanguageSettings(),
     SettingSection.networking => const NetworkingSettings(),
@@ -83,6 +93,7 @@ enum SettingSection {
     SettingSection.preferences => const PreferenceSetting(),
     SettingSection.previouslyDeleted => const PreviouslyDeletedSettings(),
     SettingSection.stackActions => const StackActionsSettings(),
+    SettingSection.tags => const TagsSettings(),
     SettingSection.timeline => const AssetListSettings(),
     SettingSection.beta => const SyncStatusAndActions(),
   };
@@ -90,7 +101,13 @@ enum SettingSection {
   static Iterable<SettingSection> visible(WidgetRef ref) {
     final isLoggedIn = ref.watch(authProvider).isAuthenticated;
     final isPasskeyEnabled = ref.watch(Store.passkeys.enabled()).valueOrNull ?? false;
-    return values.where((section) => section != passkeys || (isLoggedIn && isPasskeyEnabled));
+    // custom views and tag management (tags sync with them) only for servers that know custom views
+    final isCustomViewsSupported = ref.watch(customViewsSupportedProvider);
+    return values.where(
+      (section) =>
+          (section != passkeys || (isLoggedIn && isPasskeyEnabled)) &&
+          ((section != customViews && section != tags) || isCustomViewsSupported),
+    );
   }
 
   const SettingSection(this.icon);
