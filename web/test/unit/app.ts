@@ -239,7 +239,7 @@ export const createApp = () => {
       child: (name: string) => main.getByRole('link', { name, exact: true }),
       form: {
         tagInput: page.getByLabelText('tag', { exact: true }),
-        nameInput: page.getByLabelText('name', { exact: true }),
+        pathInput: page.getByLabelText('tag_path', { exact: true }),
         hiddenSwitch: page.getByRole('dialog').getByRole('switch', { name: 'tag_hidden', exact: true }),
         createButton: page.getByRole('dialog').getByRole('button', { name: 'create', exact: true }),
         saveButton: page.getByRole('dialog').getByRole('button', { name: 'save', exact: true }),
