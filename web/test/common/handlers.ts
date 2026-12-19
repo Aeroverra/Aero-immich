@@ -363,6 +363,22 @@ export const createHandlers = (data: MockData): Handlers => {
       body: placeholderImage(undefined, params.id),
       contentType: 'image/svg+xml',
     }),
+    getFaceThumbnail: ({ params }) => ({
+      body: placeholderImage(undefined, params.id),
+      contentType: 'image/svg+xml',
+    }),
+    getPersonSuggestions: ({ params = {} }) => ({ json: data.personSuggestionPage(params) }),
+    getPersonSuggestionAnswers: ({ params = {} }) => ({ json: data.personSuggestionAnswers(params) }),
+    getPersonSuggestionStatistics: ({ params = {} }) => ({ json: data.personSuggestionStatistics(params) }),
+    answerPersonSuggestion: ({ params, body }) => {
+      const suggestion = data.answerPersonSuggestion(params.id, body);
+      return suggestion ? { json: suggestion } : notFound;
+    },
+    undoPersonSuggestionAnswer: ({ params }) => {
+      const suggestion = data.undoPersonSuggestionAnswer(params.id);
+      return suggestion ? { json: suggestion } : notFound;
+    },
+    refreshPersonSuggestions: () => ({ status: 204 }),
 
     getStack: ({ params }) => {
       const stack = data.getStack(params.id);
