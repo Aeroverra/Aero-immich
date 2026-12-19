@@ -245,6 +245,7 @@ describe('SearchManager people and faces', () => {
   test('drops every other face option while searching for photos without people', async ({ router }) => {
     searchManager.setQuery({
       personIds: ['ann'],
+      excludePersonIds: ['bob'],
       onlyPersonIds: true,
       hasUnnamedFaces: true,
       hasNamedFaces: false,
@@ -259,11 +260,35 @@ describe('SearchManager people and faces', () => {
   test('drops the people but keeps unnamed faces while searching for photos without anyone named', async ({
     router,
   }) => {
-    searchManager.setQuery({ personIds: ['ann'], onlyPersonIds: true, hasUnnamedFaces: true, hasNamedFaces: false });
+    searchManager.setQuery({
+      personIds: ['ann'],
+      excludePersonIds: ['bob'],
+      onlyPersonIds: true,
+      hasUnnamedFaces: true,
+      hasNamedFaces: false,
+    });
 
     await searchManager.submit();
 
     expect(submittedQuery(router)).toEqual({ hasNamedFaces: false, hasUnnamedFaces: true });
+  });
+
+  test('reads the left out people from a query and submits them with the picked people', async ({ router }) => {
+    searchManager.setQuery({ personIds: ['ann'], excludePersonIds: ['bob', 'carol'] });
+
+    expect([...searchManager.filter.excludePersonIds]).toEqual(['bob', 'carol']);
+    await searchManager.submit();
+    expect(submittedQuery(router)).toEqual({ personIds: ['ann'], excludePersonIds: ['bob', 'carol'] });
+  });
+
+  test('sends left out people on their own and nothing for an empty list', async ({ router }) => {
+    searchManager.filter.excludePersonIds.add('bob');
+    await searchManager.submit();
+    expect(submittedQuery(router)).toEqual({ excludePersonIds: ['bob'] });
+
+    searchManager.filter.excludePersonIds.delete('bob');
+    await searchManager.submit();
+    expect(submittedQuery(router)).not.toHaveProperty('excludePersonIds');
   });
 
   test('sends with people alone', async ({ router }) => {
