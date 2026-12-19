@@ -121,6 +121,21 @@ export class StorageCore {
     return StorageCore.getNestedPath(StorageFolder.Thumbnails, person.ownerId, `${person.personGroupId}.${format}`);
   }
 
+  /**
+  Stand-in thumbnails for a person whose feature photo the caller may not see (faces cut from other assets) are
+  cached in a folder next to the person's thumbnail, so dropping the folder drops all of them. Only a person with a
+  feature photo has stand-ins. The folder is a dot folder: the cache rebuilds itself on demand, so the untracked file
+  check (`includeHidden: false`) does not list it.
+  */
+  static getPersonFallbackFolder({ personGroupId, thumbnailPath }: { personGroupId: string; thumbnailPath: string }) {
+    return join(dirname(thumbnailPath), `.${personGroupId}`);
+  }
+
+  /** The silhouette served for a person without any face the caller may see, one file per thumbnail format */
+  static getPersonPlaceholderPath(format: ImageFormat) {
+    return join(StorageCore.getBaseFolder(StorageFolder.Thumbnails), '.person-placeholder', `placeholder.${format}`);
+  }
+
   static getImagePath(asset: ThumbnailPathEntity, { fileType, format, isEdited }: ImagePathOptions) {
     return StorageCore.getNestedPath(
       StorageFolder.Thumbnails,

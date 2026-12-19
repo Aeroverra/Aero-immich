@@ -1,6 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { DateTime } from 'luxon';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetEditAction, MirrorAxis } from 'src/dtos/editing.dto.js';
 import { AssetFaceCreateDto, PersonSearchDto, PersonUserRole } from 'src/dtos/person.dto.js';
@@ -55,6 +55,8 @@ const setup = (db?: Kysely<DB>) => {
 
 beforeAll(async () => {
   defaultDatabase = await getKyselyDB();
+  // the placeholder for a person without a visible face lives under the media location
+  StorageCore.setMediaLocation('/data');
 });
 
 const newPersonWithFace = async (ctx: ReturnType<typeof setup>['ctx'], ownerId: string, assetId: string) => {
@@ -303,16 +305,19 @@ describe(PersonService.name, () => {
       );
     });
 
-    it('should fail if there is no (shared) thumbnail available', async () => {
+    it('should serve a placeholder if there is no (shared) thumbnail available', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();
       const { user: user2 } = await ctx.newUser();
       const { person } = await ctx.newPerson({ ownerId: user.id, thumbnailPath: undefined });
       await ctx.newPerson({ ownerId: user2.id, personGroupId: person.personGroupId });
+      // the placeholder was made before
+      ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
 
-      await expect(sut.getThumbnail(factory.auth({ user }), person.personGroupId)).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
+      await expect(sut.getThumbnail(factory.auth({ user }), person.personGroupId)).resolves.toMatchObject({
+        path: expect.stringMatching(/thumbs[/\\]\.person-placeholder[/\\]placeholder\.webp$/),
+        contentType: 'image/webp',
+      });
     });
   });
 
@@ -449,6 +454,7 @@ describe(PersonService.name, () => {
       const { person } = await ctx.newPerson({ ownerId: user.id });
       const auth = factory.auth({ user });
       storageMock.unlink.mockResolvedValue();
+      storageMock.unlinkDir.mockResolvedValue();
 
       await expect(personRepo.getByGroupId(person)).resolves.toEqual(
         expect.objectContaining({ personGroupId: person.personGroupId }),
@@ -477,6 +483,7 @@ describe(PersonService.name, () => {
       const { person: person2 } = await ctx.newPerson({ ownerId: user.id });
       const auth = factory.auth({ user });
       storageMock.unlink.mockResolvedValue();
+      storageMock.unlinkDir.mockResolvedValue();
 
       await expect(
         sut.deleteAll(auth, { ids: [person1.personGroupId, person2.personGroupId] }),
@@ -578,6 +585,7 @@ describe(PersonService.name, () => {
       const { sut, ctx } = setup();
       const jobRepo = ctx.getMock(JobRepository);
       ctx.getMock(StorageRepository).unlink.mockResolvedValue();
+      ctx.getMock(StorageRepository).unlinkDir.mockResolvedValue();
       jobRepo.waitForQueueCompletion.mockResolvedValue();
       jobRepo.getJobCounts.mockResolvedValue({ active: 0, waiting: 0, completed: 0, delayed: 0, failed: 0 });
       jobRepo.queueAll.mockResolvedValue();
@@ -609,6 +617,7 @@ describe(PersonService.name, () => {
       const { sut, ctx } = setup();
       const jobRepo = ctx.getMock(JobRepository);
       ctx.getMock(StorageRepository).unlink.mockResolvedValue();
+      ctx.getMock(StorageRepository).unlinkDir.mockResolvedValue();
       jobRepo.waitForQueueCompletion.mockResolvedValue();
       jobRepo.getJobCounts.mockResolvedValue({ active: 0, waiting: 0, completed: 0, delayed: 0, failed: 0 });
       jobRepo.queueAll.mockResolvedValue();
@@ -660,6 +669,7 @@ describe(PersonService.name, () => {
       const { asset } = await ctx.newAsset({ ownerId: user2.id });
       await ctx.newAssetFace({ assetId: asset.id, personGroupId: person2.personGroupId });
       storageMock.unlink.mockResolvedValue();
+      storageMock.unlinkDir.mockResolvedValue();
 
       const auth = factory.auth({ user: user1 });
 
@@ -691,6 +701,7 @@ describe(PersonService.name, () => {
         name: 'Person 2',
       });
       storageMock.unlink.mockResolvedValue();
+      storageMock.unlinkDir.mockResolvedValue();
 
       const auth = factory.auth({ user: user1 });
 
@@ -724,6 +735,7 @@ describe(PersonService.name, () => {
         birthDate: DateTime.now().minus({ years: 2 }).toJSDate(),
       });
       storageMock.unlink.mockResolvedValue();
+      storageMock.unlinkDir.mockResolvedValue();
 
       const auth = factory.auth({ user: user1 });
 
@@ -1921,6 +1933,7 @@ describe(PersonService.name, () => {
       const { sut, ctx } = setup();
       ctx.getMock(JobRepository).queueAll.mockResolvedValue();
       ctx.getMock(StorageRepository).unlink.mockResolvedValue();
+      ctx.getMock(StorageRepository).unlinkDir.mockResolvedValue();
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset: marked } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
@@ -1942,6 +1955,7 @@ describe(PersonService.name, () => {
       const { sut, ctx } = setup();
       ctx.getMock(JobRepository).queueAll.mockResolvedValue();
       ctx.getMock(StorageRepository).unlink.mockResolvedValue();
+      ctx.getMock(StorageRepository).unlinkDir.mockResolvedValue();
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset: video } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
@@ -2009,12 +2023,42 @@ describe(PersonService.name, () => {
         .get(PersonRepository)
         .update({ ownerId: user.id, personGroupId: person.personGroupId, faceAssetId: assetFace.id });
 
-      await expect(sut.getThumbnail(factory.auth({ user }), person.personGroupId)).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
+      // the placeholder was made before
+      ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
+
+      // outside private mode the cut is never served: no other face is visible, so the placeholder is
+      await expect(sut.getThumbnail(factory.auth({ user }), person.personGroupId)).resolves.toMatchObject({
+        path: expect.stringMatching(/thumbs[/\\]\.person-placeholder[/\\]placeholder\.webp$/),
+      });
       await expect(
         sut.getThumbnail(factory.auth({ user, session: { privateMode: true } }), person.personGroupId),
       ).resolves.toMatchObject({ path: '/data/thumbs/person.jpeg' });
+    });
+
+    it('should prefer a shared thumbnail over the placeholder when the own one is hidden', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { user: user2 } = await ctx.newUser();
+      const { asset: hidden } = await ctx.newAsset({ ownerId: user.id, isPrivate: true });
+      const { person } = await ctx.newPerson({ ownerId: user.id, thumbnailPath: '/data/thumbs/own.webp' });
+      const { assetFace } = await ctx.newAssetFace({ assetId: hidden.id, personGroupId: person.personGroupId });
+      await ctx
+        .get(PersonRepository)
+        .update({ ownerId: user.id, personGroupId: person.personGroupId, faceAssetId: assetFace.id });
+      const { person: shared } = await ctx.newPerson({
+        ownerId: user2.id,
+        personGroupId: person.personGroupId,
+        thumbnailPath: '/data/thumbs/shared.webp',
+      });
+      await ctx.newPersonUser({ personGroupId: person.personGroupId, sharedById: user2.id, sharedWithId: user.id });
+
+      // no face of the person is on an asset the caller may see outside private mode
+      await expect(sut.getThumbnail(factory.auth({ user }), person.personGroupId)).resolves.toMatchObject({
+        path: shared.thumbnailPath,
+      });
+      await expect(
+        sut.getThumbnail(factory.auth({ user, session: { privateMode: true } }), person.personGroupId),
+      ).resolves.toMatchObject({ path: '/data/thumbs/own.webp' });
     });
 
     it('should prefer a non-private face when choosing a new feature photo', async () => {

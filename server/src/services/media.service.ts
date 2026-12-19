@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { crc32, deflateSync } from 'node:zlib';
 import { FACE_THUMBNAIL_SIZE, THUMBNAIL_DECODING_TIER } from 'src/constants.js';
 import { ImagePathOptions, StorageCore, ThumbnailPathEntity } from 'src/cores/storage.core.js';
 import { AssetFile } from 'src/database.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { ConfigFFmpegDto, SystemConfig } from 'src/dtos/config.dto.js';
-import { AssetEditAction, CropParameters } from 'src/dtos/editing.dto.js';
+import { AssetEditAction, CropParameters, type AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import {
   AssetFileType,
   AssetType,
@@ -25,8 +26,9 @@ import {
   VideoContainer,
 } from 'src/enum.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { BoundingBox } from 'src/repositories/machine-learning.repository.js';
-import { EmbeddedImage } from 'src/repositories/media.repository.js';
+import { EmbeddedImage, MediaRepository } from 'src/repositories/media.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import type {
   AudioStreamInfo,
@@ -66,6 +68,231 @@ const EMBEDDED_IMAGE_FORMATS: Record<string, RawExtractedFormat> = {
 
 //Raw sensor data
 const RAW_PHOTOMETRIC_INTERPRETATIONS: ReadonlySet<number | undefined> = new Set([32_803, 34_892]);
+
+/** A face and the asset it is on, as needed to cut the face out for a person thumbnail */
+export type FaceThumbnailData = {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  oldWidth: number;
+  oldHeight: number;
+  type: AssetType;
+  originalPath: string;
+  previewPath: string | null;
+  exifOrientation: string | null;
+  frameTimestamp: number | null;
+  videoStream: VideoStreamInfo | null;
+  edits: AssetEditActionItem[];
+};
+
+type FaceThumbnailRepositories = {
+  mediaRepository: MediaRepository;
+  storageCore: StorageCore;
+  logger: LoggingRepository;
+};
+
+const getEmbeddedImageSize = async ({ mediaRepository, logger }: FaceThumbnailRepositories, image: Buffer) => {
+  try {
+    const { width, height } = await mediaRepository.getImageMetadata(image);
+    return Math.min(width, height);
+  } catch (error) {
+    logger.debug(`Could not read embedded image dimensions: ${error}`);
+    return 0;
+  }
+};
+
+/** The biggest embedded image of a raw file that is at least `minSize` on its short side */
+const extractEmbeddedImage = async (repositories: FaceThumbnailRepositories, originalPath: string, minSize: number) => {
+  let images: EmbeddedImage[];
+  try {
+    images = await repositories.mediaRepository.getEmbeddedImages(originalPath, Object.keys(EMBEDDED_IMAGE_FORMATS));
+  } catch (error) {
+    repositories.logger.debug(`Could not read embedded images from ${originalPath}: ${error}`);
+    return null;
+  }
+
+  const candidates = await Promise.all(
+    images
+      .filter(({ photometricInterpretation }) => !RAW_PHOTOMETRIC_INTERPRETATIONS.has(photometricInterpretation))
+      .map(async ({ tag, buffer }) => ({
+        buffer,
+        format: EMBEDDED_IMAGE_FORMATS[tag],
+        size: await getEmbeddedImageSize(repositories, buffer),
+      })),
+  );
+
+  const best = candidates.filter(({ size }) => size >= minSize).sort((a, b) => b.size - a.size)[0];
+  return best ? { buffer: best.buffer, format: best.format } : null;
+};
+
+const getFaceCrop = (
+  dims: { old: ImageDimensions; new: ImageDimensions },
+  { x1, y1, x2, y2 }: BoundingBox,
+): CropParameters => {
+  // face bounding boxes can spill outside the image dimensions
+  const clampedX1 = clamp(x1, 0, dims.old.width);
+  const clampedY1 = clamp(y1, 0, dims.old.height);
+  const clampedX2 = clamp(x2, 0, dims.old.width);
+  const clampedY2 = clamp(y2, 0, dims.old.height);
+
+  const widthScale = dims.new.width / dims.old.width;
+  const heightScale = dims.new.height / dims.old.height;
+
+  const halfWidth = (widthScale * (clampedX2 - clampedX1)) / 2;
+  const halfHeight = (heightScale * (clampedY2 - clampedY1)) / 2;
+
+  const middleX = Math.round(widthScale * clampedX1 + halfWidth);
+  const middleY = Math.round(heightScale * clampedY1 + halfHeight);
+
+  // zoom out 10%
+  const targetHalfSize = Math.floor(Math.max(halfWidth, halfHeight) * 1.1);
+
+  // get the longest distance from the center of the image without overflowing
+  const newHalfSize = Math.min(
+    middleX - Math.max(0, middleX - targetHalfSize),
+    middleY - Math.max(0, middleY - targetHalfSize),
+    Math.min(dims.new.width - 1, middleX + targetHalfSize) - middleX,
+    Math.min(dims.new.height - 1, middleY + targetHalfSize) - middleY,
+  );
+
+  return {
+    x: middleX - newHalfSize,
+    y: middleY - newHalfSize,
+    width: newHalfSize * 2,
+    height: newHalfSize * 2,
+  };
+};
+
+/**
+Cuts a face out of its asset into a square person thumbnail at `outputPath`, in the configured thumbnail format: from
+the frame the face was found in for a video frame face, from the preview for any other video face, and from the
+original (or the image embedded in a raw file) for a photo. The rotate and mirror edits of the asset are applied, like
+on its other thumbnails. Shared by the feature photo job and the stand-ins the person thumbnail endpoint cuts on
+demand. False when a video face has no preview to cut from.
+*/
+export const generateFaceThumbnail = async (
+  repositories: FaceThumbnailRepositories,
+  { image, ffmpeg }: SystemConfig,
+  face: FaceThumbnailData,
+  outputPath: string,
+): Promise<boolean> => {
+  const { mediaRepository, storageCore } = repositories;
+  const { x1, y1, x2, y2, oldWidth, oldHeight, exifOrientation, previewPath, originalPath, edits } = face;
+  const orientationEdits = edits.filter((edit) => edit.action !== AssetEditAction.Crop);
+  let inputImage: string | Buffer;
+  // an embedded preview of a raw file has no orientation of its own, a video frame is already rotated by ffmpeg
+  let orientation: number | undefined;
+  if (face.type === AssetType.Video && face.frameTimestamp !== null && face.videoStream) {
+    // the face was found in another frame than the preview, so crop it from that frame
+    const frameConfig = VideoFrameConfig.create({ ...ffmpeg, targetResolution: image.preview.size.toString() });
+    inputImage = await mediaRepository.extractVideoFrame(
+      originalPath,
+      frameConfig.getFrameCommand(face.frameTimestamp, face.videoStream),
+    );
+  } else if (face.type === AssetType.Video) {
+    if (!previewPath) {
+      return false;
+    }
+    inputImage = previewPath;
+  } else if (image.extractEmbedded && mimeTypes.isRaw(originalPath)) {
+    const extracted = await extractEmbeddedImage(repositories, originalPath, image.preview.size);
+    inputImage = extracted ? extracted.buffer : originalPath;
+    orientation = extracted && exifOrientation ? Number(exifOrientation) : undefined;
+  } else {
+    inputImage = originalPath;
+  }
+
+  using decoded = await mediaRepository.decodeImage(inputImage, {
+    profile: image.colorspace,
+    strict: process.env.IMMICH_PROCESS_INVALID_IMAGES !== 'true',
+    orientation,
+  });
+
+  storageCore.ensureFolders(outputPath);
+
+  const thumbnailOptions: GenerateThumbnailOptions = {
+    format: image.thumbnail.format,
+    quality: image.thumbnail.quality,
+    progressive: !!image.thumbnail.progressive,
+    effort: image.thumbnail.effort,
+    size: FACE_THUMBNAIL_SIZE,
+    edits: [
+      {
+        action: AssetEditAction.Crop,
+        parameters: getFaceCrop(
+          { old: { width: oldWidth, height: oldHeight }, new: { width: decoded.width, height: decoded.height } },
+          { x1, y1, x2, y2 },
+        ),
+      },
+      ...orientationEdits,
+    ],
+    decodingTier: THUMBNAIL_DECODING_TIER,
+  };
+
+  await mediaRepository.generateThumbnail(decoded, thumbnailOptions, outputPath);
+  return true;
+};
+
+const pngChunk = (type: string, data: Buffer) => {
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, checksum]);
+};
+
+/** A neutral silhouette as an 8-bit RGB PNG: a head over the top of two shoulders, light gray on mid gray */
+const getPlaceholderPng = (size: number) => {
+  const rowLength = size * 3 + 1;
+  const rows = Buffer.alloc(size * rowLength); // every row starts with filter type 0 (none)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const isHead = (x - size / 2) ** 2 + (y - size * 0.4) ** 2 <= (size * 0.18) ** 2;
+      const isShoulders = ((x - size / 2) / (size * 0.34)) ** 2 + ((y - size) / (size * 0.32)) ** 2 <= 1;
+      const offset = y * rowLength + 1 + x * 3;
+      rows.fill(isHead || isShoulders ? 0xe5 : 0xa3, offset, offset + 3);
+    }
+  }
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // truecolor
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(rows)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+};
+
+/** Writes the silhouette served for a person without any face the caller may see, in the thumbnail format */
+export const generatePersonPlaceholder = async (
+  { mediaRepository, storageCore }: FaceThumbnailRepositories,
+  { image }: SystemConfig,
+  outputPath: string,
+) => {
+  using decoded = await mediaRepository.decodeImage(getPlaceholderPng(FACE_THUMBNAIL_SIZE), {
+    profile: image.colorspace,
+    strict: true,
+  });
+  storageCore.ensureFolders(outputPath);
+  await mediaRepository.generateThumbnail(
+    decoded,
+    {
+      format: image.thumbnail.format,
+      quality: image.thumbnail.quality,
+      progressive: !!image.thumbnail.progressive,
+      effort: image.thumbnail.effort,
+      size: FACE_THUMBNAIL_SIZE,
+      decodingTier: THUMBNAIL_DECODING_TIER,
+    },
+    outputPath,
+  );
+};
 
 @Injectable()
 export class MediaService extends BaseService {
@@ -237,27 +464,12 @@ export class MediaService extends BaseService {
     return JobStatus.Success;
   }
 
-  private async extractImage(originalPath: string, minSize: number) {
-    let images: EmbeddedImage[];
-    try {
-      images = await this.mediaRepository.getEmbeddedImages(originalPath, Object.keys(EMBEDDED_IMAGE_FORMATS));
-    } catch (error) {
-      this.logger.debug(`Could not read embedded images from ${originalPath}: ${error}`);
-      return null;
-    }
+  private get faceThumbnailRepositories() {
+    return { mediaRepository: this.mediaRepository, storageCore: this.storageCore, logger: this.logger };
+  }
 
-    const candidates = await Promise.all(
-      images
-        .filter(({ photometricInterpretation }) => !RAW_PHOTOMETRIC_INTERPRETATIONS.has(photometricInterpretation))
-        .map(async ({ tag, buffer }) => ({
-          buffer,
-          format: EMBEDDED_IMAGE_FORMATS[tag],
-          size: await this.getImageSize(buffer),
-        })),
-    );
-
-    const best = candidates.filter(({ size }) => size >= minSize).sort((a, b) => b.size - a.size)[0];
-    return best ? { buffer: best.buffer, format: best.format } : null;
+  private extractImage(originalPath: string, minSize: number) {
+    return extractEmbeddedImage(this.faceThumbnailRepositories, originalPath, minSize);
   }
 
   private async extractOriginalImage(asset: ThumbnailAsset, image: SystemConfig['image'], useEdits = false) {
@@ -409,115 +621,34 @@ export class MediaService extends BaseService {
     ownerId,
     personGroupId,
   }: JobOf<JobName.PersonGenerateThumbnail>): Promise<JobStatus> {
-    const { image, ffmpeg } = await this.getConfig({ withCache: true });
     const data = await this.personRepository.getDataForThumbnailGenerationJob({ ownerId, personGroupId });
     if (!data) {
       this.logger.error(`Could not generate person thumbnail for ${personGroupId}: missing data`);
       return JobStatus.Failed;
     }
 
-    const { x1, y1, x2, y2, oldWidth, oldHeight, exifOrientation, previewPath, originalPath, edits } = data;
-    const orientationEdits = edits.filter((edit) => edit.action !== AssetEditAction.Crop);
-    let inputImage: string | Buffer;
-    // an embedded preview of a raw file has no orientation of its own, a video frame is already rotated by ffmpeg
-    let orientation: number | undefined;
-    if (data.type === AssetType.Video && data.frameTimestamp !== null && data.videoStream) {
-      // the face was found in another frame than the preview, so crop it from that frame
-      const frameConfig = VideoFrameConfig.create({ ...ffmpeg, targetResolution: image.preview.size.toString() });
-      inputImage = await this.mediaRepository.extractVideoFrame(
-        originalPath,
-        frameConfig.getFrameCommand(data.frameTimestamp, data.videoStream),
-      );
-    } else if (data.type === AssetType.Video) {
-      if (!previewPath) {
-        this.logger.error(`Could not generate person thumbnail for video ${personGroupId}: missing preview path`);
-        return JobStatus.Failed;
-      }
-      inputImage = previewPath;
-    } else if (image.extractEmbedded && mimeTypes.isRaw(originalPath)) {
-      const extracted = await this.extractImage(originalPath, image.preview.size);
-      inputImage = extracted ? extracted.buffer : originalPath;
-      orientation = extracted && exifOrientation ? Number(exifOrientation) : undefined;
-    } else {
-      inputImage = originalPath;
+    const config = await this.getConfig({ withCache: true });
+    const thumbnailPath = StorageCore.getPersonThumbnailPath({ ownerId, personGroupId }, config.image.thumbnail.format);
+    if (!(await generateFaceThumbnail(this.faceThumbnailRepositories, config, data, thumbnailPath))) {
+      this.logger.error(`Could not generate person thumbnail for video ${personGroupId}: missing preview path`);
+      return JobStatus.Failed;
     }
 
-    using decoded = await this.mediaRepository.decodeImage(inputImage, {
-      profile: image.colorspace,
-      strict: process.env.IMMICH_PROCESS_INVALID_IMAGES !== 'true',
-      orientation,
-    });
-
-    const thumbnailPath = StorageCore.getPersonThumbnailPath({ ownerId, personGroupId }, image.thumbnail.format);
-    this.storageCore.ensureFolders(thumbnailPath);
-
-    const thumbnailOptions: GenerateThumbnailOptions = {
-      format: image.thumbnail.format,
-      quality: image.thumbnail.quality,
-      progressive: !!image.thumbnail.progressive,
-      effort: image.thumbnail.effort,
-      size: FACE_THUMBNAIL_SIZE,
-      edits: [
-        {
-          action: AssetEditAction.Crop,
-          parameters: this.getCrop(
-            {
-              old: { width: oldWidth, height: oldHeight },
-              new: { width: decoded.width, height: decoded.height },
-            },
-            { x1, y1, x2, y2 },
-          ),
-        },
-        ...orientationEdits,
-      ],
-      decodingTier: THUMBNAIL_DECODING_TIER,
-    };
-
-    await this.mediaRepository.generateThumbnail(decoded, thumbnailOptions, thumbnailPath);
     await this.personRepository.update({ ownerId, personGroupId, thumbnailPath });
     if (data.thumbnailPath && data.thumbnailPath !== thumbnailPath) {
       await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [data.thumbnailPath] } });
     }
 
+    if (data.thumbnailPath) {
+      // stand-ins were cut next to the old feature photo because it was hidden from someone; the next request cuts
+      // them again if the new one is hidden too
+      await this.storageRepository.unlinkDir(
+        StorageCore.getPersonFallbackFolder({ personGroupId, thumbnailPath: data.thumbnailPath }),
+        { recursive: true, force: true },
+      );
+    }
+
     return JobStatus.Success;
-  }
-
-  private getCrop(
-    dims: { old: ImageDimensions; new: ImageDimensions },
-    { x1, y1, x2, y2 }: BoundingBox,
-  ): CropParameters {
-    // face bounding boxes can spill outside the image dimensions
-    const clampedX1 = clamp(x1, 0, dims.old.width);
-    const clampedY1 = clamp(y1, 0, dims.old.height);
-    const clampedX2 = clamp(x2, 0, dims.old.width);
-    const clampedY2 = clamp(y2, 0, dims.old.height);
-
-    const widthScale = dims.new.width / dims.old.width;
-    const heightScale = dims.new.height / dims.old.height;
-
-    const halfWidth = (widthScale * (clampedX2 - clampedX1)) / 2;
-    const halfHeight = (heightScale * (clampedY2 - clampedY1)) / 2;
-
-    const middleX = Math.round(widthScale * clampedX1 + halfWidth);
-    const middleY = Math.round(heightScale * clampedY1 + halfHeight);
-
-    // zoom out 10%
-    const targetHalfSize = Math.floor(Math.max(halfWidth, halfHeight) * 1.1);
-
-    // get the longest distance from the center of the image without overflowing
-    const newHalfSize = Math.min(
-      middleX - Math.max(0, middleX - targetHalfSize),
-      middleY - Math.max(0, middleY - targetHalfSize),
-      Math.min(dims.new.width - 1, middleX + targetHalfSize) - middleX,
-      Math.min(dims.new.height - 1, middleY + targetHalfSize) - middleY,
-    );
-
-    return {
-      x: middleX - newHalfSize,
-      y: middleY - newHalfSize,
-      width: newHalfSize * 2,
-      height: newHalfSize * 2,
-    };
   }
 
   private async generateVideoThumbnails(asset: ThumbnailAsset, { ffmpeg, image }: SystemConfig) {
@@ -801,16 +932,6 @@ export class MediaService extends BaseService {
       return bitrateValue * 1_000_000; // Megabits per second to bits per second
     }
     return bitrateValue;
-  }
-
-  private async getImageSize(image: Buffer) {
-    try {
-      const { width, height } = await this.mediaRepository.getImageMetadata(image);
-      return Math.min(width, height);
-    } catch (error) {
-      this.logger.debug(`Could not read embedded image dimensions: ${error}`);
-      return 0;
-    }
   }
 
   private async syncFiles(

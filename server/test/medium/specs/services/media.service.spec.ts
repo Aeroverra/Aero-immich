@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
+import { defaults } from 'src/dtos/config.dto.js';
 import { AssetFileType, AssetType, JobStatus } from 'src/enum.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -12,7 +13,7 @@ import { MediaRepository } from 'src/repositories/media.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
-import { MediaService } from 'src/services/media.service.js';
+import { MediaService, generatePersonPlaceholder } from 'src/services/media.service.js';
 import { ExifTestContext, newMediumService, testAssetsDir } from 'test/medium.factory.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -60,6 +61,23 @@ afterAll(async () => {
 });
 
 describe(MediaService.name, () => {
+  describe('generatePersonPlaceholder', () => {
+    it('should write a silhouette in the thumbnail format', async () => {
+      const { sut, ctx } = setup();
+      const mediaRepository = ctx.get(MediaRepository);
+      const outputPath = StorageCore.getPersonPlaceholderPath(defaults.image.thumbnail.format);
+
+      await generatePersonPlaceholder(
+        { mediaRepository, storageCore: sut['storageCore'], logger: ctx.getMock(LoggingRepository) },
+        defaults,
+        outputPath,
+      );
+
+      expect(outputPath.startsWith(mediaLocation)).toBe(true);
+      await expect(mediaRepository.getImageMetadata(outputPath)).resolves.toEqual({ width: 250, height: 250 });
+    });
+  });
+
   describe('handleVideoConversion', () => {
     it('should remux a fragmented mp4 into one with a sample index', async () => {
       const { sut, ctx } = setup();
