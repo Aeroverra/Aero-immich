@@ -170,13 +170,15 @@ Cuts a face out of its asset into a square person thumbnail at `outputPath`, in 
 the frame the face was found in for a video frame face, from the preview for any other video face, and from the
 original (or the image embedded in a raw file) for a photo. The rotate and mirror edits of the asset are applied, like
 on its other thumbnails. Shared by the feature photo job and the stand-ins the person thumbnail endpoint cuts on
-demand. False when a video face has no preview to cut from.
+demand. With `fromPreview`, a photo face is cut from the unedited preview instead when there is one: faster, for the
+many small faces a person suggestion shows. False when a video face has no preview to cut from.
 */
 export const generateFaceThumbnail = async (
   repositories: FaceThumbnailRepositories,
   { image, ffmpeg }: SystemConfig,
   face: FaceThumbnailData,
   outputPath: string,
+  { fromPreview = false }: { fromPreview?: boolean } = {},
 ): Promise<boolean> => {
   const { mediaRepository, storageCore } = repositories;
   const { x1, y1, x2, y2, oldWidth, oldHeight, exifOrientation, previewPath, originalPath, edits } = face;
@@ -195,6 +197,9 @@ export const generateFaceThumbnail = async (
     if (!previewPath) {
       return false;
     }
+    inputImage = previewPath;
+  } else if (fromPreview && previewPath) {
+    // face boxes are in the space of the unedited preview, so it is cut like the original
     inputImage = previewPath;
   } else if (image.extractEmbedded && mimeTypes.isRaw(originalPath)) {
     const extracted = await extractEmbeddedImage(repositories, originalPath, image.preview.size);

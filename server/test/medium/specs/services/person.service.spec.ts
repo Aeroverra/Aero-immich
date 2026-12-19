@@ -17,6 +17,7 @@ import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
+import { PersonSuggestionRepository } from 'src/repositories/person-suggestion.repository.js';
 import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
@@ -42,6 +43,7 @@ const setup = (db?: Kysely<DB>) => {
       DatabaseRepository,
       PersonRepository,
       PersonUserRepository,
+      PersonSuggestionRepository,
       AssetRepository,
       AssetEditRepository,
       SystemMetadataRepository,
@@ -589,6 +591,7 @@ describe(PersonService.name, () => {
       jobRepo.waitForQueueCompletion.mockResolvedValue();
       jobRepo.getJobCounts.mockResolvedValue({ active: 0, waiting: 0, completed: 0, delayed: 0, failed: 0 });
       jobRepo.queueAll.mockResolvedValue();
+      jobRepo.queue.mockResolvedValue();
 
       const { user } = await ctx.newUser();
       const { user: user1 } = await ctx.newUser();
@@ -611,6 +614,8 @@ describe(PersonService.name, () => {
           { name: JobName.FacialRecognition, data: { id: assetFaceUser1.id, deferred: false } },
         ]),
       );
+      // the suggestions are worked out again once these faces are recognized
+      expect(jobRepo.queue).toHaveBeenCalledWith({ name: JobName.PersonSuggestionsQueueAll, data: { force: true } });
     });
 
     it('should only delete all people of a specified cluster group and queue their faces for recognition', async () => {
@@ -621,6 +626,7 @@ describe(PersonService.name, () => {
       jobRepo.waitForQueueCompletion.mockResolvedValue();
       jobRepo.getJobCounts.mockResolvedValue({ active: 0, waiting: 0, completed: 0, delayed: 0, failed: 0 });
       jobRepo.queueAll.mockResolvedValue();
+      jobRepo.queue.mockResolvedValue();
 
       const { user } = await ctx.newUser();
       const { user: user1 } = await ctx.newUser();

@@ -175,3 +175,13 @@ test('fills the search input with the name from the url', async ({ router, rende
 
   await expect.element(app.people.searchInput).toHaveValue('alec');
 });
+
+test('links to the same person? questions with their count', async ({ data, router, render, settle, app }) => {
+  data.addPersonSuggestions([factory.personSuggestion(), factory.personSuggestion()]);
+  await router.goto(Route.people());
+  await render(Page, load);
+  await settle();
+
+  await expect.element(app.people.suggestionsButton).toHaveAttribute('href', Route.peopleSuggestions());
+  await expect.element(app.people.suggestionsCount).toHaveTextContent('2');
+});
