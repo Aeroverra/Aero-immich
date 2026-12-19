@@ -169,8 +169,8 @@
     }
   };
 
-  const onAssetsRestore = (assetIds: string[]) => {
-    if (assetIds.includes(asset.id)) {
+  const onAssetsRestore = (restored: TimelineAsset[]) => {
+    if (restored.some(({ id }) => id === asset.id)) {
       onAssetUpdate({ ...asset, isTrashed: false });
     }
   };

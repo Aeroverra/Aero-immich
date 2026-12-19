@@ -87,6 +87,25 @@ for (const { page: name, action, expected } of rows) {
   });
 }
 
+for (const name of ['archive', 'person', 'tag', 'folder', 'search'] satisfies FilteredPage[]) {
+  test(`undoing a trash from a selection on ${name} brings the asset back`, async ({ page, data, api, app }) => {
+    const { route, assets } = filteredPages[name](data);
+    const [asset, other] = assets;
+    await page.goto(route);
+    await app.timeline.select(asset);
+    await actions.trash.run(app);
+    await expect(app.timeline.thumbnail(asset)).toHaveCount(0);
+
+    await app.undoButton.click();
+
+    await expect(app.toast('assets_restored_count')).toBeVisible();
+    await expect(app.timeline.thumbnail(asset)).toBeVisible();
+    await expect(app.timeline.thumbnail(other)).toBeVisible();
+    actions.trash.sent(api, asset);
+    expect(api.restoreAssets).toHaveBeenCalledWith({ body: { ids: [asset.id] } });
+  });
+}
+
 for (const name of ['photos', 'favorites', 'archive'] satisfies FilteredPage[]) {
   test(`escape clears the selection on ${name}`, async ({ page, data, app }) => {
     const { route, assets } = filteredPages[name](data);
