@@ -6,20 +6,24 @@
   import { t } from 'svelte-i18n';
 
   type Props = {
-    trigger: WorkflowTrigger;
+    trigger?: WorkflowTrigger;
     selectedKey?: string;
+    title?: string;
+    /** only offer some of the methods, for example the filters a filter group can hold */
+    filter?: (method: PluginMethodResponseDto) => boolean;
     onClose: (method?: PluginMethodResponseDto) => void;
   };
 
-  const { trigger, selectedKey, onClose }: Props = $props();
+  const { trigger, selectedKey, title, filter, onClose }: Props = $props();
 
   const query = createQuery(() => searchPluginMethodsQuery({ trigger }));
+  const methods = $derived(filter ? query.data?.filter((method) => filter(method)) : query.data);
 </script>
 
-<BasicModal title={$t('add_step')} onClose={() => onClose()} size="medium">
-  {#if query.data}
+<BasicModal title={title ?? $t('add_step')} onClose={() => onClose()} size="medium">
+  {#if methods}
     <Stack>
-      {#each query.data as method (method.key)}
+      {#each methods as method (method.key)}
         <ListButton selected={method.key === selectedKey} onclick={() => onClose(method)}>
           <div class="grow text-start">
             <Text fontWeight="medium" class="flex items-center gap-1">
