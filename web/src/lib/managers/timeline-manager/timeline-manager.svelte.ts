@@ -198,6 +198,7 @@ export class TimelineManager extends VirtualScrollManager {
             this.upsertAssets(assets);
           }
         },
+        AssetsRestore: (assets) => this.upsertAssets(assets),
         AlbumRemoveAssets: ({ assetIds, albumIds }) => {
           if (this.#options.albumId && albumIds.includes(this.#options.albumId)) {
             this.removeAssets(assetIds);
