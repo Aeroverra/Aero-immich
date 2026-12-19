@@ -46,6 +46,7 @@ import { searchPasskeysQuery } from '#lib/queries/passkey.query.ts';
 import {
   getAllPeoplePagesQuery,
   getAllPeopleQuery,
+  getPersonAssetCountsQuery,
   getPersonQuery,
   getPersonStatisticsQuery,
   getUsersForPeopleQuery,
@@ -178,6 +179,7 @@ const queries: Record<string, QueryFactory> = {
   getAllPeoplePagesQuery: () => getAllPeoplePagesQuery({ withHidden: true }),
   getPersonQuery: () => getPersonQuery(id),
   getPersonStatisticsQuery: () => getPersonStatisticsQuery(id),
+  getPersonAssetCountsQuery: () => getPersonAssetCountsQuery([id]),
   getUsersForPeopleQuery: () => getUsersForPeopleQuery({ personId: id }),
   searchPluginMethodsQuery: () => searchPluginMethodsQuery({ trigger: WorkflowTrigger.AssetCreate }),
   searchPluginTemplatesQuery: () => searchPluginTemplatesQuery(),
@@ -235,6 +237,7 @@ const queries: Record<string, QueryFactory> = {
 
 const clientOnlyQueries = new Set(['getQueueSnapshotsQuery']);
 const nonGetQueries = new Set([
+  'getPersonAssetCountsQuery',
   'getStorageTemplatePreviewQuery',
   'getTagsForAssetsQuery',
   'searchAssetsQuery',

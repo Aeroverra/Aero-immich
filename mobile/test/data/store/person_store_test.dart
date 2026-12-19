@@ -171,26 +171,28 @@ void main() {
     expect(timestamps, isEmpty);
   });
 
-  test('addToVideos adds every person and merges what the server reports', () async {
-    when(() => api.addToAssets('ann', any())).thenAnswer((_) async => (added: ['video-1'], photos: ['photo-1']));
-    when(
-      () => api.addToAssets('bob', any()),
-    ).thenAnswer((_) async => (added: ['video-1', 'video-2'], photos: ['photo-1']));
+  test('addToAssets adds a person to assets through the server', () async {
+    when(() => api.addToAssets('ann', any())).thenAnswer((_) async => ['photo-1']);
 
-    final result = await container.read(Store.people).addToVideos(['ann', 'bob'], ['video-1', 'video-2', 'photo-1']);
-
-    expect(result.added, {'video-1', 'video-2'});
-    expect(result.photos, {'photo-1'});
-    verify(() => api.addToAssets('ann', ['video-1', 'video-2', 'photo-1'])).called(1);
-    verify(() => api.addToAssets('bob', ['video-1', 'video-2', 'photo-1'])).called(1);
+    await expectLater(container.read(Store.people).addToAssets('ann', ['photo-1', 'video-1']), completion(['photo-1']));
+    verify(() => api.addToAssets('ann', ['photo-1', 'video-1'])).called(1);
   });
 
-  test('addToVideos reports nothing when no video got a person', () async {
-    when(() => api.addToAssets(any(), any())).thenAnswer((_) async => (added: <String>[], photos: <String>[]));
+  test('removeFromAssets takes a person off assets and reports where a face keeps them', () async {
+    when(() => api.removeFromAssets('ann', any())).thenAnswer((_) async => (removed: ['video-1'], kept: ['photo-1']));
 
-    final result = await container.read(Store.people).addToVideos(['ann'], ['video-1']);
+    final result = await container.read(Store.people).removeFromAssets('ann', ['photo-1', 'video-1']);
 
-    expect(result.added, isEmpty);
-    expect(result.photos, isEmpty);
+    expect(result.removed, ['video-1']);
+    expect(result.kept, ['photo-1']);
+  });
+
+  test('countOnAssets counts the people of assets', () async {
+    when(() => api.getAssetCounts(any())).thenAnswer((_) async => {'ann': (count: 2, removable: 1)});
+
+    await expectLater(
+      container.read(Store.people).countOnAssets(['photo-1', 'video-1']),
+      completion({'ann': (count: 2, removable: 1)}),
+    );
   });
 }
