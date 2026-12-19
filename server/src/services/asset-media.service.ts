@@ -23,12 +23,19 @@ import {
   AssetVisibility,
   CacheControl,
   ChecksumAlgorithm,
+  DeletedReimportMode,
   JobName,
   Permission,
   StorageFolder,
 } from 'src/enum.js';
 import { AuthRequest } from 'src/middleware/auth.guard.js';
 import { BaseService } from 'src/services/base.service.js';
+import {
+  DeletedReimportRepos,
+  getDeletedReimport,
+  handleDeletedReimport,
+  onDeletedReimportSkipped,
+} from 'src/services/shared/deleted-reimport.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import { requireLivePhotoAccess, requireQuota, requireUploadAccess } from 'src/utils/access.js';
 import { asUploadRequest, onBeforeLink } from 'src/utils/asset.util.js';
@@ -40,6 +47,7 @@ import {
   getFilenameExtension,
 } from 'src/utils/file.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { getPreferences } from 'src/utils/preferences.js';
 import { fromChecksum } from 'src/utils/request.js';
 
 export interface AssetMediaRedirectResponse {
@@ -146,6 +154,24 @@ export class AssetMediaService extends BaseService {
 
       requireQuota(auth, file.size);
 
+      // an upload of a file the user permanently deleted before is handled according to their preference
+      const deletedReimport = await getDeletedReimport(
+        this.deletedReimportRepos,
+        auth.user.id,
+        file.checksum,
+        dto.visibility,
+      );
+      if (deletedReimport?.mode === DeletedReimportMode.Skip) {
+        await this.jobRepository.queue({
+          name: JobName.FileDelete,
+          data: { files: [file.originalPath, sidecarFile?.originalPath] },
+        });
+        await onDeletedReimportSkipped(this.deletedReimportRepos, auth.user.id, file.checksum);
+
+        this.logger.debug(`Upload of previously deleted file skipped: ${deletedReimport.originalFileName}`);
+        return { status: AssetMediaStatus.DUPLICATE, id: deletedReimport.assetId };
+      }
+
       if (dto.livePhotoVideoId) {
         await requireLivePhotoAccess(this.accessRepository, auth, dto.livePhotoVideoId);
         await onBeforeLink(
@@ -199,6 +225,17 @@ export class AssetMediaService extends BaseService {
       }
 
       await this.eventRepository.emit('AssetCreate', { asset, file });
+
+      if (deletedReimport) {
+        const { mode } = deletedReimport;
+        await handleDeletedReimport(this.deletedReimportRepos, {
+          userId: auth.user.id,
+          assetId: asset.id,
+          checksum: asset.checksum,
+          mode,
+        });
+        this.logger.debug(`Upload of previously deleted file ${asset.id} handled with mode ${mode}`);
+      }
 
       return { id: asset.id, status: AssetMediaStatus.CREATED };
     } catch (error: any) {
@@ -305,10 +342,32 @@ export class AssetMediaService extends BaseService {
     });
   }
 
+  private get deletedReimportRepos(): DeletedReimportRepos {
+    return {
+      album: this.albumRepository,
+      asset: this.assetRepository,
+      assetDeletedChecksum: this.assetDeletedChecksumRepository,
+      event: this.eventRepository,
+      resource: this.resourceRepository,
+      user: this.userRepository,
+    };
+  }
+
   async bulkUploadCheck(auth: AuthDto, dto: AssetBulkUploadCheckDto): Promise<AssetBulkUploadCheckResponseDto> {
     const checksums: Buffer[] = dto.assets.map((asset) => fromChecksum(asset.checksum));
     const results = await this.assetRepository.getByChecksums(auth.user.id, checksums);
     const checksumMap: Record<string, { id: string; isTrashed: boolean }> = {};
+
+    // in skip mode a previously deleted file is reported as a duplicate so the client does not upload it
+    const remembered = await this.assetDeletedChecksumRepository.getByChecksums(auth.user.id, checksums);
+    if (remembered.length > 0) {
+      const preferences = getPreferences(await this.userRepository.getMetadata(auth.user.id));
+      if (preferences.deletedReimport.mode === DeletedReimportMode.Skip) {
+        for (const { assetId, checksum } of remembered) {
+          checksumMap[checksum.toString('hex')] = { id: assetId, isTrashed: false };
+        }
+      }
+    }
 
     for (const { id, deletedAt, checksum } of results) {
       checksumMap[checksum.toString('hex')] = { id, isTrashed: !!deletedAt };

@@ -30,6 +30,7 @@ import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { AppriseRepository } from 'src/repositories/apprise.repository.js';
+import { AssetDeletedChecksumRepository } from 'src/repositories/asset-deleted-checksum.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetFileRepository } from 'src/repositories/asset-file.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
@@ -73,6 +74,7 @@ import { SyncRepository } from 'src/repositories/sync.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
+import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { VersionHistoryRepository } from 'src/repositories/version-history.repository.js';
 import { ViewRepository } from 'src/repositories/view-repository.js';
@@ -697,6 +699,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case ActivityRepository:
     case ApiKeyRepository:
     case AssetRepository:
+    case AssetDeletedChecksumRepository:
     case AssetEditRepository:
     case AssetFileRepository:
     case AssetJobRepository:
@@ -721,6 +724,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case SyncRepository:
     case SyncCheckpointRepository:
     case SystemMetadataRepository:
+    case TrashRepository:
     case UserRepository:
     case VersionHistoryRepository:
     case ViewRepository:
@@ -788,6 +792,7 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
     case ActivityRepository:
     case AlbumRepository:
     case AssetRepository:
+    case AssetDeletedChecksumRepository:
     case AssetJobRepository:
     case AssetUploadRepository:
     case AuthChallengeRepository:
