@@ -202,6 +202,10 @@ export class GetAlbumsDto extends createZodDto({
   assetId: z.uuidv4().optional().describe('Filter albums containing this asset ID (ignores other parameters)'),
 }) {}
 
+export class AlbumsForAssetsDto extends createZodDto({
+  assetIds: z.array(z.uuidv4()).describe('Asset IDs to look up'),
+}) {}
+
 export class AlbumStatisticsResponseDto extends createZodDto({
   owned: z.int().min(0).describe('Number of owned albums'),
   shared: z.int().min(0).describe('Number of shared albums'),
@@ -213,6 +217,11 @@ export class UpdateAlbumUserDto extends createZodDto({
 }) {}
 
 export class AlbumResponseDto extends createZodDto(AlbumResponseSchema) {}
+
+export class AlbumForAssetsResponseDto extends createZodDto({
+  album: AlbumResponseSchema,
+  assetIds: z.array(z.uuidv4()).describe('The requested asset IDs this album contains'),
+}) {}
 
 class AlbumUserResponseDto extends createZodDto(AlbumUserResponseSchema) {}
 
