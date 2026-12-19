@@ -30,6 +30,7 @@ import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { FaceAttributeRepository } from 'src/repositories/face-attribute.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
@@ -122,6 +123,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   NotificationRepository,
   OAuthRepository,
   OcrRepository,
+  FaceAttributeRepository,
   PartnerRepository,
   PasskeyRepository,
   PersonRepository,
@@ -193,6 +195,7 @@ export class BaseService {
     protected notificationRepository: NotificationRepository,
     protected oauthRepository: OAuthRepository,
     protected ocrRepository: OcrRepository,
+    protected faceAttributeRepository: FaceAttributeRepository,
     protected partnerRepository: PartnerRepository,
     protected passkeyRepository: PasskeyRepository,
     protected personRepository: PersonRepository,
@@ -273,6 +276,7 @@ export class BaseService {
       ctx.notificationRepository,
       ctx.oauthRepository,
       ctx.ocrRepository,
+      ctx.faceAttributeRepository,
       ctx.partnerRepository,
       ctx.passkeyRepository,
       ctx.personRepository,

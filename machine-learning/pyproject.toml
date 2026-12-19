@@ -10,6 +10,7 @@ dependencies = [
     "gunicorn>=21.1.0",
     "huggingface-hub>=1.0,<2.0",
     "immich-model",
+    "mediapipe>=1.0.1,<2.0",
     "numpy>=2.4.0,<3.0",
     "onnx>=1.22.0",
     "opencv-python-headless>=4.7.0.72,<5.0",
@@ -71,7 +72,13 @@ rocm = ["onnxruntime-migraphx>=1.23.2,<2"]
 
 [tool.uv]
 compile-bytecode = true
-override-dependencies = ["opencv-python ; sys_platform == 'never'"] # only install the headless version
+override-dependencies = [
+    "opencv-python ; sys_platform == 'never'", # only install the headless version
+    # mediapipe declares dependencies for features that are not used here: its vision tasks only need cv2,
+    # which opencv-python-headless already provides, and audio support is never imported
+    "opencv-contrib-python ; sys_platform == 'never'",
+    "sounddevice ; sys_platform == 'never'",
+]
 
 [tool.uv.sources]
 immich-model = { git = "https://github.com/immich-app/ml-models.git", rev = "0de5234e6cc35ebc24edf6251e151df784559cb9" }
