@@ -30,6 +30,8 @@ describe('workflow page', () => {
   });
 
   test('duplicating sends the steps without local ids', async ({ data, router, render, settle, api }) => {
+    // on a narrow screen duplicate sits in the overflow menu
+    await page.viewport(1280, 720);
     await setup(data, router);
     await render(Page, load);
 
@@ -40,6 +42,20 @@ describe('workflow page', () => {
     expect(api.createWorkflow).toHaveBeenCalledWith({
       body: expect.objectContaining({ steps: [favoriteStep] }),
     });
+  });
+
+  test('a narrow screen keeps run in the bar and moves the other actions to the menu', async ({
+    data,
+    router,
+    render,
+  }) => {
+    await page.viewport(500, 800);
+    await setup(data, router);
+    await render(Page, load);
+
+    await expect.element(page.getByRole('button', { name: 'workflow_run_existing', exact: true })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'duplicate', exact: true })).not.toBeInTheDocument();
+    await page.viewport(1280, 720);
   });
 
   test('saving a change hides the save button', async ({ data, router, render, settle, api }) => {
