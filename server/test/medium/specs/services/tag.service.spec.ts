@@ -288,6 +288,44 @@ describe(TagService.name, () => {
   });
 
   describe('getAllForAssets', () => {
+    it('should list for each tag which of the assets carry it', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user });
+      const { asset: first } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: second } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: outside } = await ctx.newAsset({ ownerId: user.id });
+      const { tag: both } = await ctx.newTag({ userId: user.id, value: 'Both' });
+      const { tag: one } = await ctx.newTag({ userId: user.id, value: 'One' });
+      const { tag: elsewhere } = await ctx.newTag({ userId: user.id, value: 'Elsewhere' });
+      await ctx.newTagAsset({ tagIds: [both.id], assetIds: [first.id, second.id] });
+      await ctx.newTagAsset({ tagIds: [one.id], assetIds: [first.id] });
+      await ctx.newTagAsset({ tagIds: [elsewhere.id], assetIds: [outside.id] });
+
+      const assignments = await sut.getAllForAssets(auth, [first.id, second.id]);
+
+      expect(assignments.map(({ tagId, assetIds }) => ({ tagId, assetIds: assetIds?.toSorted() }))).toEqual(
+        expect.arrayContaining([
+          { tagId: both.id, assetIds: [first.id, second.id].toSorted() },
+          { tagId: one.id, assetIds: [first.id] },
+        ]),
+      );
+      expect(assignments).toHaveLength(2);
+    });
+
+    it('should leave out hidden tags while private mode is locked', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const { tag: secret } = await ctx.newTag({ userId: user.id, value: 'Secret', isHidden: true });
+      await ctx.newTagAsset({ tagIds: [secret.id], assetIds: [asset.id] });
+
+      await expect(sut.getAllForAssets(factory.auth({ user }), [asset.id])).resolves.toEqual([]);
+      await expect(
+        sut.getAllForAssets(factory.auth({ user, session: { privateMode: true } }), [asset.id]),
+      ).resolves.toEqual([expect.objectContaining({ tagId: secret.id, assetIds: [asset.id] })]);
+    });
+
     it('should not return tags of a partner asset', async () => {
       const { sut, ctx } = setup();
       const { user: owner } = await ctx.newUser();
