@@ -56,6 +56,7 @@ import { SyncCheckpointRepository } from 'src/repositories/sync-checkpoint.repos
 import { SyncRepository } from 'src/repositories/sync.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
+import { TakeoutRepository } from 'src/repositories/takeout.repository.js';
 import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
@@ -125,6 +126,7 @@ export const repositories = [
   SyncCheckpointRepository,
   SystemMetadataRepository,
   TagRepository,
+  TakeoutRepository,
   TelemetryRepository,
   TrashRepository,
   UserRepository,
