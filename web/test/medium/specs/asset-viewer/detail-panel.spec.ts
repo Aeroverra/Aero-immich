@@ -2,6 +2,7 @@ import { Route } from '#lib/route.ts';
 import { factory } from '#test/common/factories.ts';
 import { expect, test } from '#test/medium/fixtures.ts';
 import { SharedLinkType } from '@immich/sdk';
+import type { Locator } from '@playwright/test';
 
 test.describe('detail panel', () => {
   test('shows the Google Photos upload date and when the import reached Immich', async ({ page, data, app }) => {
@@ -299,6 +300,60 @@ test.describe('detail panel', () => {
     await app.viewer.waitForAsset(other);
 
     await expect(app.viewer.detailPanel.getByTestId('detail-panel-metadata')).toHaveCount(0);
+  });
+
+  test('sections can be reordered and hidden, and the choice is kept', async ({ page, data, app }) => {
+    const asset = factory.asset({ exifInfo: { make: 'Canon', model: 'EOS R5' } });
+    data.addAssets(asset);
+    data.setAssetMetadata(asset.id, [
+      {
+        key: 'google-photos',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        value: { url: 'https://photos.google.com/photo/abc' },
+      },
+    ]);
+    await page.goto(Route.viewAsset({ id: asset.id }));
+    await app.viewer.waitForAsset(asset);
+    await app.viewer.openDetailPanel();
+
+    const metadata = app.viewer.detailPanel.getByTestId('detail-panel-metadata');
+    const camera = app.viewer.detailPanel.getByText('Canon EOS R5');
+    const isBefore = async (first: Locator, second: Locator) => {
+      const other = await second.elementHandle();
+      return first.evaluate(
+        (element, other) => !!(element.compareDocumentPosition(other!) & Node.DOCUMENT_POSITION_FOLLOWING),
+        other,
+      );
+    };
+    await expect(camera).toBeVisible();
+    expect(await isBefore(app.viewer.description, metadata)).toBe(true);
+
+    const customize = app.viewer.detailPanel.getByTestId('detail-panel-customize');
+    const editor = app.viewer.detailPanel.getByTestId('detail-panel-section-editor');
+    const row = (section: string) => editor.getByTestId(`detail-panel-section-${section}`);
+    await customize.click();
+    await expect(editor).toBeVisible();
+    await expect(metadata).toHaveCount(0);
+    await row('metadata').dragTo(row('description'));
+    await row('details').getByRole('button', { name: 'hide_detail_panel_section' }).click();
+    await editor.getByRole('button', { name: 'done' }).click();
+
+    await expect(editor).toHaveCount(0);
+    await expect(camera).toHaveCount(0);
+    expect(await isBefore(metadata, app.viewer.description)).toBe(true);
+
+    await page.reload();
+    await app.viewer.waitForAsset(asset);
+    await app.viewer.openDetailPanel();
+    await expect(metadata).toBeVisible();
+    await expect(camera).toHaveCount(0);
+    expect(await isBefore(metadata, app.viewer.description)).toBe(true);
+
+    await customize.click();
+    await editor.getByRole('button', { name: 'reset_to_default' }).click();
+    await editor.getByRole('button', { name: 'done' }).click();
+    await expect(camera).toBeVisible();
+    expect(await isBefore(app.viewer.description, metadata)).toBe(true);
   });
 
   test('owner can edit the description on a shared link', async ({ page, data, app }) => {

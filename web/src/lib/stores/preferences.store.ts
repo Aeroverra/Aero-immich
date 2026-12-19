@@ -1,4 +1,5 @@
 import { defaultLang } from '#lib/constants.ts';
+import { defaultDetailPanelSettings, type DetailPanelSettings } from '#lib/utils/detail-panel-sections.ts';
 import { convertBCP47, getPreferredLocale } from '#lib/utils/i18n.ts';
 import { persisted } from 'svelte-persisted-store';
 import { derived } from 'svelte/store';
@@ -142,3 +143,8 @@ export const alwaysLoadOriginalVideo = persisted<boolean>('always-load-original-
 export const recentAlbumsDropdown = persisted<boolean>('recent-albums-open', true, {});
 
 export const hideBackupsReminder = persisted<boolean>('hide-backups-reminder', false, {});
+
+export const detailPanelSettings = persistedObject<DetailPanelSettings>(
+  'detail-panel-settings',
+  defaultDetailPanelSettings,
+);
