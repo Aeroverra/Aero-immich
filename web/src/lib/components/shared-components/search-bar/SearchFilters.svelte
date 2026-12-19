@@ -1,5 +1,6 @@
 <script lang="ts">
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import { createQuery } from '#lib/queries/client.ts';
   import { getAllTagsQuery } from '#lib/queries/tag.query.ts';
@@ -27,6 +28,7 @@
   import SearchLocationSection from './SearchLocationSection.svelte';
   import SearchMediaSection from './SearchMediaSection.svelte';
   import SearchPeopleSection from './SearchPeopleSection.svelte';
+  import SearchPrivateSection from './SearchPrivateSection.svelte';
   import SearchRatingsSection from './SearchRatingsSection.svelte';
   import SearchTagsSection from './SearchTagsSection.svelte';
   import SearchTextSection from './SearchTextSection.svelte';
@@ -139,7 +141,8 @@
       searchManager.filter.camera.make !== undefined ||
       searchManager.filter.camera.model !== undefined ||
       searchManager.filter.camera.lensModel !== undefined ||
-      searchManager.filter.rating !== undefined,
+      searchManager.filter.rating !== undefined ||
+      searchManager.filter.isPrivate !== undefined,
   );
 
   const clear = () => {
@@ -246,6 +249,9 @@
               <SearchRatingsSection />
             {/if}
             <SearchDisplaySection />
+            {#if privateModeManager.enabled}
+              <SearchPrivateSection />
+            {/if}
           </div>
         </div>
       </div>

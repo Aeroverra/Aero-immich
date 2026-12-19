@@ -41,6 +41,7 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
+import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
@@ -212,7 +213,7 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
       ...dto,
     };
 
-    const result = await this.get(StackRepository).create(stack, assetIds);
+    const result = await this.get(StackRepository).create(stack, assetIds, { privateMode: true, userId: dto.ownerId });
     return { stack: { ...stack, primaryAssetId: assetIds[0] }, result };
   }
 
@@ -733,6 +734,19 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
       return new key() as InstanceType<T>;
     }
 
+    case DownloadRepository: {
+      return new key(db) as InstanceType<T>;
+    }
+
+    case MapRepository: {
+      return new key(
+        new ConfigRepository(),
+        new SystemMetadataRepository(db),
+        LoggingRepository.create(),
+        db as unknown as ConstructorParameters<typeof MapRepository>[3],
+      ) as InstanceType<T>;
+    }
+
     case DatabaseRepository: {
       return new key(db, LoggingRepository.create(), new ConfigRepository()) as InstanceType<T>;
     }
@@ -879,6 +893,7 @@ const assetInsert = (asset: Partial<Insertable<AssetTable>> = {}) => {
     originalPath: '/path/to/something.jpg',
     ownerId: 'not-a-valid-uuid',
     isFavorite: false,
+    isPrivate: false,
     fileCreatedAt: now,
     fileModifiedAt: now,
     localDateTime: now,

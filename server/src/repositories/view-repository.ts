@@ -4,15 +4,15 @@ import { InjectKysely } from 'nestjs-kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
-import { asUuid, withExif } from 'src/utils/database.js';
+import { asUuid, withExif, withPrivateScope, type PrivateScope } from 'src/utils/database.js';
 
 const escapeLikePattern = (value: string) => value.replaceAll(/[\\%_]/g, String.raw`\$&`);
 
 export class ViewRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
-  @GenerateSql({ params: [DummyValue.UUID] })
-  async getUniqueOriginalPaths(userId: string) {
+  @GenerateSql({ params: [DummyValue.UUID, { privateMode: false, userId: DummyValue.UUID }] })
+  async getUniqueOriginalPaths(userId: string, scope: PrivateScope) {
     const results = await this.db
       .selectFrom('asset')
       .select((eb) => eb.fn<string>('substring', ['asset.originalPath', eb.val('^(.*/)[^/]*$')]).as('directoryPath'))
@@ -20,6 +20,7 @@ export class ViewRepository {
       .where('ownerId', '=', asUuid(userId))
       .where('visibility', '=', AssetVisibility.Timeline)
       .where('deletedAt', 'is', null)
+      .$call(withPrivateScope(scope))
       .where('fileCreatedAt', 'is not', null)
       .where('fileModifiedAt', 'is not', null)
       .where('localDateTime', 'is not', null)
@@ -29,8 +30,8 @@ export class ViewRepository {
     return results.map((row) => row.directoryPath.replaceAll(/\/$/g, ''));
   }
 
-  @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
-  async getAssetsByOriginalPath(userId: string, partialPath: string) {
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING, { privateMode: false, userId: DummyValue.UUID }] })
+  async getAssetsByOriginalPath(userId: string, partialPath: string, scope: PrivateScope) {
     const directory = trim(partialPath, '/');
     const prefix = escapeLikePattern(directory ? `/${directory}/` : '/');
 
@@ -41,6 +42,7 @@ export class ViewRepository {
       .where('ownerId', '=', asUuid(userId))
       .where('visibility', '=', AssetVisibility.Timeline)
       .where('deletedAt', 'is', null)
+      .$call(withPrivateScope(scope))
       .where('fileCreatedAt', 'is not', null)
       .where('fileModifiedAt', 'is not', null)
       .where('localDateTime', 'is not', null)

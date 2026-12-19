@@ -2,6 +2,7 @@
   import ApiKeyPermissionsPicker from '#lib/components/ApiKeyPermissionsPicker.svelte';
   import { updateApiKeyMutation } from '#lib/queries/api-key.query.ts';
   import { executeMutation } from '#lib/queries/client.ts';
+  import { fromApiKeyPermissions, toApiKeyPermissions } from '#lib/utils/api-key-permissions.ts';
   import { Permission } from '@immich/sdk';
   import { Field, FormModal, Input, toastManager } from '@immich/ui';
   import { mdiKeyVariant } from '@mdi/js';
@@ -14,15 +15,8 @@
 
   let { apiKey, onClose }: Props = $props();
 
-  const isAllPermissions = (permissions: Permission[]) => permissions.length === Object.keys(Permission).length - 1;
-
-  const mapPermissions = (permissions: Permission[]) =>
-    permissions.includes(Permission.All)
-      ? Object.values(Permission).filter((permission) => permission !== Permission.All)
-      : permissions;
-
   let name = $state(apiKey.name);
-  let selectedPermissions = $state<Permission[]>(mapPermissions(apiKey.permissions));
+  let selectedPermissions = $state<Permission[]>(fromApiKeyPermissions(apiKey.permissions));
 
   const onSubmit = async () => {
     if (!name) {
@@ -35,7 +29,7 @@
       return;
     }
 
-    const permissions = isAllPermissions(selectedPermissions) ? [Permission.All] : selectedPermissions;
+    const permissions = toApiKeyPermissions(selectedPermissions);
     await executeMutation(updateApiKeyMutation, [{ id: apiKey.id, apiKeyUpdateDto: { name, permissions } }], {
       onSuccess: onClose,
     });

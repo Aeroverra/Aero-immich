@@ -33,7 +33,7 @@ export type Events = {
   ZoomChange: [ZoomImageWheelState];
   Copy: [];
   FaceEditModeChange: [boolean];
-  AssetLeave: [{ asset: AssetResponseDto; reason: 'trash' | 'delete' | 'archive' | 'lock' | 'unlock' }];
+  AssetLeave: [{ asset: AssetResponseDto; reason: 'trash' | 'delete' | 'archive' | 'lock' | 'unlock' | 'private' }];
   AssetReturn: [AssetResponseDto];
 };
 

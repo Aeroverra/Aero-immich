@@ -3,6 +3,7 @@
   import ApiKeySecretModal from '#lib/modals/ApiKeySecretModal.svelte';
   import { createApiKeyMutation } from '#lib/queries/api-key.query.ts';
   import { executeMutation } from '#lib/queries/client.ts';
+  import { toApiKeyPermissions } from '#lib/utils/api-key-permissions.ts';
   import { Permission } from '@immich/sdk';
   import { Field, FormModal, Input, modalManager, toastManager } from '@immich/ui';
   import { mdiKeyVariant } from '@mdi/js';
@@ -14,7 +15,6 @@
 
   let name = $state('API Key');
   let selectedPermissions = $state<Permission[]>([]);
-  const isAllPermissions = $derived(selectedPermissions.length === Object.keys(Permission).length - 1);
 
   const onSubmit = async () => {
     if (!name) {
@@ -27,7 +27,7 @@
       return;
     }
 
-    const permissions = isAllPermissions ? [Permission.All] : selectedPermissions;
+    const permissions = toApiKeyPermissions(selectedPermissions);
     await executeMutation(createApiKeyMutation, [{ apiKeyCreateDto: { name, permissions } }], {
       onSuccess: ({ secret }) => void modalManager.show(ApiKeySecretModal, { secret }).then(onClose),
     });

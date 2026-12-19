@@ -23,8 +23,12 @@ void main() {
 
   // the timeline pairs headers to assets by running offset into one flat list
   Future<List<(String, String)>> headerForEachAsset(GroupAssetsBy groupBy) async {
-    final buckets = await ctx.db.mergedAssetDrift.mergedBucket(groupBy: groupBy.index, userIds: [userId]).get();
-    final assets = await ctx.db.mergedAssetDrift.mergedAsset(userIds: [userId], limit: (_) => Limit(1000, 0)).get();
+    final buckets = await ctx.db.mergedAssetDrift
+        .mergedBucket(groupBy: groupBy.index, userIds: [userId], privateMode: false, currentUserId: userId)
+        .get();
+    final assets = await ctx.db.mergedAssetDrift
+        .mergedAsset(userIds: [userId], limit: (_) => Limit(1000, 0), privateMode: false, currentUserId: userId)
+        .get();
 
     final pairs = <(String, String)>[];
     var offset = 0;
@@ -36,6 +40,61 @@ void main() {
     }
     return pairs;
   }
+
+  group('private mode', () {
+    Future<List<String?>> assetIds(List<String> userIds, {required bool privateMode}) async {
+      final rows = await ctx.db.mergedAssetDrift
+          .mergedAsset(
+            userIds: userIds,
+            limit: (_) => Limit(10, 0),
+            privateMode: privateMode,
+            currentUserId: userId,
+          )
+          .get();
+      return rows.map((row) => row.remoteId).toList();
+    }
+
+    Future<int> assetCount({required bool privateMode}) async {
+      final buckets = await ctx.db.mergedAssetDrift
+          .mergedBucket(
+            groupBy: GroupAssetsBy.day.index,
+            userIds: [userId],
+            privateMode: privateMode,
+            currentUserId: userId,
+          )
+          .get();
+      return buckets.fold<int>(0, (sum, bucket) => sum + bucket.assetCount);
+    }
+
+    test('mergedAsset and mergedBucket hide private assets when off and show own ones when on', () async {
+      await ctx.newRemoteAsset(id: 'public', ownerId: userId, createdAt: DateTime(2024, 1, 1, 12));
+      await ctx.newRemoteAsset(id: 'private', ownerId: userId, createdAt: DateTime(2024, 1, 1, 11), isPrivate: true);
+
+      expect(await assetIds([userId], privateMode: false), ['public']);
+      expect(await assetCount(privateMode: false), 1);
+
+      expect(await assetIds([userId], privateMode: true), containsAll(['public', 'private']));
+      expect(await assetCount(privateMode: true), 2);
+
+      final rows = await ctx.db.mergedAssetDrift
+          .mergedAsset(userIds: [userId], limit: (_) => Limit(10, 0), privateMode: true, currentUserId: userId)
+          .get();
+      expect(rows.firstWhere((row) => row.remoteId == 'private').isPrivate, isTrue);
+    });
+
+    test('partner private assets stay hidden even when private mode is on', () async {
+      final partnerId = (await ctx.newUser()).id;
+      await ctx.newRemoteAsset(id: 'partner-public', ownerId: partnerId, createdAt: DateTime(2024, 1, 1, 12));
+      await ctx.newRemoteAsset(
+        id: 'partner-private',
+        ownerId: partnerId,
+        createdAt: DateTime(2024, 1, 1, 11),
+        isPrivate: true,
+      );
+
+      expect(await assetIds([userId, partnerId], privateMode: true), ['partner-public']);
+    });
+  });
 
   test('assets stay under their headers and deleting an asset removes its empty header', () async {
     await addRemote('asset-a', createdAt: DateTime(2026, 4, 26, 10));
@@ -50,7 +109,7 @@ void main() {
 
     await ctx.db.remoteAssetEntity.deleteWhere((row) => row.id.equals('ghost'));
     final buckets = await ctx.db.mergedAssetDrift
-        .mergedBucket(groupBy: GroupAssetsBy.day.index, userIds: [userId])
+        .mergedBucket(groupBy: GroupAssetsBy.day.index, userIds: [userId], privateMode: false, currentUserId: userId)
         .get();
     expect(buckets.map((b) => b.bucketDate), ['2026-04-26']);
     expect(buckets.single.assetCount, 2);

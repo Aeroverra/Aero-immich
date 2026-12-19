@@ -1,5 +1,6 @@
 import {
   AfterDeleteTrigger,
+  AfterInsertTrigger,
   CreateDateColumn,
   ForeignKeyColumn,
   Table,
@@ -8,7 +9,11 @@ import {
   type Generated,
 } from '@immich/sql-tools';
 import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { album_asset_delete_audit } from 'src/schema/functions.js';
+import {
+  album_asset_delete_audit,
+  album_asset_private_after_delete,
+  album_asset_private_after_insert,
+} from 'src/schema/functions.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
@@ -18,6 +23,20 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
   scope: 'statement',
   function: album_asset_delete_audit,
   referencingOldTableAs: 'old',
+  when: 'pg_trigger_depth() <= 1',
+})
+@AfterInsertTrigger({
+  name: 'album_asset_private_after_insert',
+  scope: 'statement',
+  referencingNewTableAs: 'new',
+  function: album_asset_private_after_insert,
+  when: 'pg_trigger_depth() <= 1',
+})
+@AfterDeleteTrigger({
+  name: 'album_asset_private_after_delete',
+  scope: 'statement',
+  referencingOldTableAs: 'old',
+  function: album_asset_private_after_delete,
   when: 'pg_trigger_depth() <= 1',
 })
 export class AlbumAssetTable {

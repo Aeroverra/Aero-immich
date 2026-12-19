@@ -16,8 +16,10 @@ import { DatabaseLock, JobName, MemoryType, Permission, QueueName, SystemMetadat
 import { type YearMonthDay } from 'src/repositories/asset.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
+import { toPrivateScope } from 'src/utils/access.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { findOrFail } from 'src/utils/misc.js';
+import { getPreferences } from 'src/utils/preferences.js';
 
 const DAYS = 3;
 const DAYS_UNTIL_BIRTHDAY = 3;
@@ -64,10 +66,17 @@ export class MemoryService extends BaseService {
     });
   }
 
+  private async includePrivateInMemories(ownerId: string) {
+    const metadata = await this.userRepository.getMetadata(ownerId);
+    return getPreferences(metadata).privateMode.includeInMemories;
+  }
+
   private async createOnThisDayMemories(ownerId: string, target: DateTime) {
     const showAt = target.startOf('day').toISO();
     const hideAt = target.endOf('day').toISO();
-    const memories = await this.assetRepository.getByDayOfYear([ownerId], target);
+    const memories = await this.assetRepository.getByDayOfYear([ownerId], target, {
+      includePrivate: await this.includePrivateInMemories(ownerId),
+    });
     await Promise.all(
       memories.map(({ year, assets }) =>
         this.memoryRepository.create(
@@ -93,10 +102,11 @@ export class MemoryService extends BaseService {
 
     const showAt = target.minus({ days: DAYS_UNTIL_BIRTHDAY }).startOf('day').toISO();
     const hideAt = target.endOf('day').toISO();
+    const options = { includePrivate: await this.includePrivateInMemories(ownerId) };
 
     await Promise.all(
       people.map(async ({ personGroupId, name: personName, birthDate }) => {
-        const assets = await this.getBirthdayAssets(ownerId, personGroupId, birthDate, target);
+        const assets = await this.getBirthdayAssets(ownerId, personGroupId, birthDate, target, options);
         if (assets.length === 0) {
           return;
         }
@@ -121,8 +131,9 @@ export class MemoryService extends BaseService {
     personGroupId: string,
     birthDate: YearMonthDay,
     until: YearMonthDay,
+    options: { includePrivate: boolean },
   ) {
-    const years = await this.memoryRepository.getPersonBirthdayYears(ownerId, personGroupId, birthDate, until);
+    const years = await this.memoryRepository.getPersonBirthdayYears(ownerId, personGroupId, birthDate, until, options);
     if (years.length === 0) {
       return [];
     }
@@ -140,7 +151,13 @@ export class MemoryService extends BaseService {
 
     const assets = await Promise.all(
       birthdayYears.map((year) =>
-        this.memoryRepository.getPersonAssetsByDate(ownerId, personGroupId, { ...birthDate, year }, assetsPerYear),
+        this.memoryRepository.getPersonAssetsByDate(
+          ownerId,
+          personGroupId,
+          { ...birthDate, year },
+          assetsPerYear,
+          options,
+        ),
       ),
     );
 
@@ -153,19 +170,19 @@ export class MemoryService extends BaseService {
   }
 
   async search(auth: AuthDto, dto: MemorySearchDto) {
-    const memories = await this.memoryRepository.search(auth.user.id, dto);
+    const memories = await this.memoryRepository.search(auth.user.id, dto, toPrivateScope(auth));
     return memories
       .filter((memory: Memory) => memory.assets && memory.assets.length > 0)
       .map((memory: Memory) => mapMemory(memory, auth));
   }
 
   statistics(auth: AuthDto, dto: MemorySearchDto) {
-    return this.memoryRepository.statistics(auth.user.id, dto);
+    return this.memoryRepository.statistics(auth.user.id, dto, toPrivateScope(auth));
   }
 
   async get(auth: AuthDto, id: string): Promise<MemoryResponseDto> {
     await this.requireAccess({ auth, permission: Permission.MemoryRead, ids: [id] });
-    const memory = await this.findOrFail(id);
+    const memory = await this.findOrFail(id, auth);
     return mapMemory(memory, auth);
   }
 
@@ -197,11 +214,15 @@ export class MemoryService extends BaseService {
   async update(auth: AuthDto, id: string, dto: MemoryUpdateDto): Promise<MemoryResponseDto> {
     await this.requireAccess({ auth, permission: Permission.MemoryUpdate, ids: [id] });
 
-    const memory = await this.memoryRepository.update(id, {
-      isSaved: dto.isSaved,
-      memoryAt: dto.memoryAt,
-      seenAt: dto.seenAt,
-    });
+    const memory = await this.memoryRepository.update(
+      id,
+      {
+        isSaved: dto.isSaved,
+        memoryAt: dto.memoryAt,
+        seenAt: dto.seenAt,
+      },
+      toPrivateScope(auth),
+    );
     this.sendMemoryChange(auth, id);
 
     return mapMemory(memory, auth);
@@ -225,7 +246,7 @@ export class MemoryService extends BaseService {
 
     const hasSuccess = results.some(({ success }) => success);
     if (hasSuccess) {
-      await this.memoryRepository.update(id, { updatedAt: new Date() });
+      await this.memoryRepository.update(id, { updatedAt: new Date() }, toPrivateScope(auth));
       this.sendMemoryChange(auth, id);
     }
 
@@ -244,7 +265,7 @@ export class MemoryService extends BaseService {
 
     const hasSuccess = results.some(({ success }) => success);
     if (hasSuccess) {
-      await this.memoryRepository.update(id, { id, updatedAt: new Date() });
+      await this.memoryRepository.update(id, { id, updatedAt: new Date() }, toPrivateScope(auth));
       this.sendMemoryChange(auth, id);
     }
 
@@ -255,7 +276,7 @@ export class MemoryService extends BaseService {
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.memory({ id })] });
   }
 
-  private findOrFail(id: string) {
-    return findOrFail(() => this.memoryRepository.get(id), 'Memory');
+  private findOrFail(id: string, auth: AuthDto) {
+    return findOrFail(() => this.memoryRepository.get(id, toPrivateScope(auth)), 'Memory');
   }
 }

@@ -56,6 +56,8 @@
     <ActionButton action={Actions.CreateSharedLink} />
     <SelectAllAction {timelineManager} assetInteraction={assetMultiSelectManager} />
     <ActionButton action={Actions.AddToAlbum} />
+    <ActionButton action={Actions.MarkPrivate} />
+    <ActionButton action={Actions.UnmarkPrivate} />
     <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')}>
       <DownloadAction menuItem />
       <ActionMenuItem action={Actions.ChangeDate} />

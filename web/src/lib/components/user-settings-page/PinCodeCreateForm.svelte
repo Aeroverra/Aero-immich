@@ -5,10 +5,11 @@
   import { t } from 'svelte-i18n';
 
   interface Props {
+    onCreated?: (pinCode: string) => void;
     showLabel?: boolean;
   }
 
-  let { showLabel = true }: Props = $props();
+  let { onCreated, showLabel = true }: Props = $props();
 
   let newPinCode = $state('');
   let confirmPinCode = $state('');
@@ -18,7 +19,13 @@
 
   const handleSubmit = (event: Event) => {
     event.preventDefault();
-    setupPinCode.mutate([{ pinCodeSetupDto: { pinCode: newPinCode } }], { onSuccess: resetForm });
+    const pinCode = newPinCode;
+    setupPinCode.mutate([{ pinCodeSetupDto: { pinCode } }], {
+      onSuccess: () => {
+        resetForm();
+        onCreated?.(pinCode);
+      },
+    });
   };
 
   const resetForm = () => {

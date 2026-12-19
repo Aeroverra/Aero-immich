@@ -92,6 +92,7 @@ import {
 export type TimelineFilter = {
   albumId?: string;
   isFavorite?: boolean;
+  isPrivate?: boolean;
   isTrashed?: boolean;
   visibility?: AssetVisibility;
   order?: AssetOrder;
@@ -556,6 +557,7 @@ export class MockData {
             : asset.visibility === filter.visibility) &&
           asset.isTrashed === isTrashed &&
           (filter.isFavorite === undefined || asset.isFavorite === filter.isFavorite) &&
+          (filter.isPrivate === undefined || asset.isPrivate === filter.isPrivate) &&
           (filter.hasCoordinates === undefined || hasCoordinates(asset) === filter.hasCoordinates) &&
           (filter.personId === undefined || !!asset.people?.some((person) => person.id === filter.personId)) &&
           (!filter.withStacked || !asset.stack || asset.stack.primaryAssetId === asset.id),
@@ -1399,6 +1401,7 @@ export class MockData {
       localOffsetHours: bucket.map(() => 0),
       isFavorite: bucket.map((asset) => asset.isFavorite),
       isTrashed: bucket.map((asset) => asset.isTrashed),
+      isPrivate: bucket.map((asset) => asset.isPrivate ?? false),
       isImage: bucket.map((asset) => asset.type === AssetTypeEnum.Image),
       duration: bucket.map((asset) => asset.duration),
       projectionType: bucket.map((asset) => asset.exifInfo?.projectionType ?? null),
@@ -1442,6 +1445,7 @@ export class MockData {
     const updated: AssetResponseDto = {
       ...asset,
       isFavorite: dto.isFavorite ?? asset.isFavorite,
+      isPrivate: dto.isPrivate ?? asset.isPrivate,
       visibility,
       isArchived: visibility === AssetVisibility.Archive,
       livePhotoVideoId: dto.livePhotoVideoId === undefined ? asset.livePhotoVideoId : dto.livePhotoVideoId,
