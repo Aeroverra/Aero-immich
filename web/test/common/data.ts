@@ -27,6 +27,7 @@ import {
   type AssetEditActionItemResponseDto,
   type AssetEditsCreateDto,
   type AssetFaceResponseDto,
+  type AssetMetadataResponseDto,
   type AssetOcrResponseDto,
   type AssetResponseDto,
   type AssetStatsResponseDto,
@@ -211,6 +212,7 @@ export class MockData {
   private readonly places: PlacesResponseDto[] = [];
   private readonly stacks = new Map<string, StackResponseDto>();
   private readonly ocr = new Map<string, AssetOcrResponseDto[]>();
+  private readonly assetMetadata = new Map<string, AssetMetadataResponseDto[]>();
   private readonly assetEdits = new Map<string, AssetEditActionItemResponseDto[]>();
   private readonly brokenAssetIds = new Set<string>();
   private readonly sharedLinks = new Map<string, SharedLinkResponseDto>();
@@ -586,6 +588,10 @@ export class MockData {
 
   getOcr(assetId: string) {
     return this.ocr.get(assetId) ?? [];
+  }
+
+  getAssetMetadata(assetId: string) {
+    return this.assetMetadata.get(assetId) ?? [];
   }
 
   isBroken(assetId: string) {
@@ -1420,6 +1426,11 @@ export class MockData {
       }
       this.stacks.delete(id);
     }
+    return this;
+  }
+
+  setAssetMetadata(assetId: string, items: AssetMetadataResponseDto[]) {
+    this.assetMetadata.set(assetId, items);
     return this;
   }
 
