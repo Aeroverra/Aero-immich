@@ -22,6 +22,7 @@
   import { Route } from '#lib/route.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
   import { lang, locale } from '#lib/stores/preferences.store.ts';
+  import { withoutShownStacks } from '#lib/utils/asset-utils.ts';
   import { parseUtcDate } from '#lib/utils/date-time.ts';
   import { isAlbumsRoute, isPeopleRoute } from '#lib/utils/navigation.ts';
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
@@ -70,7 +71,10 @@
     isSmartSearch ? searchSmartQuery({ ...searchDto, language: $lang }) : searchAssetsQuery(searchDto),
   );
   const resultsQuery = createInfiniteQuery(() => searchOptions);
-  const searchResultAssets = $derived(resultsQuery.data?.pages.flatMap(({ assets }) => assets.items) ?? []);
+  // a stack found twice (both files of a Video Boost pair) shows once, like in the timeline, also across pages
+  const searchResultAssets = $derived(
+    withoutShownStacks(resultsQuery.data?.pages.flatMap(({ assets }) => assets.items) ?? []),
+  );
 
   const loadNextPage = () => {
     if (resultsQuery.hasNextPage && !resultsQuery.isFetchingNextPage) {
