@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Insertable } from 'kysely';
 import { isUndefined, omitBy } from 'lodash-es';
 import { Chunked, OnJob } from 'src/decorators.js';
-import { BulkIdErrorReason, BulkIdResponseDto } from 'src/dtos/asset-ids.response.dto.js';
+import { BulkIdErrorReason, BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   AssetFaceCreateDto,
@@ -30,6 +30,7 @@ import {
   mapPersonUsers,
 } from 'src/dtos/person.dto.js';
 import {
+  AssetType,
   AssetVisibility,
   CacheControl,
   DatabaseLock,
@@ -957,6 +958,89 @@ export class PersonService extends BaseService {
       changed: [Resource.person({ id: person.personGroupId })],
     });
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.faces()] });
+  }
+
+  /**
+  Marks videos as having a person in them. A video has no face box to draw, so each one gets a manual face covering
+  the whole frame, unless the person is already on it. Photos are refused: their people are marked on the face itself.
+  Access as for createFace: the caller's own person (read is enough, like drawing a face box) and owned assets.
+  */
+  async addToAssets(auth: AuthDto, personGroupId: string, { ids }: BulkIdsDto): Promise<BulkIdResponseDto[]> {
+    await this.requirePersonAccess({
+      auth,
+      permission: Permission.PersonRead,
+      ids: [{ personGroupId, ownerId: auth.user.id }],
+    });
+    const person = await this.findOrFail(auth, personGroupId);
+
+    const allowedIds = await this.checkAccess({ auth, permission: Permission.AssetUpdate, ids });
+    const found = await this.assetRepository.getByIds([...allowedIds]);
+    const assets = new Map(found.map((asset) => [asset.id, asset]));
+    const faces = await this.personRepository.getFacesByIds(
+      [...allowedIds].map((assetId) => ({ assetId, personGroupId })),
+      { viewingUserId: auth.user.id },
+    );
+    const tagged = new Set(faces.map(({ assetId }) => assetId));
+
+    const results: BulkIdResponseDto[] = [];
+    const newFaces: Insertable<AssetFaceTable>[] = [];
+    for (const id of ids) {
+      if (!allowedIds.has(id)) {
+        results.push({ id, success: false, error: BulkIdErrorReason.NO_PERMISSION });
+        continue;
+      }
+
+      const asset = assets.get(id);
+      if (!asset) {
+        results.push({ id, success: false, error: BulkIdErrorReason.NOT_FOUND });
+        continue;
+      }
+
+      if (asset.type !== AssetType.Video) {
+        results.push({ id, success: false, error: BulkIdErrorReason.VALIDATION });
+        continue;
+      }
+
+      if (tagged.has(id)) {
+        results.push({ id, success: false, error: BulkIdErrorReason.DUPLICATE });
+        continue;
+      }
+
+      // a unit frame still covers the whole picture when the video has no known dimensions
+      const width = asset.width || 1;
+      const height = asset.height || 1;
+      newFaces.push({
+        assetId: id,
+        personGroupId: person.personGroupId,
+        imageWidth: width,
+        imageHeight: height,
+        boundingBoxX1: 0,
+        boundingBoxY1: 0,
+        boundingBoxX2: width,
+        boundingBoxY2: height,
+        sourceType: SourceType.Manual,
+      });
+      tagged.add(id);
+      results.push({ id, success: true });
+    }
+
+    if (newFaces.length === 0) {
+      return results;
+    }
+
+    await this.personRepository.createAssetFaces(newFaces);
+
+    if (!person.faceAssetId) {
+      await this.createNewFeaturePhoto([person]);
+    }
+
+    this.resourceRepository.send({
+      userIds: await this.getOwnerIds([person.personGroupId]),
+      changed: [Resource.person({ id: person.personGroupId })],
+    });
+    this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.faces()] });
+
+    return results;
   }
 
   async deleteFace(auth: AuthDto, id: string, dto: AssetFaceDeleteDto): Promise<void> {
