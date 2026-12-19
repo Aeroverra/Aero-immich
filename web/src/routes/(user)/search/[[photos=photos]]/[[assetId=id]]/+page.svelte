@@ -7,6 +7,7 @@
   import SearchBar from '#lib/components/shared-components/search-bar/SearchBar.svelte';
   import { formatVideoLength } from '#lib/components/shared-components/search-bar/search-bar-utils.ts';
   import AssetSelectControlBar from '#lib/components/timeline/AssetSelectControlBar.svelte';
+  import ViewSwitcherButton from '#lib/components/timeline/ViewSwitcherButton.svelte';
   import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAction.svelte';
   import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
   import SetVisibilityAction from '#lib/components/timeline/actions/SetVisibilityAction.svelte';
@@ -421,6 +422,9 @@
           <div class="mx-auto w-full max-w-2xl pe-2">
             <SearchBar grayTheme={false} />
           </div>
+          {#snippet trailing()}
+            <ViewSwitcherButton />
+          {/snippet}
         </ControlAppBar>
       </div>
     {/if}
