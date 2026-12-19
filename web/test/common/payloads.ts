@@ -63,6 +63,7 @@ const userConfig = (overrides: Partial<ResponseOf<'getUserConfig'>> = {}): Respo
     facialRecognition: { enabled: true, minFaces: 3 },
     faceAttributes: { enabled: true },
     ocr: { enabled: true },
+    videoFrameAnalysis: { enabled: false },
   },
   map: {
     enabled: true,
@@ -101,6 +102,7 @@ const serverFeatures = (overrides: Partial<ResponseOf<'getServerFeatures'>> = {}
   configFile: false,
   email: false,
   realtimeTranscoding: false,
+  videoFrameAnalysis: false,
   ...overrides,
 });
 
@@ -220,6 +222,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
     workflow: { concurrency: 5 },
     editor: { concurrency: 2 },
     integrityCheck: { concurrency: 1 },
+    videoFrameAnalysis: { concurrency: 1 },
   },
   logging: { enabled: true, level: LogLevel.Log },
   machineLearning: {
@@ -247,6 +250,14 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
       minDetectionScore: 0.5,
       minRecognitionScore: 0.8,
       maxResolution: 736,
+    },
+    videoFrameAnalysis: {
+      enabled: false,
+      frameDensity: 1.2,
+      minFrameInterval: 2,
+      maxFrames: 30,
+      detectFaces: true,
+      createPeople: false,
     },
   },
   map: {
@@ -352,6 +363,7 @@ const queues = (): ResponseOf<'getQueuesLegacy'> => ({
   storageTemplateMigration: idleQueue(),
   thumbnailGeneration: idleQueue(),
   videoConversion: idleQueue(),
+  videoFrameAnalysis: idleQueue(),
   workflow: idleQueue(),
 });
 
