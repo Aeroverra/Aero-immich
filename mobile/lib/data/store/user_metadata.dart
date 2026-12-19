@@ -3,12 +3,13 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store/util/cache.dart';
 import 'package:immich_mobile/domain/models/user_metadata.model.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/user.provider.dart';
 // TODO(rewrite): Remove once the current user is a store entry of its own
 import 'package:immich_mobile/providers/user.provider.dart';
 
 /// Server held metadata about the current user; their preferences, onboarding state and license
 ///
-/// State is stored in the local DB, and is only written by server sync
+/// State is stored in the local DB, and is written by server sync and the mutations below
 extension type const UserMetadataStore._(Provider<UserMetadataMutations> _provider)
     implements Provider<UserMetadataMutations> {
   static final UserMetadataStore instance = UserMetadataStore._(Provider((ref) => UserMetadataMutations._(ref)));
@@ -34,4 +35,13 @@ final _preferencesProvider = StreamProvider<Preferences?>((ref) {
 
 class UserMetadataMutations extends StoreMutations {
   const UserMetadataMutations._(super.ref);
+
+  /// Save stacks.groupAuto on the server, then in the local preferences so the timeline follows before the next sync
+  Future<void> setGroupAutoStacks(bool groupAuto) async {
+    await read(userApiRepositoryProvider).updateGroupAutoStacks(groupAuto);
+    final userId = read(currentUserProvider)?.id;
+    if (userId != null) {
+      await read(driftProvider).userMetadataRepository.setGroupAutoStacks(userId, groupAuto);
+    }
+  }
 }
