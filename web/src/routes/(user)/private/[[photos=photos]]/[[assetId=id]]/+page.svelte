@@ -27,7 +27,7 @@
 
   let timelineManager = $state<TimelineManager>() as TimelineManager;
   // unmarked assets leave this timeline through the AssetsUpdate event, the options no longer match them
-  const options = { isPrivate: true };
+  const options = { isPrivate: true, withStacked: true };
 
   const onPrivateModeChange = async (enabled: boolean) => {
     if (!enabled) {
@@ -39,7 +39,7 @@
 <OnEvents {onPrivateModeChange} />
 
 <UserPageLayout title={data.meta.title} hideNavbar={assetMultiSelectManager.selectionActive} scrollbar={false}>
-  <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager}>
+  <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager} withStacked>
     {#snippet empty()}
       <EmptyPlaceholder text={$t('no_private_photos_message')} title={$t('nothing_here_yet')} class="mx-auto mt-10" />
     {/snippet}
