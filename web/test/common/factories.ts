@@ -81,6 +81,7 @@ const preferences = (overrides: Partial<UserPreferencesResponseDto> = {}): UserP
   recentlyAdded: { sidebarWeb: false },
   stacks: { groupAuto: true },
   privateMode: { sidebarWeb: false, timeoutMinutes: 30, includeInMemories: false },
+  autoStack: { enabled: false },
   deletedReimport: { mode: DeletedReimportMode.Trash, albumId: null },
   ...overrides,
 });

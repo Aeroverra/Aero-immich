@@ -57,6 +57,7 @@ const userConfig = (overrides: Partial<ResponseOf<'getUserConfig'>> = {}): Respo
   },
   machineLearning: {
     enabled: false,
+    autoStack: { enabled: true },
     clip: { enabled: true },
     duplicateDetection: { enabled: true },
     facialRecognition: { enabled: true, minFaces: 3 },
@@ -227,6 +228,17 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
     availabilityChecks: { enabled: true, timeout: 2000, interval: 30_000 },
     clip: { enabled: true, modelName: 'ViT-B-32__openai' },
     duplicateDetection: { enabled: true, maxDistance: 0.01 },
+    autoStack: {
+      enabled: true,
+      maxGapSeconds: 5,
+      maxSpanSeconds: 30,
+      maxAssets: 100,
+      maxDistance: 0.06,
+      maxFaceShift: 0.1,
+      maxFaceSizeChange: 0.25,
+      maxYawChange: 15,
+      maxSmileChange: 0.4,
+    },
     facialRecognition: { enabled: true, modelName: 'buffalo_l', minScore: 0.7, maxDistance: 0.5, minFaces: 3 },
     faceAttributes: { enabled: true, modelName: 'face_landmarker' },
     ocr: {
@@ -291,6 +303,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
     missingThumbnails: true,
     clusterNewFaces: true,
     removeStaleUploads: true,
+    autoStack: true,
   },
   trash: { enabled: true, days: 30 },
   theme: { customCss: '' },
@@ -319,6 +332,7 @@ const serverVersion = (): ResponseOf<'getServerVersion'> => ({
 });
 
 const queues = (): ResponseOf<'getQueuesLegacy'> => ({
+  autoStack: idleQueue(),
   backgroundTask: idleQueue(),
   backupDatabase: idleQueue(),
   duplicateDetection: idleQueue(),

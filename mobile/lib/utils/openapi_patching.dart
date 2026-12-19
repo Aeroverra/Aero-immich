@@ -38,6 +38,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'privateMode': {'timeoutMinutes': 30, 'sidebarWeb': true, 'includeInMemories': false},
     'deletedReimport': {'mode': 'trash', 'albumId': null},
     'stacks': StacksResponse(groupAuto: true).toJson(),
+    'autoStack': AutoStackResponse(enabled: false).toJson(),
   },
   'PublicConfigDto': {
     'map': PublicConfigMapDto(
