@@ -1785,6 +1785,8 @@ describe(MediaService.name, () => {
         personGroupId: person.personGroupId,
         thumbnailPath: expect.any(String),
       });
+      // no feature photo before, so no stand-ins to drop
+      expect(mocks.storage.unlinkDir).not.toHaveBeenCalled();
     });
 
     it('should replace a thumbnail in a different format', async () => {
@@ -1809,6 +1811,11 @@ describe(MediaService.name, () => {
       expect(mocks.job.queue).toHaveBeenCalledWith({
         name: JobName.FileDelete,
         data: { files: ['/data/thumbs/person.jpeg'] },
+      });
+      // stand-ins cut while the old feature photo was hidden are dropped with it
+      expect(mocks.storage.unlinkDir).toHaveBeenCalledWith(`/data/thumbs/.${person.personGroupId}`, {
+        recursive: true,
+        force: true,
       });
     });
 
