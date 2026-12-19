@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Insertable } from 'kysely';
 import { isUndefined, omitBy } from 'lodash-es';
+import { join } from 'node:path';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { Chunked, OnJob } from 'src/decorators.js';
 import { BulkIdErrorReason, BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
@@ -22,6 +24,7 @@ import {
   PersonResponseDto,
   PersonSearchDto,
   PersonStatisticsResponseDto,
+  PersonThumbnailDto,
   PersonUpdateDto,
   PersonUserRole,
   PersonUsersDeleteDto,
@@ -53,6 +56,7 @@ import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { PersonUserTable } from 'src/schema/tables/person-user.table.js';
 import { BaseService } from 'src/services/base.service.js';
+import { generateFaceThumbnail, generatePersonPlaceholder } from 'src/services/media.service.js';
 import type { JobItem, JobOf } from 'src/types.js';
 import { getActiveView, isPrivateMode, toPrivateScope } from 'src/utils/access.js';
 import { getDimensions, getMyPartnerIds } from 'src/utils/asset.util.js';
@@ -96,6 +100,9 @@ const getWholeAssetDimensions = (asset: {
 
   return original.width && original.height ? original : { width: 1, height: 1 };
 };
+
+/** stand-in person thumbnails being cut on demand, shared by every request this server handles */
+const fallbackCuts = { running: 0, waiting: [] as (() => void)[], inFlight: new Map<string, Promise<boolean>>() };
 
 @Injectable()
 export class PersonService extends BaseService {
@@ -271,38 +278,158 @@ export class PersonService extends BaseService {
     );
   }
 
-  async getThumbnail(auth: AuthDto, personGroupId: string): Promise<ImmichFileResponse> {
+  async getThumbnail(auth: AuthDto, personGroupId: string, dto: PersonThumbnailDto = {}): Promise<ImmichFileResponse> {
     await this.requirePersonAccess({
       auth,
       permission: Permission.PersonRead,
       ids: [{ personGroupId, ownerId: auth.user.id }],
     });
-    const personGroup = await this.personRepository.getForThumbnail({ ownerId: auth.user.id, personGroupId });
-    // a feature photo cut from a private asset behaves like a missing thumbnail outside private mode
-    const isOwnThumbnailHidden =
-      !!personGroup?.thumbnailPath &&
-      !isPrivateMode(auth) &&
-      (await this.personRepository.isCoverAssetPrivate({ ownerId: auth.user.id, personGroupId }));
-    const thumbnailPath =
-      (isOwnThumbnailHidden ? undefined : personGroup?.thumbnailPath) || personGroup?.sharedThumbnailPath;
-    if (!thumbnailPath) {
-      throw new NotFoundException();
-    }
 
-    // the same goes for a feature photo cut from an asset the active view hides
+    /*
+    One rule for every person thumbnail: a face is never served from an asset the caller may not see right now (a
+    private asset outside private mode, or an asset the active view hides). In order: the caller's own feature photo,
+    then (when that one is hidden) a face of the person the caller may see, then a feature photo shared with the caller
+    (never cut from a private asset, and only when its asset passes the view), then a placeholder.
+    */
+    const id = { ownerId: auth.user.id, personGroupId };
     const view = getActiveView(auth);
-    if (
-      !isViewUnrestricted(view) &&
-      !(await this.personRepository.isCoverAssetInView({ ownerId: auth.user.id, personGroupId }, view!))
-    ) {
+    const personGroup = await this.personRepository.getForThumbnail(id, view);
+    if (!personGroup) {
       throw new NotFoundException();
     }
 
+    const { thumbnailPath, sharedThumbnailPath } = personGroup;
+    const isOwnThumbnailHidden =
+      !!thumbnailPath &&
+      ((!isPrivateMode(auth) && (await this.personRepository.isCoverAssetPrivate(id))) ||
+        (!isViewUnrestricted(view) && !(await this.personRepository.isCoverAssetInView(id, view!))));
+    if (thumbnailPath && !isOwnThumbnailHidden) {
+      return this.toThumbnailResponse(thumbnailPath);
+    }
+
+    if (isOwnThumbnailHidden) {
+      const facePath = await this.getVisibleFaceThumbnail(auth, { ...id, thumbnailPath }, dto.assetId);
+      if (facePath) {
+        return this.toThumbnailResponse(facePath);
+      }
+    }
+
+    if (sharedThumbnailPath) {
+      return this.toThumbnailResponse(sharedThumbnailPath);
+    }
+
+    // nothing the caller may see (or no thumbnail yet): a neutral silhouette instead of an error tile
+    const config = await this.getConfig({ withCache: true });
+    const placeholderPath = StorageCore.getPersonPlaceholderPath(config.image.thumbnail.format);
+    await this.cutFallbackOnce(placeholderPath, async (temporaryPath) => {
+      await generatePersonPlaceholder(this.faceThumbnailRepositories, config, temporaryPath);
+      return true;
+    });
+
+    return this.toThumbnailResponse(placeholderPath);
+  }
+
+  private toThumbnailResponse(path: string) {
+    // stand-ins vary with private mode and the active view, so clients revalidate every time
     return new ImmichFileResponse({
-      path: thumbnailPath,
-      contentType: mimeTypes.lookup(thumbnailPath),
+      path,
+      contentType: mimeTypes.lookup(path),
       cacheControl: CacheControl.PrivateWithoutCache,
     });
+  }
+
+  private get faceThumbnailRepositories() {
+    return { mediaRepository: this.mediaRepository, storageCore: this.storageCore, logger: this.logger };
+  }
+
+  /**
+  A face of the person cut from an asset the caller may see, for when their feature photo is hidden from them. Shown
+  next to an asset (its people list), the person's face on that asset comes first, as the caller is looking at it; an
+  asset the caller may not read is ignored like any other hidden asset. Cuts are cached by face and its last change.
+  */
+  private async getVisibleFaceThumbnail(
+    auth: AuthDto,
+    person: PersonId & { thumbnailPath: string },
+    assetId?: string,
+  ): Promise<string | undefined> {
+    const id = { ownerId: person.ownerId, personGroupId: person.personGroupId };
+    const scope = toPrivateScope(auth);
+    let face;
+    if (assetId) {
+      const readable = await this.checkAccess({ auth, permission: Permission.AssetRead, ids: [assetId] });
+      if (readable.has(assetId)) {
+        face = await this.personRepository.getVisibleFaceForThumbnail(id, scope, assetId);
+      }
+    }
+    face ??= await this.personRepository.getVisibleFaceForThumbnail(id, scope);
+    if (!face) {
+      return;
+    }
+
+    const config = await this.getConfig({ withCache: true });
+    const fallbackFolder = StorageCore.getPersonFallbackFolder(person);
+    const facePrefix = `${face.id}-`;
+    const facePath = join(
+      fallbackFolder,
+      `${facePrefix}${new Date(face.updatedAt).getTime()}.${config.image.thumbnail.format}`,
+    );
+    const isCut = await this.cutFallbackOnce(facePath, async (temporaryPath) => {
+      if (!(await generateFaceThumbnail(this.faceThumbnailRepositories, config, face, temporaryPath))) {
+        return false;
+      }
+
+      // drop the cuts of earlier versions of this face (or in another format)
+      const files = await this.storageRepository.readdir(fallbackFolder);
+      const stale = files.filter((file) => file.startsWith(facePrefix) && !file.endsWith('.tmp'));
+      await Promise.all(stale.map((file) => this.storageRepository.unlink(join(fallbackFolder, file))));
+      return true;
+    });
+
+    return isCut ? facePath : undefined;
+  }
+
+  /**
+  Makes a cached stand-in thumbnail unless it is already on disk. The file is written next to its final path and
+  renamed into place, so a reader never sees half a file; requests for the same file share one cut, and at most
+  two cuts run at once because each decodes a whole original or runs ffmpeg.
+  */
+  private async cutFallbackOnce(path: string, cut: (temporaryPath: string) => Promise<boolean>): Promise<boolean> {
+    if (await this.storageRepository.checkFileExists(path)) {
+      return true;
+    }
+
+    let running = fallbackCuts.inFlight.get(path);
+    if (!running) {
+      running = (async () => {
+        while (fallbackCuts.running >= 2) {
+          await new Promise<void>((resolve) => {
+            fallbackCuts.waiting.push(resolve);
+          });
+        }
+
+        fallbackCuts.running++;
+        const temporaryPath = `${path}.${this.cryptoRepository.randomUUID()}.tmp`;
+        try {
+          if (!(await cut(temporaryPath))) {
+            return false;
+          }
+
+          await this.storageRepository.rename(temporaryPath, path);
+          return true;
+        } catch (error: Error | any) {
+          this.logger.error(`Unable to cut person thumbnail ${path}: ${error}`, error?.stack);
+          await this.storageRepository.unlink(temporaryPath).catch(() => {});
+          return false;
+        } finally {
+          fallbackCuts.running--;
+          fallbackCuts.waiting.shift()?.();
+          fallbackCuts.inFlight.delete(path);
+        }
+      })();
+      fallbackCuts.inFlight.set(path, running);
+    }
+
+    return running;
   }
 
   async create(auth: AuthDto, dto: PersonCreateDto): Promise<PersonResponseDto> {
@@ -475,6 +602,16 @@ export class PersonService extends BaseService {
 
     const people = await this.personRepository.delete(groupIds, ownerId);
     await Promise.all(people.map((person) => this.storageRepository.unlink(person.thumbnailPath)));
+    await Promise.all(
+      people
+        .filter(({ thumbnailPath }) => !!thumbnailPath)
+        .map((person) =>
+          this.storageRepository.unlinkDir(StorageCore.getPersonFallbackFolder(person), {
+            recursive: true,
+            force: true,
+          }),
+        ),
+    );
     this.logger.debug(`Deleted ${groupIds.length} people`);
   }
 
