@@ -1016,6 +1016,7 @@ export enum JobName {
 
   AutoStackQueueAll = 'AutoStackQueueAll',
   AutoStack = 'AutoStack',
+  StackCameraGroup = 'StackCameraGroup',
 
   AuditTableCleanup = 'AuditTableCleanup',
 
@@ -1157,6 +1158,7 @@ export enum DatabaseLock {
   IntegrityCheck = 67,
   VersionCheck = 800,
   HlsSessionCleanup = 850,
+  CameraGroupStack = 860,
   FacialRecognition = 900,
   DuplicateDetection = 1000,
 }

@@ -110,3 +110,51 @@ test('saves the automatic stacks preference', async ({ data, router, settle, api
   });
   expect(authManager.preferences.autoStack.enabled).toBe(true);
 });
+
+const renderStacks = async (router: Mock['router']) => {
+  await router.goto('/user-settings?isOpen=stacks');
+  await authManager.load();
+  await queryClient.query(getUserConfigQuery());
+  await render(FeatureSettings);
+};
+
+test('saves the camera shot preferences with the tag lists split at commas', async ({ data, router, settle, api }) => {
+  data.setPreferences(factory.preferences());
+  await renderStacks(router);
+
+  await expect
+    .element(page.getByRole('switch', { name: 'stack_camera_shots', exact: true }))
+    .toHaveAttribute('aria-checked', 'true');
+  const reviewTags = page.getByRole('textbox', { name: 'camera_shot_review_tags', exact: true });
+  await expect.element(reviewTags).toHaveValue('Unreviewed');
+  await reviewTags.fill('Unreviewed,  To check ,');
+  await page.getByRole('switch', { name: 'camera_shot_same_tags', exact: true }).click();
+
+  await page.getByRole('button', { name: 'save', exact: true }).click();
+  await settle();
+
+  expect(api.updateMyPreferences).toHaveBeenCalledWith({
+    body: expect.objectContaining({
+      cameraGroups: {
+        enabled: true,
+        copyTags: false,
+        keepTags: ['{immich-go}/*', 'Source/*', 'Takeout', 'takeout-*'],
+        reviewTags: ['Unreviewed', 'To check'],
+      },
+    }),
+  });
+});
+
+test('hides the tag settings while camera shots are not stacked', async ({ data, router }) => {
+  data.setPreferences(
+    factory.preferences({ cameraGroups: { enabled: false, copyTags: true, keepTags: [], reviewTags: [] } }),
+  );
+  await renderStacks(router);
+
+  await expect
+    .element(page.getByRole('switch', { name: 'stack_camera_shots', exact: true }))
+    .toHaveAttribute('aria-checked', 'false');
+  await expect
+    .element(page.getByRole('switch', { name: 'camera_shot_same_tags', exact: true }))
+    .not.toBeInTheDocument();
+});
