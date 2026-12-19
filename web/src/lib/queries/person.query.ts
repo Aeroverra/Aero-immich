@@ -7,10 +7,12 @@ import {
   createPerson,
   getAllPeople,
   getPerson,
+  getPersonAssetCounts,
   getPersonStatistics,
   getUsersForPeople,
   mergePeople,
   reassignFaces,
+  removePersonFromAssets,
   removeUsersFromPeople,
   updatePeople,
   updatePerson,
@@ -122,21 +124,40 @@ export const upsertPeopleUsersMutation = () => asMutation(upsertPeopleUsers, { o
 export const removeUsersFromPeopleMutation = (meta?: MutationMeta) =>
   asMutation(removeUsersFromPeople, { onSuccess: invalidatePeople, meta });
 
-/** Adds each person to the videos among the assets, one request per person; the results of all of them */
-const addPeopleToAssets = async ({ personIds, assetIds }: { personIds: string[]; assetIds: string[] }) => {
-  const results: BulkIdResponseDto[] = [];
-  for (const id of personIds) {
-    results.push(...(await addPersonToAssets({ id, bulkIdsDto: { ids: assetIds } })));
+export const getPersonAssetCountsQuery = (assetIds: string[]) =>
+  queryOptions({
+    queryKey: QueryKeys.personAssetCounts({ assetIds: [...assetIds].sort() }),
+    queryFn: ({ signal }) => getPersonAssetCounts({ personAssetCountsDto: { assetIds } }, { signal }),
+    gcTime: 0,
+  });
+
+/** Adds and takes off people on the assets, one request per person; the results of each side */
+const updateAssetPeople = async ({
+  assetIds,
+  addIds,
+  removeIds,
+}: {
+  assetIds: string[];
+  addIds: string[];
+  removeIds: string[];
+}) => {
+  const added: BulkIdResponseDto[] = [];
+  for (const id of addIds) {
+    added.push(...(await addPersonToAssets({ id, bulkIdsDto: { ids: assetIds } })));
   }
-  return results;
+  const removed: BulkIdResponseDto[] = [];
+  for (const id of removeIds) {
+    removed.push(...(await removePersonFromAssets({ id, bulkIdsDto: { ids: assetIds } })));
+  }
+  return { added, removed };
 };
 
-export const addPeopleToAssetsMutation = () =>
-  asMutation(addPeopleToAssets, {
-    onSuccess: (results) => {
-      const addedIds = new Set(results.filter(({ success }) => success).map(({ id }) => id));
-      if (addedIds.size > 0) {
-        eventManager.emit('PersonAssetsAdd', [...addedIds]);
+export const updateAssetPeopleMutation = () =>
+  asMutation(updateAssetPeople, {
+    onSuccess: ({ added, removed }) => {
+      const changedIds = new Set([...added, ...removed].filter(({ success }) => success).map(({ id }) => id));
+      if (changedIds.size > 0) {
+        eventManager.emit('AssetsPeopleUpdate', [...changedIds]);
       }
     },
     onSettled: () => Promise.all([invalidatePeople(), queryClient.invalidateQueries({ queryKey: QueryKeys.faces() })]),
