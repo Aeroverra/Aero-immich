@@ -11,6 +11,7 @@ import {
   PersonUpdateStrategy,
   ReactionType,
   SharedLinkType,
+  StackActionMode,
   StackSource,
   UserAvatarColor,
   UserStatus,
@@ -83,6 +84,7 @@ const preferences = (overrides: Partial<UserPreferencesResponseDto> = {}): UserP
   privateMode: { sidebarWeb: false, timeoutMinutes: 30, includeInMemories: false },
   autoStack: { enabled: false },
   deletedReimport: { mode: DeletedReimportMode.Trash, albumId: null },
+  stackActions: { mode: StackActionMode.Ask },
   ...overrides,
 });
 const memories = (assets: AssetResponseDto[], years: MemoryYearSpec[], seed = 42): MemoryResponseDto[] => {

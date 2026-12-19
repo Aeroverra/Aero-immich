@@ -1,0 +1,196 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/data/store.dart';
+import 'package:immich_mobile/data/store/user_metadata.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/user_metadata.model.dart';
+import 'package:immich_mobile/presentation/actions/action.dart';
+import 'package:immich_mobile/presentation/actions/action.widget.dart';
+import 'package:immich_mobile/presentation/actions/delete.action.dart';
+import 'package:immich_mobile/presentation/actions/favorite.action.dart';
+import 'package:immich_mobile/utils/option.dart';
+import 'package:immich_mobile/utils/stack_selection.dart';
+import 'package:immich_ui/immich_ui.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../infrastructure/repository.mock.dart';
+import '../../../service.mocks.dart';
+import '../../factories/remote_asset_factory.dart';
+import '../presentation_context.dart';
+
+class _MockUserMetadataMutations extends Mock implements UserMetadataMutations {}
+
+void main() {
+  late PresentationContext context;
+  late MockAssetService assetService;
+  late MockRemoteAssetRepository remoteAssetRepository;
+  late _MockUserMetadataMutations userMetadata;
+
+  late RemoteAsset primary;
+  late RemoteAsset member;
+  late RemoteAsset plain;
+
+  setUpAll(() {
+    registerFallbackValue(StackActionMode.ask);
+  });
+
+  setUp(() async {
+    context = await PresentationContext.create();
+    assetService = context.service.asset.service;
+    remoteAssetRepository = context.repository.remoteAsset.repo;
+    userMetadata = _MockUserMetadataMutations();
+    when(() => userMetadata.setStackActionMode(any())).thenAnswer((_) async {});
+
+    primary = RemoteAssetFactory.create(ownerId: context.currentUser.id, stackId: 'stack-1');
+    member = RemoteAssetFactory.create(ownerId: context.currentUser.id, stackId: 'stack-1');
+    plain = RemoteAssetFactory.create(ownerId: context.currentUser.id);
+    when(
+      () => remoteAssetRepository.getStackAssets(any(), includeAutoStacks: any(named: 'includeAutoStacks')),
+    ).thenAnswer((_) async => [primary, member]);
+  });
+
+  tearDown(() async {
+    await context.dispose();
+  });
+
+  List<Override> overrides(Set<BaseAsset> selection, Preferences preferences) => [
+    ...context.selected(selection),
+    Store.userMetadata.overrideWithValue(userMetadata),
+    Store.userMetadata.preferences().overrideWith((ref) => Stream.value(preferences)),
+  ];
+
+  Future<void> tapAction(
+    WidgetTester tester,
+    ActionBuilder action,
+    Set<BaseAsset> selection, {
+    bool groupAutoStacks = true,
+    StackActionMode mode = StackActionMode.ask,
+  }) async {
+    await tester.pumpTestWidget(
+      context,
+      ActionIconButton(action: action),
+      overrides: overrides(selection, Preferences(groupAutoStacks: groupAutoStacks, stackActionMode: mode)),
+    );
+    await tester.tap(find.byType(ImmichIconButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  group('stack selection', () {
+    testWidgets('asks when a selected stack hides assets and includes them when told to', (tester) async {
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary, plain});
+
+      expect(find.byType(StackSelectionDialog), findsOneWidget);
+      await tester.tap(find.text('Include stacked items'));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => assetService.update([primary.id, plain.id, member.id], isFavorite: const Option.some(true)),
+      ).called(1);
+      verifyNever(() => userMetadata.setStackActionMode(any()));
+    });
+
+    testWidgets('keeps the top items only when told to', (tester) async {
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary, plain});
+
+      await tester.tap(find.text('Top items only'));
+      await tester.pumpAndSettle();
+
+      verify(() => assetService.update([primary.id, plain.id], isFavorite: const Option.some(true))).called(1);
+    });
+
+    testWidgets('does nothing when the dialog is cancelled', (tester) async {
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary});
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      verifyNever(() => assetService.update(any(), isFavorite: any(named: 'isFavorite')));
+    });
+
+    testWidgets('remembers the choice', (tester) async {
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary});
+
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      await tester.tap(find.text('Include stacked items'));
+      await tester.pumpAndSettle();
+
+      verify(() => userMetadata.setStackActionMode(StackActionMode.stack)).called(1);
+      verify(() => assetService.update([primary.id, member.id], isFavorite: const Option.some(true))).called(1);
+    });
+
+    testWidgets('uses a remembered choice without asking', (tester) async {
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary}, mode: StackActionMode.stack);
+
+      expect(find.byType(StackSelectionDialog), findsNothing);
+      verify(() => assetService.update([primary.id, member.id], isFavorite: const Option.some(true))).called(1);
+    });
+
+    testWidgets('does not ask when every stacked asset is already selected', (tester) async {
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary, member});
+
+      expect(find.byType(StackSelectionDialog), findsNothing);
+      verify(() => assetService.update([primary.id, member.id], isFavorite: const Option.some(true))).called(1);
+    });
+
+    testWidgets('asks for stacks while automatic stacks are grouped', (tester) async {
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary});
+
+      expect(find.byType(StackSelectionDialog), findsOneWidget);
+      verify(() => remoteAssetRepository.getStackAssets({'stack-1'}, includeAutoStacks: true)).called(1);
+    });
+
+    testWidgets('does not ask for automatic stacks shown as separate photos', (tester) async {
+      // the repository leaves out automatic stacks, so only manual stacks can hide assets
+      when(
+        () => remoteAssetRepository.getStackAssets(any(), includeAutoStacks: false),
+      ).thenAnswer((_) async => const []);
+
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary}, groupAutoStacks: false);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StackSelectionDialog), findsNothing);
+      verify(() => remoteAssetRepository.getStackAssets({'stack-1'}, includeAutoStacks: false)).called(1);
+      verify(() => assetService.update([primary.id], isFavorite: const Option.some(true))).called(1);
+    });
+
+    testWidgets('still asks for manual stacks while automatic stacks are shown as separate photos', (tester) async {
+      when(
+        () => remoteAssetRepository.getStackAssets(any(), includeAutoStacks: false),
+      ).thenAnswer((_) async => [primary, member]);
+
+      await tapAction(tester, const FavoriteAction(source: .timeline), {primary}, groupAutoStacks: false);
+
+      expect(find.byType(StackSelectionDialog), findsOneWidget);
+    });
+
+    testWidgets('does not ask for trashed assets, the trash shows no stacks', (tester) async {
+      final trashed = RemoteAssetFactory.create(
+        ownerId: context.currentUser.id,
+        stackId: 'stack-1',
+        deletedAt: DateTime(2026),
+      );
+
+      await tapAction(tester, const DeleteAction(source: .timeline), {trashed});
+
+      expect(find.byType(StackSelectionDialog), findsNothing);
+      verifyNever(
+        () => remoteAssetRepository.getStackAssets(any(), includeAutoStacks: any(named: 'includeAutoStacks')),
+      );
+    });
+
+    testWidgets('trashes and restores the stacked assets with the selection', (tester) async {
+      await tapAction(tester, const DeleteAction(source: .timeline), {primary});
+
+      await tester.tap(find.text('Include stacked items'));
+      await tester.pumpAndSettle();
+      verify(() => assetService.trash([primary.id, member.id])).called(1);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pump();
+      verify(() => assetService.restoreTrash([primary.id, member.id])).called(1);
+    });
+  });
+}
