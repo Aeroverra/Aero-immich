@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart' show AssetType;
+import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/search_api.repository.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:mocktail/mocktail.dart';
@@ -14,10 +15,13 @@ const _noDisplayFilters = SearchDisplayFilters(
   hasNoTags: false,
 );
 
-SearchFilter _filter({SearchDisplayFilters display = _noDisplayFilters, List<String>? tagIds, String? context}) =>
+const _beach = Tag(id: 'tag-1', value: 'beach');
+const _sunset = Tag(id: 'tag-2', value: 'sunset');
+
+SearchFilter _filter({SearchDisplayFilters display = _noDisplayFilters, Set<Tag>? tags, String? context}) =>
     SearchFilter(
       context: context,
-      tagIds: tagIds,
+      tags: tags,
       people: {},
       location: const SearchLocationFilter(),
       camera: const SearchCameraFilter(),
@@ -49,7 +53,7 @@ void main() {
 
   group('tag filters', () {
     test('selected tags are sent as tagIds', () async {
-      await repo.search(_filter(tagIds: ['tag-1', 'tag-2']), 1);
+      await repo.search(_filter(tags: {_beach, _sunset}), 1);
 
       expect(capturedMetadata().tagIds.value, ['tag-1', 'tag-2']);
     });
@@ -57,7 +61,7 @@ void main() {
     test('no tags is sent as a null tagIds', () async {
       const display = SearchDisplayFilters(isNotInAlbum: false, isArchive: false, isFavorite: false, hasNoTags: true);
 
-      await repo.search(_filter(display: display, tagIds: ['tag-1']), 1);
+      await repo.search(_filter(display: display, tags: {_beach}), 1);
 
       final dto = capturedMetadata();
       expect(dto.tagIds.isPresent, isTrue);

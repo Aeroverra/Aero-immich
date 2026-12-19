@@ -513,7 +513,7 @@ class SearchPage extends HookConsumerWidget {
             child: DisplayOptionPicker(
               onSelect: handleOnSelect,
               filter: filter.value.display,
-              tagsEnabled: userPreferences.valueOrNull?.tagsEnabled ?? false,
+              tagsEnabled: userPreferences?.tagsEnabled ?? false,
             ),
           ),
         ),

@@ -17,10 +17,6 @@ class SearchApiRepository extends ApiRepository {
       type = AssetTypeEnum.VIDEO;
     }
 
-    final tagIds = filter.tags == null
-        ? const Optional<List<String>>.absent()
-        : Optional.present(filter.tags!.map((tag) => tag.id).toList());
-
     // Absent = every asset the session may see, an explicit value is only accepted while private mode is on
     final Optional<bool?> isPrivate = filter.private.isPrivate == null
         ? const Optional.absent()
@@ -29,9 +25,9 @@ class SearchApiRepository extends ApiRepository {
     // a null tagIds asks the server for assets without any tag
     final Optional<List<String>?> tagIds = filter.display.hasNoTags
         ? const Optional.present(null)
-        : filter.tagIds == null
+        : filter.tags == null
         ? const Optional.absent()
-        : Optional.present(filter.tagIds);
+        : Optional.present(filter.tags!.map((tag) => tag.id).toList());
 
     if ((filter.context != null && filter.context!.isNotEmpty) ||
         (filter.assetId != null && filter.assetId!.isNotEmpty)) {
