@@ -99,6 +99,7 @@ const counters = (overrides: TakeoutCountersOverrides = {}): TakeoutCountersDto 
     rotationsQueued: 0,
     rotationsApplied: 0,
     zoneAssumed: 0,
+    datesFromGoogle: 0,
     errors: 0,
     ...overrides.result,
   },
