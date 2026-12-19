@@ -1,6 +1,6 @@
 import { Kysely } from 'kysely';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
-import { JobName, JobStatus } from 'src/enum.js';
+import { JobName, JobStatus, ViewAccess, ViewPrivateAssets } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { CustomViewRepository } from 'src/repositories/custom-view.repository.js';
@@ -338,6 +338,41 @@ describe(TagService.name, () => {
       await expect(sut.getAllForAssets(factory.auth({ user: owner }), [asset.id])).rejects.toThrow(
         'Not found or no asset.update access',
       );
+    });
+
+    it('should not fail for assets a tag took out of the session view', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user, session: { privateMode: false } });
+      const { asset: shown } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: excluded } = await ctx.newAsset({ ownerId: user.id });
+      // the view excludes Hide, so Hide/Child takes an asset out of it too
+      const [food, hide, hideChild] = await upsertTags(ctx.get(TagRepository), {
+        userId: user.id,
+        tags: ['Food', 'Hide', 'Hide/Child'],
+      });
+      await ctx.newTagAsset({ tagIds: [food.id], assetIds: [shown.id, excluded.id] });
+      await ctx.newTagAsset({ tagIds: [hideChild.id], assetIds: [excluded.id] });
+      auth.session!.view = {
+        id: factory.uuid(),
+        ownerId: user.id,
+        access: ViewAccess.Open,
+        includeAll: true,
+        includeUntagged: false,
+        includeTagIds: [],
+        excludeTagIds: [hide.id],
+        privateAssets: ViewPrivateAssets.Hide,
+      };
+
+      const assignments = await sut.getAllForAssets(auth, [shown.id, excluded.id]);
+
+      expect(assignments.map(({ tagId, assetIds }) => ({ tagId, assetIds: assetIds?.toSorted() }))).toEqual(
+        expect.arrayContaining([
+          { tagId: food.id, assetIds: [shown.id, excluded.id].toSorted() },
+          { tagId: hideChild.id, assetIds: [excluded.id] },
+        ]),
+      );
+      expect(assignments).toHaveLength(2);
     });
   });
 
