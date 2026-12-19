@@ -338,6 +338,7 @@
         <ActionMenuItem action={Actions.ChangeLocation} />
         <ActionMenuItem action={Actions.Archive} />
         <ActionMenuItem action={Actions.Tag} />
+        <ActionMenuItem action={Actions.AddPeople} />
         <DeleteAssetsAction menuItem onAssetDelete={handleHideAssets} />
       </ButtonContextMenu>
     </AssetSelectControlBar>
