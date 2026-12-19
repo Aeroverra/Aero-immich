@@ -186,7 +186,7 @@ export const QueryKeys = {
 
   // custom views
   customViews: () => ['views'],
-  customViewList: (params: { tagId?: string }) => [...QueryKeys.customViews(), params],
+  customViewList: (params: { tagId?: string; assetId?: string }) => [...QueryKeys.customViews(), params],
   activeCustomView: () => [...QueryKeys.customViews(), 'active'],
 
   // folders
