@@ -83,6 +83,7 @@ import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { VersionHistoryRepository } from 'src/repositories/version-history.repository.js';
+import { VideoBookmarkRepository } from 'src/repositories/video-bookmark.repository.js';
 import { VideoStreamRepository } from 'src/repositories/video-stream.repository.js';
 import { ViewRepository } from 'src/repositories/view-repository.js';
 import { WebAuthnRepository } from 'src/repositories/webauthn.repository.js';
@@ -317,6 +318,7 @@ export type ServiceOverrides = {
   user: UserRepository;
   versionHistory: VersionHistoryRepository;
   videoStream: VideoStreamRepository;
+  videoBookmark: VideoBookmarkRepository;
   view: ViewRepository;
   webAuthn: WebAuthnRepository;
   websocket: WebsocketRepository;
@@ -419,6 +421,7 @@ export const getMocks = () => {
     user: automock(UserRepository, { strict: false }),
     versionHistory: automock(VersionHistoryRepository),
     videoStream: automock(VideoStreamRepository, { strict: false }),
+    videoBookmark: automock(VideoBookmarkRepository),
     view: automock(ViewRepository),
     webAuthn: automock(WebAuthnRepository),
     // eslint-disable-next-line no-sparse-arrays
@@ -513,6 +516,7 @@ export const newTestService = <T extends BaseService>(
     overrides.user || (mocks.user as As<UserRepository>),
     overrides.versionHistory || (mocks.versionHistory as As<VersionHistoryRepository>),
     overrides.videoStream || (mocks.videoStream as As<VideoStreamRepository>),
+    overrides.videoBookmark || (mocks.videoBookmark as As<VideoBookmarkRepository>),
     overrides.view || (mocks.view as As<ViewRepository>),
     overrides.webAuthn || (mocks.webAuthn as As<WebAuthnRepository>),
     overrides.websocket || (mocks.websocket as As<WebsocketRepository>),
