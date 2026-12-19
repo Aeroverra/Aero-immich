@@ -91,6 +91,12 @@ const preferences = (overrides: Partial<UserPreferencesResponseDto> = {}): UserP
   autoStack: { enabled: false },
   deletedReimport: { mode: DeletedReimportMode.Trash, albumId: null },
   stackActions: { mode: StackActionMode.Ask },
+  cameraGroups: {
+    enabled: true,
+    copyTags: true,
+    keepTags: ['{immich-go}/*', 'Source/*', 'Takeout', 'takeout-*'],
+    reviewTags: ['Unreviewed'],
+  },
   ...overrides,
 });
 const memories = (assets: AssetResponseDto[], years: MemoryYearSpec[], seed = 42): MemoryResponseDto[] => {
