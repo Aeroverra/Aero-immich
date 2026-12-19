@@ -180,6 +180,9 @@ export class BaseConfig implements VideoCodecSWConfig {
     if (options.seekSeconds) {
       args.push('-ss', String(options.seekSeconds));
     }
+    if (options.displayRotation !== undefined) {
+      args.push('-display_rotation', String(options.displayRotation));
+    }
     args.push(
       '-nostdin',
       '-nostats',
