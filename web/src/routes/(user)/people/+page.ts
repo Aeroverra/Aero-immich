@@ -1,8 +1,11 @@
 import { QueryParameter } from '#lib/constants.ts';
+import { queryClient } from '#lib/queries/client.ts';
+import { getPersonSuggestionStatisticsQuery } from '#lib/queries/person-suggestion.query.ts';
 import { fetchFirstPeoplePage } from '#lib/queries/person.query.ts';
 import type { PeopleFilter } from '#lib/types.ts';
 import { authenticate } from '#lib/utils/auth.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
+import { noop } from 'lodash-es';
 import type { PageLoad } from './$types';
 
 export const load = (async ({ url }) => {
@@ -20,7 +23,11 @@ export const load = (async ({ url }) => {
     isHidden: getBoolean(QueryParameter.IS_HIDDEN),
     name: url.searchParams.get(QueryParameter.SEARCHED_PEOPLE) ?? undefined,
   };
-  await fetchFirstPeoplePage({ withHidden: true, ...filter });
+  await Promise.all([
+    fetchFirstPeoplePage({ withHidden: true, ...filter }),
+    // the questions are a nice to have: the page works without their count
+    queryClient.query({ ...getPersonSuggestionStatisticsQuery({}), staleTime: 0 }).catch(noop),
+  ]);
   const $t = await getFormatter();
 
   return {

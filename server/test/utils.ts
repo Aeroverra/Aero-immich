@@ -62,6 +62,7 @@ import { OAuthRepository } from 'src/repositories/oauth.repository.js';
 import { OcrRepository } from 'src/repositories/ocr.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
+import { PersonSuggestionRepository } from 'src/repositories/person-suggestion.repository.js';
 import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
@@ -298,6 +299,7 @@ export type ServiceOverrides = {
   passkey: PasskeyRepository;
   person: PersonRepository;
   personUser: PersonUserRepository;
+  personSuggestion: PersonSuggestionRepository;
   plugin: PluginRepository;
   process: ProcessRepository;
   resource: ResourceRepository;
@@ -398,6 +400,7 @@ export const getMocks = () => {
     passkey: automock(PasskeyRepository),
     person: automock(PersonRepository, { strict: false }),
     personUser: automock(PersonUserRepository, { strict: false }),
+    personSuggestion: newPersonSuggestionRepositoryMock(),
     plugin: automock(PluginRepository, { strict: true, args: [databaseMock, loggerMock] }),
     process: automock(ProcessRepository),
     resource: automock(ResourceRepository, { strict: false }),
@@ -444,6 +447,17 @@ export const expectResourceEvents = (mocks: Pick<ServiceMocks, 'resource'>, ...e
   const actual = mocks.resource.send.mock.calls.map(([event]) => normalize(event));
   expect(actual).toHaveLength(events.length);
   expect(actual).toEqual(expect.arrayContaining(events.map((event) => normalize(event))));
+};
+
+// nothing was answered unless a test says so
+const newPersonSuggestionRepositoryMock = () => {
+  const mock = automock(PersonSuggestionRepository);
+  mock.getDifferentPersonGroupIds.mockResolvedValue([]);
+  mock.getFacesDifferentFrom.mockResolvedValue([]);
+  mock.getPeopleDifferentFrom.mockResolvedValue([]);
+  mock.getAnswerOutcomes.mockResolvedValue([]);
+  mock.moveToPerson.mockResolvedValue();
+  return mock;
 };
 
 export const newTestService = <T extends BaseService>(
@@ -522,6 +536,7 @@ export const newTestService = <T extends BaseService>(
     overrides.websocket || (mocks.websocket as As<WebsocketRepository>),
     overrides.workflow || (mocks.workflow as As<WorkflowRepository>),
     overrides.takeout || (mocks.takeout as As<TakeoutRepository>),
+    overrides.personSuggestion || (mocks.personSuggestion as As<PersonSuggestionRepository>),
   );
 
   return {

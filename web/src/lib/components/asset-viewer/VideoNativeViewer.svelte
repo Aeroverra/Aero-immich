@@ -1,15 +1,16 @@
 <script lang="ts">
   import VideoRemoteViewer from '#lib/components/asset-viewer/VideoRemoteViewer.svelte';
   import FaceEditor from '#lib/components/asset-viewer/face-editor/FaceEditor.svelte';
-  import { assetViewerFadeDuration } from '#lib/constants.ts';
+  import { QueryParameter, assetViewerFadeDuration } from '#lib/constants.ts';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { castManager } from '#lib/managers/cast-manager.svelte.ts';
   import { mediaCapabilitiesManager } from '#lib/managers/media-capabilities-manager.svelte.ts';
   import { videoBookmarkManager } from '#lib/managers/video-bookmark-manager.svelte.ts';
   import { videoSearchMatchManager } from '#lib/managers/video-search-match-manager.svelte.ts';
-  import { createPreloadedQuery } from '#lib/queries/client.ts';
+  import { createPreloadedQuery, createQuery } from '#lib/queries/client.ts';
   import { getPublicConfigQuery } from '#lib/queries/config-public.query.ts';
+  import { getFacesQuery } from '#lib/queries/face.query.ts';
   import { autoPlayVideo, lang, loopVideo as loopVideoPreference } from '#lib/stores/preferences.store.ts';
   import { getAssetHlsSessionUrl, getAssetHlsUrl, getAssetMediaUrl, getAssetPlaybackUrl } from '#lib/utils.ts';
   import { formatVideoPosition } from '#lib/utils/people-utils.ts';
@@ -51,6 +52,7 @@
   import { useSwipe, type SwipeCustomEvent } from 'svelte-gestures';
   import { t } from 'svelte-i18n';
   import { fade } from 'svelte/transition';
+  import { page } from '$app/state';
   import './immich-time-range';
 
   const query = createPreloadedQuery(getPublicConfigQuery);
@@ -362,6 +364,23 @@
     if (assetViewerManager.isFaceEditMode) {
       videoPlayer?.pause();
     }
+  });
+
+  // a face picked elsewhere (a face of a Same person? question) found in a video frame: show that frame
+  const pinnedFaceId = $derived(page.url.searchParams.get(QueryParameter.FACE));
+  const facesQuery = createQuery(() => ({ ...getFacesQuery(assetId), enabled: !!pinnedFaceId }));
+  const pinnedFrame = $derived.by(() => {
+    const frame = pinnedFaceId ? facesQuery.data?.find((face) => face.id === pinnedFaceId)?.frameTimestamp : undefined;
+    return typeof frame === 'number' ? frame : undefined;
+  });
+  let pinnedFrameShownFor: string | undefined;
+  $effect(() => {
+    if (pinnedFrame === undefined || isLoading || pinnedFrameShownFor === assetId) {
+      return;
+    }
+
+    pinnedFrameShownFor = assetId;
+    onVideoSeek(pinnedFrame);
   });
 
   const onVideoSeek = (positionMs: number, play = false) => {

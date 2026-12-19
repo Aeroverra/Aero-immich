@@ -2,6 +2,24 @@ import { Route } from '#lib/route.ts';
 import { factory } from '#test/common/factories.ts';
 import { expect, test } from '#test/medium/fixtures.ts';
 import { AssetTypeEnum } from '@immich/sdk';
+import type { Page } from '@playwright/test';
+
+// the mocked playback has no range support, so the browser cannot really seek: record the seeks instead
+const recordSeeks = (page: Page) =>
+  page.addInitScript(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
+    const seeks: number[] = [];
+    Object.assign(globalThis, { videoSeeks: seeks });
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+      ...descriptor,
+      set(this: HTMLMediaElement, value: number) {
+        seeks.push(value);
+        descriptor.set!.call(this, value);
+      },
+    });
+  });
+
+const getSeeks = (page: Page) => page.evaluate(() => (globalThis as unknown as { videoSeeks: number[] }).videoSeeks);
 
 test.describe('video viewer', () => {
   test('space pauses and resumes the video', async ({ page, data, app }) => {
@@ -28,19 +46,7 @@ test.describe('video viewer', () => {
   });
 
   test('jumps to the moment a face was found in the video', async ({ page, data, app }) => {
-    // the mocked playback has no range support, so the browser cannot really seek: record the seeks instead
-    await page.addInitScript(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
-      const seeks: number[] = [];
-      Object.assign(globalThis, { videoSeeks: seeks });
-      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
-        ...descriptor,
-        set(this: HTMLMediaElement, value: number) {
-          seeks.push(value);
-          descriptor.set!.call(this, value);
-        },
-      });
-    });
+    await recordSeeks(page);
     const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
     const alice = factory.person({ name: 'Alice Johnson' });
     data
@@ -59,9 +65,19 @@ test.describe('video viewer', () => {
 
     // paused on the moment, so it can be checked
     await expect.poll(() => app.viewer.isVideoPaused()).toBe(true);
-    await expect
-      .poll(() => page.evaluate(() => (globalThis as unknown as { videoSeeks: number[] }).videoSeeks))
-      .toContain(2);
+    await expect.poll(() => getSeeks(page)).toContain(2);
+  });
+
+  test('opens at the frame of the face it was opened for', async ({ page, data, app }) => {
+    await recordSeeks(page);
+    const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
+    const face = factory.face({ frameTimestamp: 3000 });
+    data.addAssets(video).addFaces(video.id, [face, factory.face()]);
+
+    await page.goto(Route.viewAsset({ id: video.id }, { face: face.id }));
+
+    await expect.poll(() => getSeeks(page)).toContain(3);
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(true);
   });
   test('b bookmarks the playing moment, shown on the seek bar and in the info panel', async ({
     page,
