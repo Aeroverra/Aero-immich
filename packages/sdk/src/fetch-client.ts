@@ -2920,10 +2920,18 @@ export type MetadataSearchDto = {
     /** Include stacked assets */
     withStacked?: boolean;
 };
+export type SearchMatchedFrameResponseDto = {
+    /** Video asset ID */
+    assetId: string;
+    /** Position in milliseconds of the sampled video frame that matched best */
+    frameTimestamp: number;
+};
 export type SearchAssetResponseDto = {
     /** Number of assets in this page */
     count: number;
     items: AssetResponseDto[];
+    /** Smart search only: the videos of this page that matched on a sampled frame, with its position */
+    matchedFrames?: SearchMatchedFrameResponseDto[];
     /** Cursor for the next page of results */
     nextCursor: string | null;
     /** Next page token */

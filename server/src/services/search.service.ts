@@ -224,7 +224,7 @@ export class SearchService extends BaseService {
     const embedding = await this.resolveEmbedding(auth, dto, machineLearning);
     const page = dto.page ?? 1;
     const size = dto.size;
-    const { hasNextPage, items } = await this.searchRepository.searchSmart(
+    const { hasNextPage, items, frameTimestamps } = await this.searchRepository.searchSmart(
       { page, size },
       {
         ...dto,
@@ -236,7 +236,7 @@ export class SearchService extends BaseService {
       },
     );
 
-    return this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null });
+    return this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null }, frameTimestamps);
   }
 
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
@@ -337,14 +337,14 @@ export class SearchService extends BaseService {
       this.resolveEmbedding(auth, dto, machineLearning),
     ]);
 
-    const { hasNextPage, items } = await this.searchRepository.searchSmartV3(
+    const { hasNextPage, items, frameTimestamps } = await this.searchRepository.searchSmartV3(
       { take: dto.size, cursor },
       { filter, withExif: dto.withExif, embedding },
       scope,
     );
 
     const nextCursor = hasNextPage ? encodeSmartCursor(items.at(-1)!) : null;
-    return this.mapResponse(items, { auth }, { nextCursor });
+    return this.mapResponse(items, { auth }, { nextCursor }, frameTimestamps);
   }
 
   private async resolveSearchScopeV3(
@@ -489,10 +489,12 @@ export class SearchService extends BaseService {
     });
   }
 
+  /** `frameTimestamps` are the positions of the frames that smart search matched in videos, by asset ID */
   private async mapResponse(
     assets: MapAsset[],
     options: AssetMapOptions & { auth: AuthDto },
     page: { nextPage?: string | null; nextCursor?: string | null } = {},
+    frameTimestamps?: Map<string, number>,
   ): Promise<SearchResponseDto> {
     const items = await this.withStacks(options.auth, assets);
     return {
@@ -501,6 +503,12 @@ export class SearchService extends BaseService {
         items: items.map((asset) => mapAsset(asset, { ...options, withStack: true })),
         nextPage: page.nextPage ?? null,
         nextCursor: page.nextCursor ?? null,
+        ...(frameTimestamps && {
+          matchedFrames: assets.flatMap(({ id }) => {
+            const frameTimestamp = frameTimestamps.get(id);
+            return frameTimestamp === undefined ? [] : { assetId: id, frameTimestamp };
+          }),
+        }),
       },
     };
   }
