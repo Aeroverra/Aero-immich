@@ -14,6 +14,7 @@
   import { getAssetInfoQuery, updateAssetsMutation } from '#lib/queries/asset.query.ts';
   import { createQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
   import { reverseGeocodeQuery } from '#lib/queries/map.query.ts';
+  import { resolveStackSelection } from '#lib/services/stack-selection.service.ts';
   import { keyboardManager } from '#lib/stores/keyboard-manager.svelte.ts';
   import type { LatLng } from '#lib/types.ts';
   import { setQueryValue } from '#lib/utils/navigation.ts';
@@ -65,9 +66,16 @@
       return;
     }
 
+    const ownedAssets = assetMultiSelectManager.assets.filter((asset) => isOwnAsset(asset));
+    const ids = await resolveStackSelection(ownedAssets);
+    if (!ids) {
+      return;
+    }
+
     const confirmed = await modalManager.show(GeolocationUpdateConfirmModal, {
       point,
-      assetCount: assetMultiSelectManager.assets.length,
+      // the assets stacked below the selected ones are updated along with them
+      assetCount: assetMultiSelectManager.assets.length + ids.length - ownedAssets.length,
     });
 
     if (!confirmed) {
@@ -79,7 +87,7 @@
       [
         {
           assetBulkUpdateDto: {
-            ids: assetMultiSelectManager.assets.filter((asset) => isOwnAsset(asset)).map((asset) => asset.id),
+            ids,
             latitude: point.lat,
             longitude: point.lng,
           },

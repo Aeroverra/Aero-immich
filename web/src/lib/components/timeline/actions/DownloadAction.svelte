@@ -5,6 +5,7 @@
   import { getAssetInfoQuery } from '#lib/queries/asset.query.ts';
   import { queryClient } from '#lib/queries/client.ts';
   import { handleDownloadAsset } from '#lib/services/asset.service.ts';
+  import { resolveStackSelection } from '#lib/services/stack-selection.service.ts';
   import { downloadArchive } from '#lib/utils/asset-utils.ts';
   import { IconButton, shortcut } from '@immich/ui';
   import { mdiDownload } from '@mdi/js';
@@ -18,16 +19,20 @@
   let { filename = 'immich', menuItem = false }: Props = $props();
 
   const handleDownloadFiles = async () => {
-    const assets = assetMultiSelectManager.assets;
-    if (assets.length === 1) {
+    const assetIds = await resolveStackSelection(assetMultiSelectManager.assets);
+    if (!assetIds) {
+      return;
+    }
+
+    if (assetIds.length === 1) {
       assetMultiSelectManager.clear();
-      let asset = await queryClient.query(getAssetInfoQuery({ ...authManager.params, id: assets[0].id }));
+      let asset = await queryClient.query(getAssetInfoQuery({ ...authManager.params, id: assetIds[0] }));
       await handleDownloadAsset(asset, { edited: true });
       return;
     }
 
     assetMultiSelectManager.clear();
-    await downloadArchive(filename, { assetIds: assets.map((asset) => asset.id) });
+    await downloadArchive(filename, { assetIds });
   };
 </script>
 
