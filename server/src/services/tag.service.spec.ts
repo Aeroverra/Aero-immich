@@ -169,6 +169,89 @@ describe(TagService.name, () => {
 
       expectResourceEvents(mocks, { userIds: [auth.user.id], changed: [Resource.tag({ id: 'tag-1' })] });
     });
+
+    it('should move a tag under another tag and refresh its assets', async () => {
+      mocks.access.tag.checkOwnerAccess.mockImplementation((_, ids) => Promise.resolve(new Set(ids)));
+      mocks.tag.get.mockImplementation((id) =>
+        Promise.resolve(id === 'parent-1' ? { ...tagStub.tag, id: 'parent-1', value: 'Parent' } : tagStub.tag),
+      );
+      mocks.tag.isInSubtree.mockResolvedValue(false);
+      mocks.tag.isHidden.mockResolvedValue(false);
+      mocks.tag.update.mockResolvedValue({ ...tagStub.tagCreate, value: 'Parent/Tag1', parentId: 'parent-1' });
+      mocks.tag.getAssetIdsByTagId.mockResolvedValue(['asset-1']);
+      mocks.job.queueAll.mockResolvedValue();
+      mocks.customView.touchAssets.mockResolvedValue();
+
+      await sut.update(authStub.admin, 'tag-1', { parentId: 'parent-1' });
+
+      expect(mocks.tag.update).toHaveBeenCalledWith(
+        'tag-1',
+        expect.objectContaining({ value: 'Parent/Tag1', parentId: 'parent-1', isHidden: undefined }),
+        ['asset-1'],
+      );
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
+      expect(mocks.customView.touchAssets).toHaveBeenCalledWith(['asset-1']);
+      expectResourceEvents(mocks, { userIds: [authStub.admin.user.id], changed: [Resource.tags()] });
+    });
+
+    it('should keep a tag hidden by its parent hidden when it moves to the top level', async () => {
+      mocks.access.tag.checkOwnerAccess.mockImplementation((_, ids) => Promise.resolve(new Set(ids)));
+      mocks.tag.get.mockResolvedValue({ ...tagStub.childUpsert, value: 'Private/Child', parentId: 'private' });
+      mocks.tag.isHidden.mockResolvedValue(true);
+      mocks.tag.update.mockResolvedValue({ ...tagStub.childUpsert, value: 'Child', parentId: null, isHidden: true });
+      mocks.tag.getAssetIdsByTagId.mockResolvedValue([]);
+
+      await sut.update(authStub.admin, 'tag-child', { parentId: null });
+
+      expect(mocks.tag.isHidden).toHaveBeenCalledWith('tag-child');
+      expect(mocks.tag.update).toHaveBeenCalledWith(
+        'tag-child',
+        { value: 'Child', color: undefined, isHidden: true, parentId: null },
+        [],
+      );
+    });
+
+    it('should move a tag out from under a hidden parent unhidden only when asked', async () => {
+      mocks.access.tag.checkOwnerAccess.mockImplementation((_, ids) => Promise.resolve(new Set(ids)));
+      mocks.tag.get.mockResolvedValue({ ...tagStub.childUpsert, value: 'Private/Child', parentId: 'private' });
+      mocks.tag.update.mockResolvedValue({ ...tagStub.childUpsert, value: 'Child', parentId: null });
+      mocks.tag.getAssetIdsByTagId.mockResolvedValue([]);
+
+      await sut.update(authStub.admin, 'tag-child', { parentId: null, isHidden: false });
+
+      expect(mocks.tag.isHidden).not.toHaveBeenCalled();
+      expect(mocks.tag.update).toHaveBeenCalledWith('tag-child', expect.objectContaining({ isHidden: false }), []);
+    });
+
+    it('should not unhide a tag moved under another hidden tag', async () => {
+      mocks.access.tag.checkOwnerAccess.mockImplementation((_, ids) => Promise.resolve(new Set(ids)));
+      mocks.tag.get.mockImplementation((id) =>
+        Promise.resolve(
+          id === 'other'
+            ? { ...tagStub.parentUpsert, id: 'other', value: 'Other', isHidden: true }
+            : { ...tagStub.childUpsert, value: 'Private/Child', parentId: 'private' },
+        ),
+      );
+      mocks.tag.isInSubtree.mockResolvedValue(false);
+      mocks.tag.isHidden.mockResolvedValue(true);
+      mocks.tag.update.mockResolvedValue({ ...tagStub.childUpsert, value: 'Other/Child', parentId: 'other' });
+      mocks.tag.getAssetIdsByTagId.mockResolvedValue([]);
+
+      await sut.update(authStub.admin, 'tag-child', { parentId: 'other' });
+
+      expect(mocks.tag.update).toHaveBeenCalledWith('tag-child', expect.objectContaining({ isHidden: undefined }), []);
+    });
+
+    it('should not move a tag under one of its children', async () => {
+      mocks.access.tag.checkOwnerAccess.mockImplementation((_, ids) => Promise.resolve(new Set(ids)));
+      mocks.tag.get.mockResolvedValue(tagStub.tag);
+      mocks.tag.isInSubtree.mockResolvedValue(true);
+
+      await expect(sut.update(authStub.admin, 'tag-1', { parentId: 'child-1' })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mocks.tag.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('upsert', () => {
