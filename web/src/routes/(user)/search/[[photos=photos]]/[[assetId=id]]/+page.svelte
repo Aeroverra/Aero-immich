@@ -81,12 +81,20 @@
     withoutShownStacks(resultsQuery.data?.pages.flatMap(({ assets }) => assets.items) ?? []),
   );
 
-  // where smart search matched inside the videos of the loaded pages, so the player can jump to that moment; a new
-  // search (or leaving the page) forgets the matches of the previous one
+  // where smart search (a sampled frame) or a spoken words search (a line of speech) matched inside the videos of the
+  // loaded pages, so the player can jump to that moment; a new search (or leaving the page) forgets the matches of the
+  // previous one
   const matchedFrames = $derived(resultsQuery.data?.pages.flatMap(({ assets }) => assets.matchedFrames ?? []) ?? []);
+  const matchedTranscripts = $derived(
+    resultsQuery.data?.pages.flatMap(({ assets }) => assets.matchedTranscripts ?? []) ?? [],
+  );
   $effect(() => {
-    const matches = matchedFrames;
-    untrack(() => videoSearchMatchManager.add(matches));
+    const frames = matchedFrames;
+    const transcripts = matchedTranscripts;
+    untrack(() => {
+      videoSearchMatchManager.add(frames);
+      videoSearchMatchManager.addSpeech(transcripts);
+    });
     return () => videoSearchMatchManager.clear();
   });
 
@@ -225,6 +233,7 @@
       description: $t('description'),
       queryAssetId: $t('query_asset_id'),
       ocr: $t('ocr'),
+      transcript: $t('spoken_words'),
       isPrivate: $t('search_private_filter'),
     };
     return keyMap[key] || key;

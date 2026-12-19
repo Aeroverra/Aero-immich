@@ -1,7 +1,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from enum import Enum
-from typing import Annotated, Any, Protocol, TypeAlias
+from typing import Annotated, Any, Literal, Protocol, TypeAlias
 
 import numpy as np
 import numpy.typing as npt
@@ -26,6 +26,7 @@ class ModelTask(StrEnum):
     IMAGE_QUALITY = "image-quality"
     SEARCH = "clip"
     OCR = "ocr"
+    SPEECH_TO_TEXT = "speech-to-text"
 
 
 class ModelType(StrEnum):
@@ -34,6 +35,7 @@ class ModelType(StrEnum):
     QUALITY = "quality"
     RECOGNITION = "recognition"
     TEXTUAL = "textual"
+    TRANSCRIPTION = "transcription"
     VISUAL = "visual"
 
 
@@ -50,6 +52,7 @@ class ModelSource(StrEnum):
     OPENCLIP = "openclip"
     OPENCV = "opencv"
     PADDLE = "paddle"
+    WHISPER = "whisper"
 
 
 class ModelOrganization(StrEnum):
@@ -159,6 +162,19 @@ class ImageQualityOutput(TypedDict):
     brightness: float
 
 
+class TranscriptionSegment(TypedDict):
+    start: float
+    end: float
+    text: str
+
+
+class TranscriptionOutput(TypedDict):
+    language: str
+    languageProbability: float
+    duration: float
+    segments: list[TranscriptionSegment]
+
+
 class Options:
     __pydantic_config__ = ConfigDict(extra="ignore")  # so that an older service ignores an option a newer server adds
 
@@ -203,6 +219,18 @@ class FaceAttributesOptions(Options):
 @dataclass(frozen=True)
 class ImageQualityOptions(Options):
     pass
+
+
+TranscriptionComputeType = Literal["auto", "int8", "int8_float16", "int8_float32", "float16", "float32"]
+
+
+@dataclass(frozen=True)
+class TranscriptionOptions(Options):
+    language: str | None = None  # detected for every input when left out
+    # how the model computes; auto is int8_float16 on a GPU and int8 on a CPU
+    compute_type: Annotated[TranscriptionComputeType, Field(alias="computeType")] = "auto"
+    vad_filter: Annotated[bool, Field(alias="vadFilter")] = True
+    beam_size: Annotated[int, Field(alias="beamSize", ge=1)] = 5
 
 
 InferenceResponse = dict[str, Any]

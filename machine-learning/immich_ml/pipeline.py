@@ -14,6 +14,7 @@ from .models.facial_recognition.recognition import FaceRecognizer
 from .models.image_quality.laplacian import LaplacianImageQuality
 from .models.ocr.detection import TextDetector
 from .models.ocr.recognition import TextRecognizer
+from .models.speech_to_text.whisper import WhisperTranscriber
 from .schemas import (
     FaceAttributesOptions,
     FaceDetectionOptions,
@@ -24,6 +25,7 @@ from .schemas import (
     TextDetectionOptions,
     TextRecognitionOptions,
     TextualOptions,
+    TranscriptionOptions,
     VisualOptions,
 )
 
@@ -79,6 +81,12 @@ class ImageQuality:
 
 @with_config(STRICT)
 @dataclass(frozen=True)
+class SpeechToText:
+    transcription: Slot[TranscriptionOptions] | None = None
+
+
+@with_config(STRICT)
+@dataclass(frozen=True)
 class PipelineRequest:
     clip: Clip = field(default_factory=Clip)
     facial_recognition: Annotated[FacialRecognition, Field(alias="facial-recognition")] = field(
@@ -87,6 +95,7 @@ class PipelineRequest:
     ocr: Ocr = field(default_factory=Ocr)
     face_attributes: Annotated[FaceAttributes, Field(alias="face-attributes")] = field(default_factory=FaceAttributes)
     image_quality: Annotated[ImageQuality, Field(alias="image-quality")] = field(default_factory=ImageQuality)
+    speech_to_text: Annotated[SpeechToText, Field(alias="speech-to-text")] = field(default_factory=SpeechToText)
 
     def entries(self) -> Iterator[InferenceEntry[Any]]:
         if (visual := self.clip.visual) is not None:
@@ -105,3 +114,5 @@ class PipelineRequest:
             yield landmarks.entry(FaceLandmarker)
         if (quality := self.image_quality.quality) is not None:
             yield quality.entry(LaplacianImageQuality)
+        if (transcription := self.speech_to_text.transcription) is not None:
+            yield transcription.entry(WhisperTranscriber)

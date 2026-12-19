@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
   import { createPreloadedQuery, executeMutation } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { runQueueCommandLegacyMutation } from '#lib/queries/queue.query.ts';
@@ -83,6 +84,11 @@
       allText: $t('all'),
       missingText: $t('missing'),
       disabled: !machineLearning.videoFrameAnalysis.enabled,
+    },
+    [QueueName.VideoTranscription]: {
+      allText: $t('all'),
+      missingText: $t('missing'),
+      disabled: !featureFlagsManager.value.videoTranscription,
     },
     [QueueName.VideoConversion]: {
       allText: $t('all'),
