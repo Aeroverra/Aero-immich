@@ -50,7 +50,7 @@ class PrivateFolderPage extends ConsumerWidget {
         }),
       ],
       child: Timeline(
-        appBar: MesmerizingSliverAppBar(title: context.t.private_photos, icon: Icons.lock_person_outlined),
+        appBar: MesmerizingSliverAppBar(title: context.t.private_photos),
         bottomSheet: const PrivateFolderBottomSheet(),
       ),
     );
