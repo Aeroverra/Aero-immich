@@ -1,10 +1,17 @@
+import { mkdtempDisposableSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { AssetEditAction, type AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import {
   AlbumUserRole,
   AssetMetadataKey,
   AssetStatus,
   AssetType,
+  Colorspace,
   DeletedReimportMode,
+  ImageEffort,
+  ImageFormat,
   JobName,
   StackSource,
   StackUserEditAction,
@@ -12,11 +19,26 @@ import {
   TakeoutRunFileStatus,
   UserMetadataKey,
 } from 'src/enum.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MediaRepository } from 'src/repositories/media.repository.js';
 import { TakeoutRunService } from 'src/services/takeout-run.service.js';
+import { computeImageSample, detectRotationFromSamples } from 'src/takeout/image-sample.js';
+import { buildPpm, rawRgb } from 'src/takeout/test-fixtures.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
+import { ServiceMocks, automock, newTestService } from 'test/utils.js';
 
 const userId = authStub.admin.user.id;
+
+const sampleOf = async (input: Buffer) => {
+  const result = await computeImageSample(input);
+  if ('skipped' in result) {
+    throw new Error(result.skipped);
+  }
+  return result;
+};
+
+const meanDifference = (a: Buffer, b: Buffer) =>
+  a.reduce((sum, value, index) => sum + Math.abs(value - b[index]), 0) / a.length;
 
 const run = () => ({
   id: 'run-1',
@@ -579,6 +601,90 @@ describe(TakeoutRunService.name, () => {
     });
   });
 
+  describe("a detected rotation, saved as an edit and rendered like the media repository, gives Google's copy", () => {
+    // family 2026-10-05: 90 and 270 degree rotations were saved as 360 - angle and showed upside down
+    const W = 120;
+    const H = 80;
+    // asymmetric pattern: a bright block in the top left corner and a horizontal gradient
+    const grey = (x: number, y: number) => (x < W / 3 && y < H / 3 ? 255 : Math.floor((x * 200) / W));
+    const image = () =>
+      buildPpm(
+        W,
+        H,
+        rawRgb(W, H, (x, y) => [grey(x, y), grey(x, y), grey(x, y)]),
+      );
+    const googleTurned = (angle: number) => {
+      const [width, height] = angle === 180 ? [W, H] : [H, W];
+      const source = (x: number, y: number) => {
+        if (angle === 90) {
+          return grey(y, H - 1 - x);
+        }
+        return angle === 180 ? grey(W - 1 - x, H - 1 - y) : grey(W - 1 - y, x);
+      };
+      return buildPpm(
+        width,
+        height,
+        rawRgb(width, height, (x, y) => [source(x, y), source(x, y), source(x, y)]),
+      );
+    };
+    const media = new MediaRepository(
+      automock(LoggingRepository, { args: [undefined, { getEnv: () => ({}) }], strict: false }),
+    );
+    // the edited preview, made like the edit thumbnail job: the decoded original saved with the asset's edits
+    const render = async (edits: AssetEditActionItem[]) => {
+      using dir = mkdtempDisposableSync(join(tmpdir(), 'takeout-rotation-'));
+      const file = join(dir.path, 'preview.jpeg');
+      using decoded = await media.decodeImage(image(), { profile: Colorspace.Srgb, strict: true });
+      await media.generateThumbnail(
+        decoded,
+        {
+          format: ImageFormat.Jpeg,
+          quality: 90,
+          progressive: false,
+          effort: ImageEffort.Low,
+          decodingTier: 0,
+          size: 1440,
+          edits,
+        },
+        file,
+      );
+      return readFileSync(file);
+    };
+
+    for (const googleAngle of [90, 180, 270]) {
+      it(`Google turned the photo ${googleAngle} degrees clockwise`, async () => {
+        const original = await sampleOf(image());
+        const googleCopy = await sampleOf(googleTurned(googleAngle));
+        const detected = detectRotationFromSamples(original, googleCopy);
+        expect(detected).toBe(googleAngle);
+
+        mocks.asset.getById.mockResolvedValue({
+          type: 'IMAGE',
+          originalPath: '/x/a.jpg',
+          exifInfo: { exifImageWidth: W, exifImageHeight: H },
+          edits: [],
+        } as any);
+        mocks.assetEdit.replaceAll.mockResolvedValue(undefined as any);
+        await (sut as any).applyRotationNow('asset-a', detected);
+
+        const [, edits] = mocks.assetEdit.replaceAll.mock.calls[0] as any;
+        expect(edits).toEqual([{ action: AssetEditAction.Rotate, parameters: { angle: googleAngle } }]);
+        const rendered = await sampleOf(await render(edits));
+        expect([rendered.width, rendered.height]).toEqual([googleCopy.width, googleCopy.height]);
+        expect(meanDifference(rendered.sample, googleCopy.sample)).toBeLessThan(6);
+        expect(detectRotationFromSamples(original, rendered)).toBe(googleAngle);
+      });
+    }
+
+    it.each([90, 270])('the old 360 - angle edit renders a %i degree turn the other way', async (googleAngle) => {
+      const googleCopy = await sampleOf(googleTurned(googleAngle));
+      const rendered = await sampleOf(
+        await render([{ action: AssetEditAction.Rotate, parameters: { angle: 360 - googleAngle } }]),
+      );
+      expect(meanDifference(rendered.sample, googleCopy.sample)).toBeGreaterThan(20);
+    });
+  });
+
   describe('phaseRotateFaces: section 11 D1 rotate-only face reconciliation', () => {
     it('rotates the original, re-detects faces, reconciles the copy people, then drops the copy in that order', async () => {
       const original = {
@@ -613,8 +719,10 @@ describe(TakeoutRunService.name, () => {
 
       await (sut as any).phaseRotateFaces(run(), settings(), [original, copy]);
 
-      // rotation edit applied to the original
-      expect(mocks.assetEdit.replaceAll).toHaveBeenCalledWith('asset-orig', expect.any(Array));
+      // rotation edit applied to the original, clockwise like the detected angle
+      expect(mocks.assetEdit.replaceAll).toHaveBeenCalledWith('asset-orig', [
+        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
+      ]);
       // face detection queued + awaited on the original
       expect(mocks.job.run).toHaveBeenCalledWith({
         name: JobName.AssetDetectFaces,
