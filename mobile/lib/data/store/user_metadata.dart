@@ -44,4 +44,13 @@ class UserMetadataMutations extends StoreMutations {
       await read(driftProvider).userMetadataRepository.setGroupAutoStacks(userId, groupAuto);
     }
   }
+
+  /// Save stackActions.mode on the server, then in the local preferences so the choice holds before the next sync
+  Future<void> setStackActionMode(StackActionMode mode) async {
+    await read(userApiRepositoryProvider).setStackActionMode(mode);
+    final userId = read(currentUserProvider)?.id;
+    if (userId != null) {
+      await read(driftProvider).userMetadataRepository.setStackActionMode(userId, mode);
+    }
+  }
 }
