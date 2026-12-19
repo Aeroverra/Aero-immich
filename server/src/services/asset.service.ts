@@ -20,7 +20,7 @@ import {
   UpdateAssetDto,
   mapStats,
 } from 'src/dtos/asset.dto.js';
-import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { isMetadataHidden, type AuthDto } from 'src/dtos/auth.dto.js';
 import {
   AssetEditAction,
   AssetEditsCreateDto,
@@ -51,7 +51,12 @@ import {
   onBeforeLink,
   onBeforeUnlink,
 } from 'src/utils/asset.util.js';
-import { updateLockedColumns, type PrivateScope } from 'src/utils/database.js';
+import {
+  GOOGLE_PHOTOS_METADATA_KEY,
+  getGoogleUploadedAt,
+  updateLockedColumns,
+  type PrivateScope,
+} from 'src/utils/database.js';
 import { extractTimeZone } from 'src/utils/date.js';
 import { batched, findOrFail } from 'src/utils/misc.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
@@ -99,7 +104,14 @@ export class AssetService extends BaseService {
       throw new BadRequestException('Asset not found');
     }
 
-    return mapAsset(asset, { withStack: true, auth });
+    const data = mapAsset(asset, { withStack: true, auth });
+    // a shared link without metadata gets the sanitized asset, which has no upload date
+    if (!isMetadataHidden(auth)) {
+      const google = await this.assetRepository.getMetadataByKey(id, GOOGLE_PHOTOS_METADATA_KEY);
+      data.uploadedAt = getGoogleUploadedAt(google?.value)?.toISOString() ?? data.createdAt;
+    }
+
+    return data;
   }
 
   async update(auth: AuthDto, id: string, dto: UpdateAssetDto): Promise<AssetResponseDto> {
