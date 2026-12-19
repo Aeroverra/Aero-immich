@@ -657,6 +657,14 @@ void main() {
           SyncEntityType.albumAssetUpdateV1,
         ]),
         () => mockSyncApiRepo.deleteSyncAck([SyncEntityType.assetV1, SyncEntityType.assetV2]),
+        () => mockSyncApiRepo.deleteSyncAck([
+          SyncEntityType.assetV2,
+          SyncEntityType.partnerAssetV2,
+          SyncEntityType.albumAssetCreateV2,
+          SyncEntityType.albumAssetUpdateV2,
+          SyncEntityType.albumV2,
+          SyncEntityType.albumV3,
+        ]),
       ]);
 
       // v20260128_ResetAssetV1 writes that v20260128_CopyExifWidthHeightToAsset has been completed

@@ -13,6 +13,7 @@ import 'package:immich_mobile/presentation/widgets/people/partner_user_avatar.wi
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/user.provider.dart';
+import 'package:immich_mobile/providers/private_mode.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
@@ -435,6 +436,7 @@ class _QuickAccessButtonList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final partnerSharedWithAsync = ref.watch(sharedWithPartnerProvider);
     final partners = partnerSharedWithAsync.valueOrNull ?? [];
+    final isPrivateMode = ref.watch(isPrivateModeProvider);
 
     final items = [
       _QuickAccessItem(
@@ -447,6 +449,12 @@ class _QuickAccessButtonList extends ConsumerWidget {
         title: context.t.locked_folder,
         onTap: () => context.pushRoute(const LockedFolderRoute()),
       ),
+      if (isPrivateMode)
+        _QuickAccessItem(
+          leading: const Icon(Icons.lock_person_outlined, size: 26),
+          title: context.t.private_photos,
+          onTap: () => context.pushRoute(const PrivateFolderRoute()),
+        ),
       _QuickAccessItem(
         leading: const Icon(Icons.group_outlined, size: 26),
         title: context.t.partners,

@@ -4,7 +4,7 @@
   import { getShortDateRange } from '#lib/utils/date-time.ts';
   import { type AlbumResponseDto } from '@immich/sdk';
   import { ContextMenuButton, Icon, type MenuItems } from '@immich/ui';
-  import { mdiPin } from '@mdi/js';
+  import { mdiLockOutline, mdiPin } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -96,6 +96,16 @@
         {/if}
       {:else if album.shared}
         <p>{$t('shared')}</p>
+      {/if}
+
+      {#if album.isPrivate}
+        {#if showItemCount || showOwner || album.shared}
+          <p>•</p>
+        {/if}
+        <p class="flex items-center gap-1" data-testid="album-private">
+          <Icon icon={mdiLockOutline} size="16" />
+          {$t('private')}
+        </p>
       {/if}
     </span>
   </div>

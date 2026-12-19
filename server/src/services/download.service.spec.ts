@@ -329,8 +329,15 @@ describe(DownloadService.name, () => {
 
       await expect(sut.getDownloadInfo(authStub.admin, { albumId: 'album-1' })).resolves.toEqual(downloadResponse);
 
-      expect(mocks.access.album.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['album-1']));
-      expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1');
+      expect(mocks.access.album.checkOwnerAccess).toHaveBeenCalledWith(
+        authStub.admin.user.id,
+        new Set(['album-1']),
+        false,
+      );
+      expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
+        privateMode: false,
+        userId: expect.any(String),
+      });
     });
 
     it('should return a list of archives (userId)', async () => {
@@ -346,7 +353,10 @@ describe(DownloadService.name, () => {
         downloadResponse,
       );
 
-      expect(mocks.downloadRepository.downloadUserId).toHaveBeenCalledWith(authStub.admin.user.id);
+      expect(mocks.downloadRepository.downloadUserId).toHaveBeenCalledWith(authStub.admin.user.id, {
+        privateMode: false,
+        userId: expect.any(String),
+      });
     });
 
     it('should split archives by size', async () => {

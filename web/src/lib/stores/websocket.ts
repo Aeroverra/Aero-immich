@@ -1,11 +1,13 @@
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
 import { eventManager } from '#lib/managers/event-manager.svelte.ts';
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
 import { resourceManager } from '#lib/managers/resource-manager.svelte.ts';
 import { queryClient } from '#lib/queries/client.ts';
 import { getMaintenanceStatusQuery } from '#lib/queries/maintenance.query.ts';
 import { updateCachedPerson } from '#lib/queries/person.query.ts';
 import { QueryKeys } from '#lib/queries/query-keys.ts';
 import { Route } from '#lib/route.ts';
+import { handleAlbumRemoteUpdate } from '#lib/services/private-mode.service.ts';
 import { createEventEmitter } from '#lib/utils/eventemitter.ts';
 import {
   MaintenanceAction,
@@ -35,6 +37,8 @@ export interface Events {
   on_asset_hidden: (assetId: string) => void;
   on_asset_restore: (assetIds: string[]) => void;
   on_asset_stack_update: (assetIds: string[]) => void;
+  on_asset_private_update: (assetIds: string[]) => void;
+  on_album_update: (albumId: string) => void;
   on_person_thumbnail: (personId: string) => void;
   on_server_version: (serverVersion: ServerVersionResponseDto) => void;
   on_config_update: () => void;
@@ -117,6 +121,8 @@ websocket
     updateCachedPerson(id, (person) => ({ ...person, updatedAt: new Date().toISOString() }));
     eventManager.emit('PersonThumbnailReady', { id });
   })
+  .on('on_asset_private_update', () => privateModeManager.invalidate())
+  .on('on_album_update', (id) => void handleAlbumRemoteUpdate(id))
   .on(
     'on_notification',
     () => void queryClient.invalidateQueries({ queryKey: QueryKeys.notifications({ unread: true }) }),

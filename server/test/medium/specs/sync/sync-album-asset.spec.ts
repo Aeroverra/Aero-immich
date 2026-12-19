@@ -77,6 +77,7 @@ describe(SyncRequestType.AlbumAssetsV2, () => {
           fileModifiedAt: asset.fileModifiedAt,
           createdAt: asset.createdAt,
           isFavorite: asset.isFavorite,
+          isPrivate: asset.isPrivate,
           localDateTime: asset.localDateTime,
           type: asset.type,
           visibility: asset.visibility,

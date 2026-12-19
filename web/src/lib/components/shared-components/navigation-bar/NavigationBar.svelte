@@ -8,14 +8,25 @@
   import SearchBar from '#lib/components/shared-components/search-bar/SearchBar.svelte';
   import SkipLink from '#lib/elements/SkipLink.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
+  import PrivateModePinModal from '#lib/modals/PrivateModePinModal.svelte';
   import { createQuery } from '#lib/queries/client.ts';
   import { getNotificationsQuery } from '#lib/queries/notification.query.ts';
   import { Route } from '#lib/route.ts';
   import { getGlobalActions } from '#lib/services/app.service.ts';
   import { mediaQueryManager } from '#lib/stores/media-query-manager.svelte.ts';
   import { sidebarStore } from '#lib/stores/sidebar.svelte.ts';
-  import { ActionButton, Button, IconButton, Logo } from '@immich/ui';
-  import { mdiBellBadge, mdiBellOutline, mdiMagnify, mdiMenu, mdiTrayArrowUp } from '@mdi/js';
+  import { handleError } from '#lib/utils/handle-error.ts';
+  import { ActionButton, Button, IconButton, Logo, modalManager } from '@immich/ui';
+  import {
+    mdiBellBadge,
+    mdiBellOutline,
+    mdiLockOpenVariantOutline,
+    mdiLockOutline,
+    mdiMagnify,
+    mdiMenu,
+    mdiTrayArrowUp,
+  } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import { page } from '$app/state';
   import ThemeButton from '../ThemeButton.svelte';
@@ -38,6 +49,19 @@
   const hasUnreadNotifications = $derived(unreadCount > 0);
 
   const { Cast } = $derived(getGlobalActions($t));
+
+  const handlePrivateModeToggle = async () => {
+    if (!privateModeManager.enabled) {
+      await modalManager.show(PrivateModePinModal, {});
+      return;
+    }
+
+    try {
+      await privateModeManager.disable();
+    } catch (error) {
+      handleError(error, $t('errors.unable_to_disable_private_mode'));
+    }
+  };
 </script>
 
 <svelte:window bind:innerWidth />
@@ -112,6 +136,21 @@
             aria-label={$t('upload')}
             icon={mdiTrayArrowUp}
             class="lg:hidden"
+          />
+        {/if}
+
+        {#if !authManager.isSharedLink}
+          <IconButton
+            shape="round"
+            color={privateModeManager.enabled ? 'primary' : 'secondary'}
+            variant="ghost"
+            size="medium"
+            icon={privateModeManager.enabled ? mdiLockOpenVariantOutline : mdiLockOutline}
+            onclick={handlePrivateModeToggle}
+            title={privateModeManager.enabled ? $t('private_mode_disable') : $t('private_mode_enable')}
+            aria-label={privateModeManager.enabled ? $t('private_mode_disable') : $t('private_mode_enable')}
+            aria-pressed={privateModeManager.enabled}
+            data-testid="private-mode-toggle"
           />
         {/if}
 

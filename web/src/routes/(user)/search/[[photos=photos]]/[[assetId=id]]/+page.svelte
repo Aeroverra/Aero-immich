@@ -11,6 +11,7 @@
   import SetVisibilityAction from '#lib/components/timeline/actions/SetVisibilityAction.svelte';
   import { QueryParameter } from '#lib/constants.ts';
   import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
+  import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import type { TimelineAsset, Viewport } from '#lib/managers/timeline-manager/types.ts';
   import { createInfiniteQuery, createPreloadedQuery, queryClient } from '#lib/queries/client.ts';
@@ -33,7 +34,7 @@
   } from '@immich/sdk';
   import { ActionButton, CommandPaletteDefaultProvider, Icon, IconButton, LoadingSpinner } from '@immich/ui';
   import { mdiArrowLeft, mdiClose, mdiDotsVertical, mdiImageOffOutline, mdiSelectAll } from '@mdi/js';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -58,7 +59,13 @@
   let searchTermKeys = $derived(getObjectKeys(terms));
 
   const isSmartSearch = $derived(('query' in terms || 'queryAssetId' in terms) && config.machineLearning.clip.enabled);
-  const searchDto = $derived({ withExif: true, visibility: AssetVisibility.Timeline, ...terms });
+  const searchDto = $derived({
+    withExif: true,
+    visibility: AssetVisibility.Timeline,
+    ...terms,
+    // the server rejects an explicit private filter while the mode is off, the effect below drops it from the URL
+    isPrivate: privateModeManager.enabled ? terms.isPrivate : undefined,
+  });
   const searchOptions = $derived(
     isSmartSearch ? searchSmartQuery({ ...searchDto, language: $lang }) : searchAssetsQuery(searchDto),
   );
@@ -78,14 +85,24 @@
       assets.map((asset) => (asset.id === updated.id ? updated : asset)),
     );
 
-  const onAssetsUpdate = ({ ids, isFavorite }: AssetBulkUpdateDto) => {
-    if (isFavorite === undefined) {
+  const onAssetsUpdate = ({ ids, isFavorite, isPrivate }: AssetBulkUpdateDto) => {
+    // private assets are only visible while the mode is on, so marking with the mode off hides them
+    if (isPrivate && !privateModeManager.enabled) {
+      removeResults(ids);
+      return;
+    }
+
+    if (isFavorite === undefined && isPrivate === undefined) {
       return;
     }
 
     const updatedIds = new Set(ids);
     updateSearchResults(searchOptions.queryKey, (assets) =>
-      assets.map((asset) => (updatedIds.has(asset.id) ? { ...asset, isFavorite } : asset)),
+      assets.map((asset) =>
+        updatedIds.has(asset.id)
+          ? { ...asset, isFavorite: isFavorite ?? asset.isFavorite, isPrivate: isPrivate ?? asset.isPrivate }
+          : asset,
+      ),
     );
   };
 
@@ -131,6 +148,14 @@
     removeResults(assetIds);
   };
 
+  // an explicit private filter is rejected by the server while the mode is off (and would leak the choice through
+  // the URL), so drop it, also when the mode turns off while it is set
+  $effect(() => {
+    if (!privateModeManager.enabled && terms.isPrivate !== undefined) {
+      untrack(() => removeFilter('isPrivate'));
+    }
+  });
+
   const handleSelectAll = () => {
     assetMultiSelectManager.selectAssets(searchResultAssets.map((asset) => toTimelineAsset(asset)));
   };
@@ -169,6 +194,7 @@
       description: $t('description'),
       queryAssetId: $t('query_asset_id'),
       ocr: $t('ocr'),
+      isPrivate: $t('search_private_filter'),
     };
     return keyMap[key] || key;
   }
@@ -256,9 +282,11 @@
             {getHumanReadableSearchKey(searchKey as keyof SearchTerms)}
           </span>
 
-          {#if value !== true}
+          {#if value !== true || searchKey === 'isPrivate'}
             <span class="max-w-[min(36rem,55vw)] min-w-0 truncate px-3 py-1.5 text-immich-fg dark:text-immich-dark-fg">
-              {#if (searchKey === 'takenAfter' || searchKey === 'takenBefore') && typeof value === 'string'}
+              {#if searchKey === 'isPrivate'}
+                {value ? $t('search_private_only') : $t('search_private_exclude')}
+              {:else if (searchKey === 'takenAfter' || searchKey === 'takenBefore') && typeof value === 'string'}
                 {getHumanReadableDate(value)}
               {:else if searchKey === 'personIds' && Array.isArray(value)}
                 {#await getPersonName(value) then personName}
@@ -349,6 +377,9 @@
           {#if assetMultiSelectManager.isAllUserOwned}
             <ActionButton action={Actions.Favorite} />
             <ActionButton action={Actions.Unfavorite} />
+
+            <ActionButton action={Actions.MarkPrivate} />
+            <ActionButton action={Actions.UnmarkPrivate} />
 
             <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')}>
               <ActionMenuItem action={Actions.AddToAlbum} />

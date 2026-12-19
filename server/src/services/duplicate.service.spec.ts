@@ -326,7 +326,10 @@ describe(DuplicateService.name, () => {
         groups: [{ duplicateId: 'group-1', keepAssetIds: ['other-user-asset'], trashAssetIds: [asset.id] }],
       });
 
-      expect(mocks.duplicateRepository.get).toHaveBeenCalledWith(authStub.admin.user.id, 'group-1');
+      expect(mocks.duplicateRepository.get).toHaveBeenCalledWith(authStub.admin.user.id, 'group-1', {
+        privateMode: false,
+        userId: authStub.admin.user.id,
+      });
       expect(result[0].success).toBe(true);
       expect(mocks.asset.updateAllExif).not.toHaveBeenCalled();
       for (const [ids] of mocks.asset.updateAll.mock.calls) {

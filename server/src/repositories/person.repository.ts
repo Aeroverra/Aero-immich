@@ -5,6 +5,7 @@ import {
   type ExpressionBuilder,
   type Insertable,
   type Kysely,
+  type SelectQueryBuilder,
   type SqlBool,
   type Updateable,
 } from 'kysely';
@@ -20,7 +21,15 @@ import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 import { PersonTable } from 'src/schema/tables/person.table.js';
-import { anyUuid, dummy, inSharedAlbum, removeUndefinedKeys, withEdits, withFilePath } from 'src/utils/database.js';
+import {
+  anyUuid,
+  dummy,
+  inSharedAlbum,
+  removeUndefinedKeys,
+  withEdits,
+  withFilePath,
+  type PrivateScope,
+} from 'src/utils/database.js';
 import { isLeapDayObserved } from 'src/utils/date.js';
 import { paginationHelper, type PaginationOptions } from 'src/utils/pagination.js';
 
@@ -165,6 +174,26 @@ const visibleFaces = selectFrom('asset_face')
   .where('asset_face.isVisible', 'is', true)
   .where('asset_face.assetVisibility', '=', sql.lit(AssetVisibility.Timeline))
   .where('asset_face.assetDeletedAt', 'is', null);
+
+/**
+ * Drops faces on private assets that the scope may not see: private assets are visible only to their owner,
+ * and only while that owner's session is in private mode (same rule as `withPrivateScope`).
+ */
+const withoutHiddenPrivateFaces =
+  (scope: PrivateScope) =>
+  <O>(qb: SelectQueryBuilder<DB, 'asset_face', O>) =>
+    qb.where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('asset')
+            .select(sql.lit(1).as('one'))
+            .whereRef('asset.id', '=', 'asset_face.assetId')
+            .where('asset.isPrivate', '=', true)
+            .$if(scope.privateMode, (qb) => qb.where('asset.ownerId', '!=', scope.userId)),
+        ),
+      ),
+    );
 
 const withPerson = ({ viewingUserId }: WithPersonOptions) => {
   return (eb: ExpressionBuilder<DB, 'asset_face'>) =>
@@ -380,23 +409,38 @@ export class PersonRepository {
   }
 
   @GenerateSql(
-    { params: [{ take: 1, skip: 0 }, DummyValue.UUID, { withHidden: false, partnerIds: [DummyValue.UUID] }] },
+    {
+      params: [
+        { take: 1, skip: 0 },
+        DummyValue.UUID,
+        { privateMode: false, userId: DummyValue.UUID },
+        { withHidden: false, partnerIds: [DummyValue.UUID] },
+      ],
+    },
     {
       name: 'closest person',
       params: [
         { take: 1, skip: 0 },
         DummyValue.UUID,
+        { privateMode: false, userId: DummyValue.UUID },
         { withHidden: false, partnerIds: [], closestPersonId: DummyValue.UUID },
       ],
     },
   )
-  async getAllForUser(pagination: PaginationOptions, userId: string, options: PersonSearchOptions) {
+  async getAllForUser(
+    pagination: PaginationOptions,
+    userId: string,
+    scope: PrivateScope,
+    options: PersonSearchOptions,
+  ) {
     const ownerIds = anyUuid([userId, ...options.partnerIds]);
+    // people that only appear in private assets the caller may not see are not listed
     const groupFaces = visibleFaces
       .select('asset_face.personGroupId')
       .where('asset_face.personGroupId', 'in', (eb) =>
         eb.selectFrom('person').select('person.personGroupId').where('person.ownerId', '=', userId),
-      );
+      )
+      .$call(withoutHiddenPrivateFaces(scope));
 
     const { people, total, hidden } = await this.db
       .with('faces', (db) =>
@@ -625,6 +669,19 @@ export class PersonRepository {
           .select('person.thumbnailPath')
           .whereRef('person.personGroupId', '=', 'person_group.id')
           .where('person.thumbnailPath', '!=', '')
+          // a thumbnail cut from another user's private asset is never shared
+          .where((eb) =>
+            eb.not(
+              eb.exists(
+                eb
+                  .selectFrom('asset_face')
+                  .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+                  .select(sql.lit(1).as('one'))
+                  .whereRef('asset_face.id', '=', 'person.faceAssetId')
+                  .where('asset.isPrivate', '=', true),
+              ),
+            ),
+          )
           .limit(1)
           .as('sharedThumbnailPath'),
       ])
@@ -657,13 +714,23 @@ export class PersonRepository {
       .execute();
   }
 
-  @GenerateSql({ params: [DummyValue.UUID, { ownerId: DummyValue.UUID, partnerIds: [DummyValue.UUID] }] })
+  @GenerateSql({
+    params: [
+      DummyValue.UUID,
+      { ownerId: DummyValue.UUID, partnerIds: [DummyValue.UUID] },
+      { privateMode: false, userId: DummyValue.UUID },
+    ],
+  })
   getStatistics(
     personGroupId: string,
     { ownerId, partnerIds }: { ownerId: string; partnerIds: string[] },
+    scope: PrivateScope,
   ): Promise<PersonStatistics> {
     const ownerIds = anyUuid([ownerId, ...partnerIds]);
-    const groupFaces = visibleFaces.select('asset_face.assetId').where('asset_face.personGroupId', '=', personGroupId);
+    const groupFaces = visibleFaces
+      .select('asset_face.assetId')
+      .where('asset_face.personGroupId', '=', personGroupId)
+      .$call(withoutHiddenPrivateFaces(scope));
     return this.db
       .selectFrom(
         groupFaces
@@ -931,13 +998,32 @@ export class PersonRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   getRandomFace(personGroupId: string) {
+    return (
+      this.db
+        .selectFrom('asset_face')
+        .selectAll('asset_face')
+        .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+        .where('asset_face.personGroupId', '=', personGroupId)
+        .where('asset_face.deletedAt', 'is', null)
+        .where('asset_face.isVisible', 'is', true)
+        // prefer a non-private feature photo so the person stays presentable outside private mode
+        .orderBy('asset.isPrivate', 'asc')
+        .executeTakeFirst()
+    );
+  }
+
+  /** Whether the person's current feature photo belongs to a private asset. */
+  @GenerateSql({ params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }] })
+  isCoverAssetPrivate({ ownerId, personGroupId }: PersonId) {
     return this.db
-      .selectFrom('asset_face')
-      .selectAll('asset_face')
-      .where('asset_face.personGroupId', '=', personGroupId)
-      .where('asset_face.deletedAt', 'is', null)
-      .where('asset_face.isVisible', 'is', true)
-      .executeTakeFirst();
+      .selectFrom('person')
+      .innerJoin('asset_face', 'asset_face.id', 'person.faceAssetId')
+      .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .select('asset.isPrivate')
+      .where('person.ownerId', '=', ownerId)
+      .where('person.personGroupId', '=', personGroupId)
+      .executeTakeFirst()
+      .then((row) => row?.isPrivate ?? false);
   }
 
   @GenerateSql()

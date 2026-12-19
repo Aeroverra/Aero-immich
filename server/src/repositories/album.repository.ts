@@ -8,7 +8,14 @@ import { AlbumUserCreateDto, MapAlbumDto } from 'src/dtos/album.dto.js';
 import { AlbumUserRole } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
-import { asUuid, dummy, withDefaultVisibility } from 'src/utils/database.js';
+import {
+  asUuid,
+  dummy,
+  withDefaultVisibility,
+  withPrivateAlbumScope,
+  withPrivateAlbumVisibility,
+  type PrivateScope,
+} from 'src/utils/database.js';
 
 export interface AlbumAssetCount {
   albumId: string;
@@ -16,6 +23,13 @@ export interface AlbumAssetCount {
   startDate: Date | null;
   endDate: Date | null;
   lastModifiedAssetTimestamp: Date | null;
+}
+
+export interface AlbumListOptions {
+  isOwned?: boolean;
+  isShared?: boolean;
+  /** Private albums are listed only while the caller's session is in private mode; defaults to hidden. */
+  privateMode?: boolean;
 }
 
 const withAlbumUsers = (authUserId?: string) => (eb: ExpressionBuilder<DB, 'album'>) =>
@@ -77,10 +91,11 @@ export class AlbumRepository {
     return albumUsers.map(({ userId }) => userId);
   }
 
-  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
-  getByAssetId(ownerId: string, assetId: string) {
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, { privateMode: false, userId: DummyValue.UUID }] })
+  getByAssetId(ownerId: string, assetId: string, scope: PrivateScope) {
     return this.db
       .selectFrom('album')
+      .$call(withPrivateAlbumVisibility(scope))
       .selectAll('album')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
       .where((eb) =>
@@ -98,15 +113,16 @@ export class AlbumRepository {
       .execute();
   }
 
-  @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
+  @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID], { privateMode: false, userId: DummyValue.UUID }] })
   @ChunkedSet({ paramIndex: 1 })
-  async getByAssetIds(ownerId: string, assetIds: string[]): Promise<Map<string, string[]>> {
+  async getByAssetIds(ownerId: string, assetIds: string[], scope: PrivateScope): Promise<Map<string, string[]>> {
     if (assetIds.length === 0) {
       return new Map();
     }
 
     const results = await this.db
       .selectFrom('album')
+      .$call(withPrivateAlbumVisibility(scope))
       .select('album.id')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
       .where((eb) =>
@@ -133,9 +149,28 @@ export class AlbumRepository {
     return map;
   }
 
+  /** The users of every album the assets are in, so they can be told when an album follows its assets */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @ChunkedArray()
-  async getMetadataForIds(ids: string[]): Promise<AlbumAssetCount[]> {
+  async getAlbumUserIdsByAssetIds(assetIds: string[]): Promise<{ albumId: string; userId: string }[]> {
+    if (assetIds.length === 0) {
+      return [];
+    }
+
+    return this.db
+      .selectFrom('album_asset')
+      .innerJoin('album', 'album.id', 'album_asset.albumId')
+      .innerJoin('album_user', 'album_user.albumId', 'album.id')
+      .select(['album.id as albumId', 'album_user.userId'])
+      .distinct()
+      .where('album_asset.assetId', 'in', assetIds)
+      .where('album.deletedAt', 'is', null)
+      .execute();
+  }
+
+  @GenerateSql({ params: [[DummyValue.UUID], { privateMode: false, userId: DummyValue.UUID }] })
+  @ChunkedArray()
+  async getMetadataForIds(ids: string[], scope: PrivateScope): Promise<AlbumAssetCount[]> {
     // Guard against running invalid query when ids list is empty.
     if (ids.length === 0) {
       return [];
@@ -145,6 +180,7 @@ export class AlbumRepository {
       this.db
         .selectFrom('asset')
         .$call(withDefaultVisibility)
+        .$call(withPrivateAlbumScope(scope))
         .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
         .select('album_asset.albumId as albumId')
         .select((eb) => eb.fn.min(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`).as('startDate'))
@@ -159,9 +195,10 @@ export class AlbumRepository {
     );
   }
 
-  private buildAlbumBaseQuery(ownerId: string, { isOwned, isShared }: { isOwned?: boolean; isShared?: boolean }) {
+  private buildAlbumBaseQuery(ownerId: string, { isOwned, isShared, privateMode = false }: AlbumListOptions) {
     return this.db
       .selectFrom('album')
+      .$call(withPrivateAlbumVisibility({ privateMode }))
       .innerJoin('album_user', (join) =>
         join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', ownerId),
       )
@@ -184,11 +221,8 @@ export class AlbumRepository {
       );
   }
 
-  @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
-  getAll(
-    ownerId: string,
-    options: { id?: string; isOwned?: boolean; isShared?: boolean; name?: string } = {},
-  ): Promise<MapAlbumDto[]> {
+  @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true, privateMode: false }] })
+  getAll(ownerId: string, options: AlbumListOptions & { id?: string; name?: string } = {}): Promise<MapAlbumDto[]> {
     return this.buildAlbumBaseQuery(ownerId, options)
       .selectAll('album')
       .select(withAlbumUsers(ownerId))
@@ -199,8 +233,8 @@ export class AlbumRepository {
       .execute();
   }
 
-  @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
-  async getAllIds(ownerId: string, options: { isOwned?: boolean; isShared?: boolean } = {}): Promise<string[]> {
+  @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true, privateMode: false }] })
+  async getAllIds(ownerId: string, options: AlbumListOptions = {}): Promise<string[]> {
     const rows = await this.buildAlbumBaseQuery(ownerId, options)
       .select('album.id')
       .orderBy('album.createdAt', 'desc')
@@ -376,6 +410,8 @@ export class AlbumRepository {
       .set((eb) => ({
         albumThumbnailAssetId: this.updateThumbnailBuilder(eb)
           .select('album_asset.assetId')
+          // prefer a non-private cover so the album stays presentable outside private mode
+          .orderBy('asset.isPrivate', 'asc')
           .orderBy('asset.fileCreatedAt', 'desc')
           .limit(sql.lit(1)),
       }))
@@ -415,13 +451,14 @@ export class AlbumRepository {
   Get per-user asset contribution counts for a single album.
   Excludes deleted assets, orders by count desc.
   */
-  @GenerateSql({ params: [DummyValue.UUID] })
-  getContributorCounts(id: string) {
+  @GenerateSql({ params: [DummyValue.UUID, { privateMode: false, userId: DummyValue.UUID }] })
+  getContributorCounts(id: string, scope: PrivateScope) {
     return this.db
       .selectFrom('album_asset')
       .innerJoin('asset', 'asset.id', 'assetId')
       .where('asset.deletedAt', 'is', sql.lit(null))
       .where('album_asset.albumId', '=', id)
+      .$call(withPrivateAlbumScope(scope))
       .select('asset.ownerId as userId')
       .select((eb) => eb.fn.countAll<number>().as('assetCount'))
       .groupBy('asset.ownerId')

@@ -40,7 +40,13 @@
   import { createPreloadedQuery, createQuery, executeMutation } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { Route } from '#lib/route.ts';
-  import { getAlbumActions, getAlbumAssetsActions, isAlbumEditor, isAlbumOwner } from '#lib/services/album.service.ts';
+  import {
+    getAlbumActions,
+    getAlbumAssetsActions,
+    handleAlbumPrivateModeChange,
+    isAlbumEditor,
+    isAlbumOwner,
+  } from '#lib/services/album.service.ts';
   import { getGlobalActions } from '#lib/services/app.service.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
@@ -274,6 +280,9 @@
     await setModeToView();
   };
 
+  // a private album is hidden as a whole once the mode is off, so leave the page
+  const onPrivateModeChange = (enabled: boolean) => handleAlbumPrivateModeChange(album, enabled);
+
   const { Cast } = $derived(getGlobalActions($t));
   const Actions = $derived(getAlbumActions($t, album));
   const { AddAssets, Upload } = $derived(getAlbumAssetsActions($t, album, timelineMultiSelectManager.assets));
@@ -291,6 +300,7 @@
   {onAlbumAddAssets}
   {onAlbumRemoveAssets}
   onAssetsDelete={() => Promise.all([refreshAlbum(), invalidateActivities({ albumId: album.id })])}
+  {onPrivateModeChange}
 />
 
 <CommandPaletteDefaultProvider name={$t('album')} actions={[AddAssets, Upload, Close, ...Object.values(Actions)]} />
@@ -411,6 +421,8 @@
         {#if assetMultiSelectManager.isAllUserOwned}
           <ActionButton action={Actions.Favorite} />
           <ActionButton action={Actions.Unfavorite} />
+          <ActionButton action={Actions.MarkPrivate} />
+          <ActionButton action={Actions.UnmarkPrivate} />
         {/if}
         <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')} offset={{ x: 175, y: 25 }}>
           <DownloadAction menuItem filename={album.albumName} />
