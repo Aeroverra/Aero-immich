@@ -34,6 +34,7 @@ import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetUploadRepository } from 'src/repositories/asset-upload.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { AuthChallengeRepository } from 'src/repositories/auth-challenge.repository.js';
+import { AutoStackRepository } from 'src/repositories/auto-stack.repository.js';
 import { ClusterGroupRepository } from 'src/repositories/cluster-group.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
@@ -264,6 +265,7 @@ export type ServiceOverrides = {
   assetJob: AssetJobRepository;
   assetUpload: AssetUploadRepository;
   authChallenge: AuthChallengeRepository;
+  autoStack: AutoStackRepository;
   clusterGroup: ClusterGroupRepository;
   config: ConfigRepository;
   cron: CronRepository;
@@ -359,6 +361,7 @@ export const getMocks = () => {
     assetJob: automock(AssetJobRepository),
     assetUpload: automock(AssetUploadRepository),
     authChallenge: automock(AuthChallengeRepository),
+    autoStack: automock(AutoStackRepository),
     clusterGroup: automock(ClusterGroupRepository),
     app: automock(AppRepository, { strict: false }),
     apprise: automock(AppriseRepository, { args: [loggerMock] }),
@@ -456,6 +459,7 @@ export const newTestService = <T extends BaseService>(
     overrides.assetJob || (mocks.assetJob as As<AssetJobRepository>),
     overrides.assetUpload || (mocks.assetUpload as As<AssetUploadRepository>),
     overrides.authChallenge || (mocks.authChallenge as As<AuthChallengeRepository>),
+    overrides.autoStack || (mocks.autoStack as As<AutoStackRepository>),
     overrides.clusterGroup || (mocks.clusterGroup as As<ClusterGroupRepository>),
     overrides.config || (mocks.config as As<ConfigRepository> as ConfigRepository),
     overrides.cron || (mocks.cron as As<CronRepository>),
