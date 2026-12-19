@@ -208,3 +208,69 @@ describe('SearchManager albums and upload date', () => {
     expect(searchManager.filter.date.uploadedBefore?.toISODate()).toBe('2019-03-31');
   });
 });
+
+describe('SearchManager people and faces', () => {
+  beforeEach(() => {
+    searchManager.reset();
+  });
+
+  afterEach(() => {
+    searchManager.reset();
+  });
+
+  test('reads both sides of the face options from a query and submits them', async ({ router }) => {
+    searchManager.setQuery({ personIds: ['ann'], onlyPersonIds: false, hasUnnamedFaces: false, hasNamedFaces: true });
+
+    expect(searchManager.filter.onlyPersonIds).toBe(false);
+    expect(searchManager.filter.hasUnnamedFaces).toBe(false);
+    expect(searchManager.filter.hasNamedFaces).toBe(true);
+    expect(searchManager.filter.hasPeople).toBeUndefined();
+    await searchManager.submit();
+    expect(submittedQuery(router)).toEqual({
+      personIds: ['ann'],
+      onlyPersonIds: false,
+      hasUnnamedFaces: false,
+      hasNamedFaces: true,
+    });
+  });
+
+  test('only sends only these people with people picked', async ({ router }) => {
+    searchManager.filter.onlyPersonIds = true;
+
+    await searchManager.submit();
+
+    expect(submittedQuery(router)).not.toHaveProperty('onlyPersonIds');
+  });
+
+  test('drops every other face option while searching for photos without people', async ({ router }) => {
+    searchManager.setQuery({
+      personIds: ['ann'],
+      onlyPersonIds: true,
+      hasUnnamedFaces: true,
+      hasNamedFaces: false,
+      hasPeople: false,
+    });
+
+    await searchManager.submit();
+
+    expect(submittedQuery(router)).toEqual({ hasPeople: false });
+  });
+
+  test('drops the people but keeps unnamed faces while searching for photos without anyone named', async ({
+    router,
+  }) => {
+    searchManager.setQuery({ personIds: ['ann'], onlyPersonIds: true, hasUnnamedFaces: true, hasNamedFaces: false });
+
+    await searchManager.submit();
+
+    expect(submittedQuery(router)).toEqual({ hasNamedFaces: false, hasUnnamedFaces: true });
+  });
+
+  test('sends with people alone', async ({ router }) => {
+    searchManager.filter.hasPeople = true;
+
+    await searchManager.submit();
+
+    expect(submittedQuery(router)).toEqual({ hasPeople: true });
+  });
+});
