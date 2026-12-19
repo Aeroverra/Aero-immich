@@ -72,6 +72,8 @@ abstract class SearchFilter with _$SearchFilter {
     String? language,
     String? assetId,
     Set<Tag>? tags,
+    // photos with any of these tags (or their child tags) are left out
+    Set<Tag>? excludeTags,
     required Set<Person> people,
     required SearchLocationFilter location,
     required SearchCameraFilter camera,
@@ -89,6 +91,7 @@ abstract class SearchFilter with _$SearchFilter {
         (assetId == null || (assetId!.isEmpty)) &&
         (ocr == null || (ocr!.isEmpty)) &&
         (tags?.isEmpty ?? true) &&
+        (excludeTags?.isEmpty ?? true) &&
         people.isEmpty &&
         location.country == null &&
         location.state == null &&
