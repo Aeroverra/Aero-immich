@@ -4,6 +4,7 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { MetadataSearchDto, SearchSuggestionType } from 'src/dtos/search.dto.js';
 import {
   AlbumUserRole,
+  AssetFileType,
   AssetOrder,
   AssetType,
   AssetVisibility,
@@ -1084,6 +1085,35 @@ describe(SearchService.name, () => {
       );
 
       expect(ids(items)).toEqual([google.id]);
+    });
+  });
+
+  describe('encoded status', () => {
+    it('should count only a transcoded copy, not the file of a rotated video', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { asset: transcoded } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+      const { asset: rotated } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+      const { asset: plain } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+      await ctx.newAssetFile({
+        assetId: transcoded.id,
+        type: AssetFileType.EncodedVideo,
+        path: '/encoded/transcoded.mp4',
+        isEdited: false,
+      });
+      await ctx.newAssetFile({
+        assetId: rotated.id,
+        type: AssetFileType.EncodedVideo,
+        path: '/encoded/rotated_edited.mp4',
+        isEdited: true,
+      });
+      const auth = factory.auth({ user: { id: user.id } });
+
+      const encoded = await sut.searchMetadata(auth, { size: 250, isEncoded: true });
+      const notEncoded = await sut.searchMetadata(auth, { size: 250, filter: { isEncoded: { eq: false } } });
+
+      expect(ids(encoded.assets.items)).toEqual(ids([transcoded]));
+      expect(ids(notEncoded.assets.items)).toEqual(ids([rotated, plain]));
     });
   });
 

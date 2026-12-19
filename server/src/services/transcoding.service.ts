@@ -19,6 +19,7 @@ import type { ArgOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { VideoInterfaces } from 'src/types.js';
 import { isVideoStreamSessionPkConstraint } from 'src/utils/database.js';
+import { getEditRotation, getVideoDisplayRotation } from 'src/utils/editor.js';
 import { BaseConfig } from 'src/utils/media.js';
 
 type Session = {
@@ -214,6 +215,13 @@ export class TranscodingService extends BaseService {
     const { timeBase, timeBaseNum } = asset.videoStream;
     const fps = (asset.packets.packetCount * timeBase) / (asset.packets.totalDuration * timeBaseNum);
     const gop = Math.ceil(HLS_SEGMENT_DURATION * fps);
+
+    // a rotated video is streamed turned: the rotation of its edits is added to the one of the file
+    const rotation = getEditRotation(await this.assetEditRepository.getAll(session.assetId));
+    const videoStream =
+      rotation === 0
+        ? asset.videoStream
+        : { ...asset.videoStream, rotation: getVideoDisplayRotation(asset.videoStream.rotation, rotation) };
     const seekTick = Math.ceil((((startSegment * gop - 0.5) / fps) * timeBase) / timeBaseNum);
     const seekSeconds = startSegment > 0 ? (seekTick * timeBaseNum) / timeBase : 0;
 
@@ -252,8 +260,9 @@ export class TranscodingService extends BaseService {
         timeBase,
         timeBaseNum,
         totalDuration: asset.packets.totalDuration,
+        displayRotation: rotation === 0 ? undefined : videoStream.rotation,
       },
-      asset.videoStream,
+      videoStream,
       asset.audioStream ?? undefined,
     );
     this.logger.log(
