@@ -2,6 +2,7 @@
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
+  import { getAllAlbumsQuery } from '#lib/queries/album.query.ts';
   import { createQuery } from '#lib/queries/client.ts';
   import { getAllTagsQuery } from '#lib/queries/tag.query.ts';
   import { type PersonResponseDto } from '@immich/sdk';
@@ -12,6 +13,7 @@
     mdiChevronDown,
     mdiChevronUp,
     mdiImage,
+    mdiImageAlbum,
     mdiMagnify,
     mdiMapMarker,
     mdiTagMultiple,
@@ -20,6 +22,7 @@
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import { fly } from 'svelte/transition';
+  import SearchAlbumsSection from './SearchAlbumsSection.svelte';
   import SearchButton from './SearchButton.svelte';
   import SearchCameraSection from './SearchCameraSection.svelte';
   import SearchDateSection from './SearchDateSection.svelte';
@@ -34,8 +37,8 @@
   import SearchTextSection from './SearchTextSection.svelte';
   import {
     getPeople,
-    getSearchDatePreset,
-    getSearchDateTitle,
+    getSearchAlbumsTitle,
+    getSearchDateFilterTitle,
     getSearchMediaTitle,
     getSearchPeopleTitle,
     getSearchPlacesTitle,
@@ -71,16 +74,15 @@
   let people = $state<PersonResponseDto[]>();
   const tagsQuery = createQuery(() => ({ ...getAllTagsQuery(), enabled: !!searchManager.filter.tagIds?.size }));
   const tags = $derived(tagsQuery.data);
+  const albumsQuery = createQuery(() => ({
+    ...getAllAlbumsQuery(),
+    enabled: searchManager.filter.albumIds.size > 0 || searchManager.filter.excludeAlbumIds.size > 0,
+  }));
+  const albums = $derived(albumsQuery.data);
 
   let typeTitle = $derived(getSearchTypeTitle(searchManager.filter.queryType));
   let peopleTitle = $state<string>();
-  let dateTitle = $derived(
-    getSearchDateTitle(
-      getSearchDatePreset(searchManager.filter.date.takenAfter, searchManager.filter.date.takenBefore),
-      searchManager.filter.date.takenAfter,
-      searchManager.filter.date.takenBefore,
-    ),
-  );
+  let dateTitle = $derived(getSearchDateFilterTitle(searchManager.filter.date));
   let placesTitle = $derived(
     getSearchPlacesTitle(
       searchManager.filter.location.city,
@@ -89,6 +91,11 @@
     ),
   );
   let tagsTitle = $state<string>();
+  let albumsTitle = $derived(
+    searchManager.filter.display.isNotInAlbum
+      ? $t('not_in_any_album')
+      : getSearchAlbumsTitle(albums ?? [], searchManager.filter.albumIds, searchManager.filter.excludeAlbumIds),
+  );
   let mediaTitle = $derived(
     getSearchMediaTitle(
       searchManager.filter.mediaType,
@@ -132,6 +139,12 @@
           },
         ]
       : []),
+    {
+      name: 'albums',
+      icon: mdiImageAlbum,
+      title: $t('albums'),
+      activeTitle: () => albumsTitle,
+    },
     {
       name: 'media',
       icon: mdiImage,
@@ -236,6 +249,8 @@
             <SearchLocationSection />
           {:else if activeFilter === 'tags'}
             <SearchTagsSection bind:title={tagsTitle} />
+          {:else if activeFilter === 'albums'}
+            <SearchAlbumsSection />
           {:else if activeFilter === 'media'}
             <SearchMediaSection />
           {/if}
