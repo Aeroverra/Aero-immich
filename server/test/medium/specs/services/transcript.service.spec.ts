@@ -183,6 +183,23 @@ describe(AssetJobRepository.name, () => {
         expect.objectContaining({ id: silent.id, audioStream: null, videoStreamAssetId: null }),
       );
     });
+
+    it('should say whether the video already has a transcript', async () => {
+      const { ctx } = setup();
+      const sut = ctx.get(AssetJobRepository);
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+
+      await expect(sut.getForVideoTranscription(asset.id)).resolves.toEqual(
+        expect.objectContaining({ id: asset.id, transcriptAssetId: null }),
+      );
+
+      await ctx.get(TranscriptRepository).replace({ assetId: asset.id, language: 'en', modelName: 'x' }, diary);
+
+      await expect(sut.getForVideoTranscription(asset.id)).resolves.toEqual(
+        expect.objectContaining({ id: asset.id, transcriptAssetId: asset.id }),
+      );
+    });
   });
 });
 
