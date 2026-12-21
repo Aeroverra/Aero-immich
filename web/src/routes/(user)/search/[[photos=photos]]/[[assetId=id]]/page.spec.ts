@@ -7,7 +7,7 @@ import type { App } from '#test/unit/app.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { MockRouter } from '#test/unit/mocks/router.ts';
-import { AssetVisibility, type AssetResponseDto } from '@immich/sdk';
+import { AssetVisibility, StackSource, type AssetResponseDto } from '@immich/sdk';
 import { Settings } from 'luxon';
 import { afterEach, beforeEach, describe, expect } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -96,6 +96,53 @@ test('loads every page of results', async ({ data, router, render, settle, api, 
 
   await expect.poll(() => app.gallery.thumbnails.all()).toHaveLength(5);
   expect(api.searchAssets).toHaveBeenCalledWith({ body: expect.objectContaining({ page: 3 }) });
+});
+
+// a Video Boost pair: both files match, the second one on the next page (two results a page)
+const boostPair = (source: StackSource) => {
+  const [video, plain, boosted] = [3, 2, 1].map((day) =>
+    factory.asset({
+      isFavorite: true,
+      fileCreatedAt: new Date(Date.UTC(2025, 0, day)).toISOString(),
+      width: 4000,
+      height: 500,
+    }),
+  );
+  return { video, plain, boosted, stack: factory.stack({ assets: [video, boosted], source }) };
+};
+
+test('a stack found twice shows once, also across pages', async ({ data, router, render, settle, api, app }) => {
+  const { video, plain, boosted, stack } = boostPair(StackSource.Manual);
+  data.addAssets([video, plain, boosted]).addStacks(stack);
+  await router.goto(Route.search({ isFavorite: true, size: 2 }));
+
+  await render(Page, load);
+  await settle();
+
+  await expectResults(app, [video, plain]);
+  // the page with the other file of the stack was loaded too
+  expect(api.searchAssets).toHaveBeenCalledWith({ body: expect.objectContaining({ page: 2 }) });
+  await expect.element(app.gallery.thumbnail(boosted)).not.toBeInTheDocument();
+});
+
+test('every photo of an automatic stack shows while those are not grouped', async ({
+  data,
+  router,
+  render,
+  settle,
+  app,
+}) => {
+  const { video, plain, boosted, stack } = boostPair(StackSource.Auto);
+  data
+    .setPreferences(factory.preferences({ stacks: { groupAuto: false }, tags: { enabled: true, sidebarWeb: true } }))
+    .addAssets([video, plain, boosted])
+    .addStacks(stack);
+  await router.goto(Route.search({ isFavorite: true, size: 2 }));
+
+  await render(Page, load);
+  await settle();
+
+  await expectResults(app, [video, plain, boosted]);
 });
 
 test('a new search replaces the results', async ({ data, router, render, settle, app }) => {
