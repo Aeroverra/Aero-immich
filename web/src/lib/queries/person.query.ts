@@ -1,7 +1,9 @@
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { asMutation, queryClient } from '#lib/queries/client.ts';
 import { QueryKeys } from '#lib/queries/query-keys.ts';
 import {
+  addPersonToAssets,
   createPerson,
   getAllPeople,
   getPerson,
@@ -13,6 +15,7 @@ import {
   updatePeople,
   updatePerson,
   upsertPeopleUsers,
+  type BulkIdResponseDto,
   type PeopleResponseDto,
   type PersonResponseDto,
 } from '@immich/sdk';
@@ -118,3 +121,23 @@ export const upsertPeopleUsersMutation = () => asMutation(upsertPeopleUsers, { o
 
 export const removeUsersFromPeopleMutation = (meta?: MutationMeta) =>
   asMutation(removeUsersFromPeople, { onSuccess: invalidatePeople, meta });
+
+/** Adds each person to the videos among the assets, one request per person; the results of all of them */
+const addPeopleToAssets = async ({ personIds, assetIds }: { personIds: string[]; assetIds: string[] }) => {
+  const results: BulkIdResponseDto[] = [];
+  for (const id of personIds) {
+    results.push(...(await addPersonToAssets({ id, bulkIdsDto: { ids: assetIds } })));
+  }
+  return results;
+};
+
+export const addPeopleToAssetsMutation = () =>
+  asMutation(addPeopleToAssets, {
+    onSuccess: (results) => {
+      const addedIds = new Set(results.filter(({ success }) => success).map(({ id }) => id));
+      if (addedIds.size > 0) {
+        eventManager.emit('PersonAssetsAdd', [...addedIds]);
+      }
+    },
+    onSettled: () => Promise.all([invalidatePeople(), queryClient.invalidateQueries({ queryKey: QueryKeys.faces() })]),
+  });

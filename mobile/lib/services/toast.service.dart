@@ -12,6 +12,10 @@ class ToastOption {
 class ToastService {
   const ToastService();
 
+  FutureOr<void> info(String message, {ToastOption? toast}) {
+    snackbar.info(message, duration: toast?.timeout, action: toast?.action);
+  }
+
   FutureOr<void> success(String message, {ToastOption? toast}) {
     snackbar.success(message, duration: toast?.timeout, action: toast?.action);
   }
