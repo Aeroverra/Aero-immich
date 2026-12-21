@@ -7,9 +7,9 @@ import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
 import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
 import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
-import AssetAddPeopleModal from '#lib/modals/AssetAddPeopleModal.svelte';
 import AssetAddToAlbumModal from '#lib/modals/AssetAddToAlbumModal.svelte';
 import AssetDeleteConfirmModal from '#lib/modals/AssetDeleteConfirmModal.svelte';
+import AssetPeopleModal from '#lib/modals/AssetPeopleModal.svelte';
 import AssetSelectionChangeDateModal from '#lib/modals/AssetSelectionChangeDateModal.svelte';
 import AssetTagModal from '#lib/modals/AssetTagModal.svelte';
 import AssetUpdateDescriptionConfirmModal from '#lib/modals/AssetUpdateDescriptionConfirmModal.svelte';
@@ -53,7 +53,7 @@ import {
 import { modalManager, toastManager, type ActionItem } from '@immich/ui';
 import {
   mdiAccountCircleOutline,
-  mdiAccountPlusOutline,
+  mdiAccountMultipleOutline,
   mdiAlertOutline,
   mdiArchiveArrowDownOutline,
   mdiArchiveArrowUpOutline,
@@ -111,14 +111,14 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     return resolveStackSelection(assetMultiSelectManager.assets.filter(({ id }) => ownedIds.has(id)));
   };
 
-  // videos have no face boxes to draw, so people are added to them from the selection
+  // people without a face box to draw (videos, close-ups) are added to and taken off the selection
   const AddPeople: ActionItem = {
-    title: $t('add_people_to_videos'),
-    icon: mdiAccountPlusOutline,
-    $if: () => authManager.preferences.people.enabled && ownedAssets.some((asset) => asset.isVideo),
+    title: $t('people_edit_assets'),
+    icon: mdiAccountMultipleOutline,
+    $if: () => authManager.preferences.people.enabled && ownedAssets.length > 0,
     onAction: async () => {
       const ids = await resolveStackSelection(ownedAssets);
-      if (ids && (await modalManager.show(AssetAddPeopleModal, { assetIds: ids }))) {
+      if (ids && (await modalManager.show(AssetPeopleModal, { assetIds: ids }))) {
         assetMultiSelectManager.clear();
       }
     },
