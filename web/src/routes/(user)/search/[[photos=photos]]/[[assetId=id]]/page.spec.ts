@@ -8,7 +8,7 @@ import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { MockRouter } from '#test/unit/mocks/router.ts';
 import { AssetVisibility, StackSource, type AssetResponseDto } from '@immich/sdk';
-import { Settings } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 import { afterEach, beforeEach, describe, expect } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import Page from './+page.svelte';
@@ -74,6 +74,135 @@ test('searches by video length and shows the bounds as lengths', async ({ router
   });
   await expect.element(page.getByText('0:30', { exact: true })).toBeVisible();
   await expect.element(page.getByText('5:00', { exact: true })).toBeVisible();
+});
+
+describe('albums', () => {
+  const trip = factory.album({ albumName: 'Trip' });
+  const party = factory.album({ albumName: 'Party' });
+
+  test('searches in the albums and leaves out the excluded ones, named in the chips', async ({
+    data,
+    router,
+    render,
+    settle,
+    api,
+  }) => {
+    data.addAlbums([trip, party]);
+    await router.goto(Route.search({ albumIds: [trip.id], excludeAlbumIds: [party.id] }));
+
+    await render(Page, load);
+    await settle();
+
+    expect(api.searchAssets).toHaveBeenCalledWith({
+      body: expect.objectContaining({ albumIds: [trip.id], excludeAlbumIds: [party.id] }),
+    });
+    await expect.element(page.getByText('Trip', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('Party', { exact: true })).toBeVisible();
+  });
+
+  test('an album picked to leave out moves out of the searched albums', async ({
+    data,
+    router,
+    render,
+    settle,
+    app,
+  }) => {
+    data.addAlbums([trip, party]);
+    await router.goto(Route.search({ isFavorite: true }));
+    await render(Page, load);
+    await settle();
+    await app.search.openFilter('albums');
+
+    await app.search.pick('search_include_albums', 'Trip');
+    expect([...searchManager.filter.albumIds]).toEqual([trip.id]);
+    await expect.element(app.search.albums.chip('Trip')).toBeVisible();
+
+    await app.search.pick('search_exclude_albums', 'Trip');
+    expect([...searchManager.filter.excludeAlbumIds]).toEqual([trip.id]);
+    expect(searchManager.filter.albumIds.size).toBe(0);
+  });
+
+  test('removing a left out album keeps the searched ones and focus in the panel', async ({
+    data,
+    router,
+    render,
+    settle,
+    app,
+  }) => {
+    data.addAlbums([trip, party]);
+    await router.goto(Route.search({ albumIds: [trip.id], excludeAlbumIds: [party.id] }));
+    await render(Page, load);
+    await settle();
+    // i18n is not loaded here: the left out part of the title and the chip's label are the key
+    await app.search.openFilter('Trip · search_not_in_album');
+
+    await app.search.albums.chip('search_not_in_album').click();
+
+    expect(searchManager.filter.excludeAlbumIds.size).toBe(0);
+    expect([...searchManager.filter.albumIds]).toEqual([trip.id]);
+    expect(app.search.albums.section().element().contains(document.activeElement)).toBe(true);
+  });
+
+  test('not in any album turns the album boxes off and back on', async ({ data, router, render, settle, app }) => {
+    data.addAlbums([trip, party]);
+    await router.goto(Route.search({ albumIds: [trip.id] }));
+    await render(Page, load);
+    await settle();
+    await app.search.openFilter('Trip');
+
+    await app.search.albums.notInAnyAlbumButton().click();
+    expect(searchManager.filter.display.isNotInAlbum).toBe(true);
+    await expect.element(app.search.albums.combobox('search_include_albums')).toBeDisabled();
+    await expect.element(app.search.albums.chip('Trip')).not.toBeInTheDocument();
+
+    await app.search.albums.notInAnyAlbumButton().click();
+    expect(searchManager.filter.display.isNotInAlbum).toBe(false);
+    await expect.element(app.search.albums.chip('Trip')).toBeVisible();
+  });
+});
+
+describe('upload date', () => {
+  // the server compares real moments, so a picked day runs from local midnight to local midnight
+  const startOfDay = (day: DateTime) => day.startOf('day').toUTC().toISO()!;
+  const endOfDay = (day: DateTime) => day.endOf('day').toUTC().toISO()!;
+
+  test('searches by upload date and shows the picked days', async ({ router, render, settle, api }) => {
+    const terms = {
+      uploadedAfter: startOfDay(DateTime.local(2019, 3, 1)),
+      uploadedBefore: endOfDay(DateTime.local(2019, 3, 31)),
+    };
+    await router.goto(Route.search(terms));
+
+    await render(Page, load);
+    await settle();
+
+    expect(api.searchAssets).toHaveBeenCalledWith({ body: expect.objectContaining(terms) });
+    await expect.element(page.getByText('search_uploaded_after', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('March 1, 2019', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('March 31, 2019', { exact: true })).toBeVisible();
+  });
+
+  test('a preset in the upload range leaves the taken range alone', async ({ router, render, settle, app }) => {
+    await router.goto(Route.search({ isFavorite: true }));
+    await render(Page, load);
+    await settle();
+    await app.search.openFilter('date');
+
+    await page
+      .getByTestId('search-date-uploaded')
+      .getByRole('button', { name: 'search_filter_date_this_year', exact: true })
+      .click();
+    await app.search.submit();
+
+    const year = DateTime.now().year;
+    const terms = submittedTerms(router);
+    expect(terms).toMatchObject({
+      uploadedAfter: startOfDay(DateTime.local(year, 1, 1)),
+      uploadedBefore: endOfDay(DateTime.local(year, 12, 31)),
+    });
+    expect(terms).not.toHaveProperty('takenAfter');
+    expect(terms).not.toHaveProperty('takenBefore');
+  });
 });
 
 test('untagged replaces the tags and toggling it off restores none', async ({ router, render, settle, app }) => {

@@ -3,6 +3,7 @@ import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts
 import { searchManager } from '#lib/managers/search-manager.svelte.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { MockRouter } from '#test/unit/mocks/router.ts';
+import { DateTime } from 'luxon';
 
 describe('SearchManager', () => {
   beforeEach(() => {
@@ -159,5 +160,51 @@ describe('SearchManager video length', () => {
     expect(searchManager.filter.minDuration).toBe(30_000);
     await searchManager.submit();
     expect(submittedQuery(router)).toMatchObject({ minDuration: 30_000, maxDuration: 300_000 });
+  });
+});
+
+describe('SearchManager albums and upload date', () => {
+  beforeEach(() => {
+    searchManager.reset();
+  });
+
+  afterEach(() => {
+    searchManager.reset();
+  });
+
+  test('reads albums from a query and submits them', async ({ router }) => {
+    searchManager.setQuery({ albumIds: ['trip'], excludeAlbumIds: ['party'] });
+
+    expect([...searchManager.filter.albumIds]).toEqual(['trip']);
+    expect([...searchManager.filter.excludeAlbumIds]).toEqual(['party']);
+    await searchManager.submit();
+    expect(submittedQuery(router)).toMatchObject({ albumIds: ['trip'], excludeAlbumIds: ['party'] });
+  });
+
+  test('drops the albums while searching for assets outside every album', async ({ router }) => {
+    searchManager.setQuery({ albumIds: ['trip'], excludeAlbumIds: ['party'], isNotInAlbum: true });
+
+    await searchManager.submit();
+
+    expect(submittedQuery(router)).toMatchObject({ isNotInAlbum: true });
+    expect(submittedQuery(router)).not.toHaveProperty('albumIds');
+    expect(submittedQuery(router)).not.toHaveProperty('excludeAlbumIds');
+  });
+
+  test('sends the picked upload days as local midnight to local midnight and reads them back', async ({ router }) => {
+    searchManager.filter.date.uploadedAfter = DateTime.utc(2019, 3, 1);
+    searchManager.filter.date.uploadedBefore = DateTime.utc(2019, 3, 31);
+
+    await searchManager.submit();
+
+    const query = submittedQuery(router) as { uploadedAfter: string; uploadedBefore: string };
+    expect(query.uploadedAfter).toBe(DateTime.local(2019, 3, 1).startOf('day').toUTC().toISO());
+    expect(query.uploadedBefore).toBe(DateTime.local(2019, 3, 31).endOf('day').toUTC().toISO());
+    expect(query).not.toHaveProperty('takenAfter');
+
+    searchManager.setQuery(query);
+
+    expect(searchManager.filter.date.uploadedAfter?.toISODate()).toBe('2019-03-01');
+    expect(searchManager.filter.date.uploadedBefore?.toISODate()).toBe('2019-03-31');
   });
 });
