@@ -1,6 +1,7 @@
 import { Route } from '#lib/route.ts';
 import { factory } from '#test/common/factories.ts';
 import { expect, test } from '#test/medium/fixtures.ts';
+import { StackSource } from '@immich/sdk';
 
 test.describe('stack', () => {
   test('stack strip lists the stack and the detail panel follows the selected asset', async ({ page, data, app }) => {
@@ -158,5 +159,55 @@ test.describe('stack', () => {
     expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [primary.id, other.id] } });
     expect(api.deleteStacks).toHaveBeenCalledWith({ body: { ids: [stack.id] } });
     await expect(app.viewer.root).not.toBeVisible();
+  });
+
+  test('an automatic stack is shown photo by photo while automatic stacks are not grouped', async ({
+    page,
+    data,
+    api,
+    app,
+  }) => {
+    const stack = factory.stack({ assets: [factory.asset(), factory.asset()], source: StackSource.Auto });
+    data.addStacks(stack).setPreferences(factory.preferences({ stacks: { groupAuto: false } }));
+    await page.goto(Route.viewAsset({ id: stack.assets[0].id }));
+    await app.viewer.waitForAsset(stack.assets[0]);
+
+    await expect(app.viewer.stack).toHaveCount(0);
+    expect(api.getStack).not.toHaveBeenCalled();
+  });
+
+  test('a manual stack stays a stack while automatic stacks are not grouped', async ({ page, data, app }) => {
+    const stack = factory.stack({ assets: [factory.asset(), factory.asset()], source: StackSource.Manual });
+    data.addStacks(stack).setPreferences(factory.preferences({ stacks: { groupAuto: false } }));
+    await page.goto(Route.viewAsset({ id: stack.assets[0].id }));
+    await app.viewer.waitForAsset(stack.assets[0]);
+
+    await expect(app.viewer.stackAssets).toHaveCount(2);
+  });
+
+  test('an automatic stack is a stack while automatic stacks are grouped', async ({ page, data, app }) => {
+    const stack = factory.stack({ assets: [factory.asset(), factory.asset()], source: StackSource.Auto });
+    data.addStacks(stack).setPreferences(factory.preferences({ stacks: { groupAuto: true } }));
+    await page.goto(Route.viewAsset({ id: stack.assets[0].id }));
+    await app.viewer.waitForAsset(stack.assets[0]);
+
+    await expect(app.viewer.stackAssets).toHaveCount(2);
+  });
+
+  test('the top bar toggle groups automatic stacks on the timeline', async ({ page, data, api, app }) => {
+    data.serverFeatures.stackSource = true;
+    const stack = factory.stack({ assets: [factory.asset(), factory.asset()], source: StackSource.Auto });
+    data.addStacks(stack).setPreferences(factory.preferences({ stacks: { groupAuto: false } }));
+    const [primary, second] = stack.assets;
+    await page.goto(Route.photos());
+    await expect(app.timeline.thumbnail(primary)).toBeVisible();
+    await expect(app.timeline.thumbnail(second)).toBeVisible();
+    await expect(app.timeline.stackIcon(primary)).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'group_automatic_stacks', exact: true }).click();
+
+    await expect(app.timeline.thumbnail(second)).toHaveCount(0);
+    await expect(app.timeline.stackIcon(primary)).toHaveText('2');
+    expect(api.updateMyPreferences).toHaveBeenCalledWith({ body: { stacks: { groupAuto: true } } });
   });
 });

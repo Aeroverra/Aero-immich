@@ -11,6 +11,7 @@ import {
   PersonUpdateStrategy,
   ReactionType,
   SharedLinkType,
+  StackSource,
   UserAvatarColor,
   UserStatus,
   WorkflowResult,
@@ -78,6 +79,7 @@ const preferences = (overrides: Partial<UserPreferencesResponseDto> = {}): UserP
   sharedLinks: { enabled: true, sidebarWeb: false },
   tags: { enabled: false, sidebarWeb: false },
   recentlyAdded: { sidebarWeb: false },
+  stacks: { groupAuto: true },
   privateMode: { sidebarWeb: false, timeoutMinutes: 30, includeInMemories: false },
   deletedReimport: { mode: DeletedReimportMode.Trash, albumId: null },
   ...overrides,
@@ -187,6 +189,7 @@ const pastDate = (maxDaysAgo: number) =>
 const stack = (overrides: Partial<StackResponseDto> & Pick<StackResponseDto, 'assets'>): StackResponseDto => ({
   id: crypto.randomUUID(),
   primaryAssetId: overrides.assets[0].id,
+  source: StackSource.Manual,
   ...overrides,
 });
 
