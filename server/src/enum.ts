@@ -481,6 +481,7 @@ export enum SystemMetadataKey {
   VersionCheckState = 'version-check-state',
   License = 'license',
   IntegrityChecksumCheckpoint = 'integrity-checksum-checkpoint',
+  WorkflowPeopleChangeState = 'workflow-people-change-state',
 }
 
 export enum UserMetadataKey {
@@ -1223,6 +1224,7 @@ export enum DatabaseLock {
   CameraGroupStack = 860,
   FacialRecognition = 900,
   DuplicateDetection = 1000,
+  WorkflowPeopleChange = 1100,
 }
 
 export enum MaintenanceAction {
@@ -1508,6 +1510,7 @@ export enum CronJob {
   LibraryScan = 'LibraryScan',
   NightlyJobs = 'NightlyJobs',
   VersionCheck = 'VersionCheck',
+  WorkflowPeopleChange = 'WorkflowPeopleChange',
 }
 
 export enum ConfigVisibility {

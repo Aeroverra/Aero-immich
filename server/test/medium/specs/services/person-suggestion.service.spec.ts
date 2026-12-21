@@ -26,6 +26,7 @@ import { SearchRepository } from 'src/repositories/search.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
 import { DB } from 'src/schema/index.js';
 import { PersonSuggestionService } from 'src/services/person-suggestion.service.js';
 import { PersonService } from 'src/services/person.service.js';
@@ -48,6 +49,7 @@ const real = [
   SearchRepository,
   SystemMetadataRepository,
   UserRepository,
+  WorkflowRepository,
 ];
 const mock = [
   JobRepository,
