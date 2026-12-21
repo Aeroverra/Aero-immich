@@ -3,14 +3,14 @@ import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts
 import PrivateAlbumsModal from '#lib/modals/PrivateAlbumsModal.svelte';
 import {
   getAlbumInfoQuery,
-  getAlbumsByAssetQuery,
+  getAlbumsForAssetsQuery,
   invalidateAlbums,
   removeAssetFromAlbumMutation,
 } from '#lib/queries/album.query.ts';
 import { executeMutation, queryClient } from '#lib/queries/client.ts';
 import { handleError } from '#lib/utils/handle-error.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
-import { type AlbumResponseDto } from '@immich/sdk';
+import { type AlbumForAssetsResponseDto, type AlbumResponseDto } from '@immich/sdk';
 import { modalManager } from '@immich/ui';
 import { mdiLockOutline } from '@mdi/js';
 
@@ -22,38 +22,31 @@ while the mode is off. Lists them and lets the user keep them as they are, pull 
 first (so the albums stay visible), or cancel. Resolves to true when marking may go ahead.
 */
 export const handleMarkPrivateAlbums = async (assetIds: string[]) => {
-  const albums = new Map<string, { album: AlbumResponseDto; assetIds: string[] }>();
+  let albums: AlbumForAssetsResponseDto[];
   try {
-    for (const assetId of assetIds) {
-      // always ask the server, a stale membership list would turn an album private without a warning
-      for (const album of await queryClient.query({ ...getAlbumsByAssetQuery(assetId), staleTime: 0 })) {
-        if (album.isPrivate) {
-          continue;
-        }
-        const entry = albums.get(album.id) ?? { album, assetIds: [] };
-        entry.assetIds.push(assetId);
-        albums.set(album.id, entry);
-      }
-    }
+    // one request for the whole selection, each album comes with the selected assets it holds. Always ask the
+    // server, a stale membership list would turn an album private without a warning
+    const found = await queryClient.query({ ...getAlbumsForAssetsQuery(assetIds), staleTime: 0 });
+    albums = found.filter(({ album }) => !album.isPrivate);
   } catch (error) {
     const $t = await getFormatter();
     handleError(error, $t('error_loading_albums'));
     return false;
   }
 
-  if (albums.size === 0) {
+  if (albums.length === 0) {
     return true;
   }
 
   const choice = await modalManager.show(PrivateAlbumsModal, {
-    albums: [...albums.values()].map(({ album }) => album),
+    albums: albums.map(({ album }) => album),
   });
   if (!choice) {
     return false;
   }
 
   if (choice === 'remove') {
-    for (const { album, assetIds: ids } of albums.values()) {
+    for (const { album, assetIds: ids } of albums) {
       const results = await executeMutation(removeAssetFromAlbumMutation, [{ id: album.id, bulkIdsDto: { ids } }]);
       if (!results) {
         return false;

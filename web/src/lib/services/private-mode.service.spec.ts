@@ -16,8 +16,12 @@ describe('handleMarkPrivateAlbums', () => {
 
   test('lists the non-private albums the assets appear in and proceeds when they are kept', async ({ api }) => {
     api.on({
-      getAllAlbums: ({ params }) => ({
-        json: params?.assetId === 'asset-1' ? [plainAlbum, privateAlbum] : [plainAlbum, sharedAlbum],
+      getAlbumsForAssets: () => ({
+        json: [
+          { album: plainAlbum, assetIds: ['asset-1', 'asset-2'] },
+          { album: privateAlbum, assetIds: ['asset-1'] },
+          { album: sharedAlbum, assetIds: ['asset-2'] },
+        ],
       }),
     });
     const show = vi.spyOn(modalManager, 'show').mockResolvedValue('keep' as never);
@@ -25,13 +29,14 @@ describe('handleMarkPrivateAlbums', () => {
     const result = await handleMarkPrivateAlbums(['asset-1', 'asset-2']);
 
     expect(result).toBe(true);
-    expect(api.getAllAlbums.calls).toHaveLength(2);
+    expect(api.getAlbumsForAssets.calls).toHaveLength(1);
+    expect(api.getAlbumsForAssets).toHaveBeenCalledWith({ body: { assetIds: ['asset-1', 'asset-2'] } });
     expect(show).toHaveBeenCalledExactlyOnceWith(PrivateAlbumsModal, { albums: [plainAlbum, sharedAlbum] });
     expect(api.removeAssetFromAlbum).not.toHaveBeenCalled();
   });
 
   test('skips the dialog when the assets are in no non-private album', async ({ api }) => {
-    api.on({ getAllAlbums: () => ({ json: [privateAlbum] }) });
+    api.on({ getAlbumsForAssets: () => ({ json: [{ album: privateAlbum, assetIds: ['asset-1'] }] }) });
     const show = vi.spyOn(modalManager, 'show');
 
     const result = await handleMarkPrivateAlbums(['asset-1']);
@@ -41,7 +46,7 @@ describe('handleMarkPrivateAlbums', () => {
   });
 
   test('does not proceed when cancelled', async ({ api }) => {
-    api.on({ getAllAlbums: () => ({ json: [plainAlbum] }) });
+    api.on({ getAlbumsForAssets: () => ({ json: [{ album: plainAlbum, assetIds: ['asset-1'] }] }) });
     vi.spyOn(modalManager, 'show').mockResolvedValue(undefined as never);
 
     const result = await handleMarkPrivateAlbums(['asset-1']);
@@ -52,8 +57,11 @@ describe('handleMarkPrivateAlbums', () => {
 
   test('removes only the assets that are in each album before proceeding when asked to', async ({ api }) => {
     api.on({
-      getAllAlbums: ({ params }) => ({
-        json: params?.assetId === 'asset-1' ? [plainAlbum, sharedAlbum] : [sharedAlbum],
+      getAlbumsForAssets: () => ({
+        json: [
+          { album: plainAlbum, assetIds: ['asset-1'] },
+          { album: sharedAlbum, assetIds: ['asset-1', 'asset-2'] },
+        ],
       }),
       removeAssetFromAlbum: () => ({ json: [] }),
     });
@@ -74,7 +82,7 @@ describe('handleMarkPrivateAlbums', () => {
 
   test('does not proceed when a removal fails', async ({ api, logger }) => {
     api.on({
-      getAllAlbums: () => ({ json: [plainAlbum] }),
+      getAlbumsForAssets: () => ({ json: [{ album: plainAlbum, assetIds: ['asset-1'] }] }),
       removeAssetFromAlbum: () => ({ status: 500, json: { message: 'Server error', statusCode: 500 } }),
     });
     vi.spyOn(modalManager, 'show').mockResolvedValue('remove' as never);
@@ -86,6 +94,29 @@ describe('handleMarkPrivateAlbums', () => {
       params: { id: plainAlbum.id },
       body: { ids: ['asset-1'] },
     });
+    expect(logger.error).toHaveBeenCalledWith(/\[handleError\].*500/);
+  });
+  test('looks up the albums of a large selection with a single request', async ({ api }) => {
+    const assetIds = Array.from({ length: 30_000 }, (_, index) => `asset-${index}`);
+    api.on({ getAlbumsForAssets: () => ({ json: [{ album: plainAlbum, assetIds: ['asset-7'] }] }) });
+    vi.spyOn(modalManager, 'show').mockResolvedValue('keep' as never);
+
+    const result = await handleMarkPrivateAlbums(assetIds);
+
+    expect(result).toBe(true);
+    expect(api.getAlbumsForAssets.calls).toHaveLength(1);
+    expect(api.getAlbumsForAssets).toHaveBeenCalledWith({ body: { assetIds } });
+    expect(api.getAllAlbums).not.toHaveBeenCalled();
+  });
+
+  test('does not proceed when the album lookup fails', async ({ api, logger }) => {
+    api.on({ getAlbumsForAssets: () => ({ status: 500, json: { message: 'Server error', statusCode: 500 } }) });
+    const show = vi.spyOn(modalManager, 'show');
+
+    const result = await handleMarkPrivateAlbums(['asset-1']);
+
+    expect(result).toBe(false);
+    expect(show).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledWith(/\[handleError\].*500/);
   });
 });

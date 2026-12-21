@@ -16,6 +16,7 @@ import {
   getAlbumInfo,
   getAlbumMapMarkers,
   getAlbumStatistics,
+  getAlbumsForAssets,
   getAllAlbums,
   removeAssetFromAlbum,
   removeUserFromAlbum,
@@ -64,6 +65,13 @@ export const getAlbumsByAssetQuery = (assetId: string) =>
   queryOptions({
     queryKey: QueryKeys.albums({ assetId }),
     queryFn: ({ signal }) => getAllAlbums({ assetId }, { signal }),
+  });
+
+export const getAlbumsForAssetsQuery = (assetIds: string[]) =>
+  queryOptions({
+    queryKey: QueryKeys.albumsForAssets({ assetIds: [...assetIds].sort() }),
+    queryFn: ({ signal }) => getAlbumsForAssets({ albumsForAssetsDto: { assetIds } }, { signal }),
+    gcTime: 0,
   });
 
 export const getAlbumStatisticsQuery = () =>
