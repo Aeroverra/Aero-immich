@@ -10,6 +10,7 @@
     updateAssetTagsMutation,
     upsertTagsMutation,
   } from '#lib/queries/tag.query.ts';
+  import { removeAssetsLeavingView } from '#lib/services/tag.service.ts';
   import type { TagResponseDto } from '@immich/sdk';
   import { FormModal, modalManager, toastManager } from '@immich/ui';
   import { mdiTag } from '@mdi/js';
@@ -84,6 +85,7 @@
         if (untaggedCount) {
           toastManager.primary($t('removed_tagged_assets', { values: { count: untaggedCount } }));
         }
+        void removeAssetsLeavingView(assetIds, allTags, { addIds: tagIds, removeIds: untagIds });
         onClose(true);
       },
     });
