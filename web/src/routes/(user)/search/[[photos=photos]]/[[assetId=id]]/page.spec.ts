@@ -1,5 +1,6 @@
 import { QueryParameter } from '#lib/constants.ts';
 import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
 import { searchManager } from '#lib/managers/search-manager.svelte.ts';
 import { Route } from '#lib/route.ts';
 import type { App } from '#test/unit/app.ts';
@@ -513,4 +514,67 @@ test('ratings filter sets appropriate filters', async ({ data, router, render, s
   expect(searchManager.filter.rating).toBeNull();
   await none.click();
   expect(searchManager.filter.rating).toBeUndefined();
+});
+
+describe('private filter', () => {
+  afterEach(() => {
+    privateModeManager.enabled = false;
+  });
+
+  test('sends isPrivate true to searchAssets for only private', async ({ router, render, settle, api }) => {
+    privateModeManager.enabled = true;
+    await router.goto(Route.search({ originalFileName: 'IMG', isPrivate: true }));
+
+    await render(Page, load);
+    await settle();
+
+    expect(api.searchAssets).toHaveBeenCalledWith({
+      body: expect.objectContaining({ originalFileName: 'IMG', isPrivate: true }),
+    });
+  });
+
+  test('sends isPrivate false to searchAssets for not private', async ({ router, render, settle, api }) => {
+    privateModeManager.enabled = true;
+    await router.goto(Route.search({ originalFileName: 'IMG', isPrivate: false }));
+
+    await render(Page, load);
+    await settle();
+
+    expect(api.searchAssets).toHaveBeenCalledWith({ body: expect.objectContaining({ isPrivate: false }) });
+  });
+
+  test('sends isPrivate to searchSmart', async ({ data, router, render, settle, api }) => {
+    data.userConfig.machineLearning.enabled = true;
+    privateModeManager.enabled = true;
+    await router.goto(Route.search({ query: 'beach', isPrivate: true }));
+
+    await render(Page, load);
+    await settle();
+
+    expect(api.searchSmart).toHaveBeenCalledWith({
+      body: expect.objectContaining({ query: 'beach', isPrivate: true }),
+    });
+    expect(api.searchAssets).not.toHaveBeenCalled();
+  });
+
+  test('strips a private filter from the URL when opened with the mode off', async ({ router, render, settle }) => {
+    await router.goto(Route.search({ originalFileName: 'IMG', isPrivate: true }));
+
+    await render(Page, load);
+    await settle();
+
+    expect(submittedTerms(router)).toEqual({ originalFileName: 'IMG' });
+  });
+
+  test('drops the private filter when the mode turns off', async ({ router, render, settle }) => {
+    privateModeManager.enabled = true;
+    await router.goto(Route.search({ originalFileName: 'IMG', isPrivate: true }));
+    await render(Page, load);
+    await settle();
+
+    privateModeManager.enabled = false;
+    await settle();
+
+    expect(submittedTerms(router)).toEqual({ originalFileName: 'IMG' });
+  });
 });

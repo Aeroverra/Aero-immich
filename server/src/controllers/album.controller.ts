@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   AddUsersDto,
+  AlbumAddAssetsDto,
   AlbumResponseDto,
   AlbumStatisticsResponseDto,
   AlbumUserParamDto,
@@ -120,7 +121,7 @@ export class AlbumController {
   addAssetsToAlbum(
     @Auth() auth: AuthDto,
     @Param() { id }: UUIDParamDto,
-    @Body() dto: BulkIdsDto,
+    @Body() dto: AlbumAddAssetsDto,
   ): Promise<BulkIdResponseDto[]> {
     return this.service.addAssets(auth, id, dto);
   }

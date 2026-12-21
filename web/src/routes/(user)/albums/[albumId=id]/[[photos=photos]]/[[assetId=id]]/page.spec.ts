@@ -1,3 +1,4 @@
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
 import { getAlbumInfoQuery } from '#lib/queries/album.query.ts';
 import { queryClient } from '#lib/queries/client.ts';
 import { Route } from '#lib/route.ts';
@@ -258,4 +259,37 @@ test('leaves an album', async ({ data, router, render, settle, api, app }) => {
   await settle();
 
   expect(api.removeUserFromAlbum).toHaveBeenCalledWith({ params: { id: album.id, userId: data.user.id } });
+});
+
+describe('album page load', () => {
+  const loadEvent = (albumId: string) =>
+    ({ params: { albumId }, url: new URL(`http://localhost/albums/${albumId}`) }) as unknown as Parameters<
+      typeof load
+    >[0];
+
+  afterEach(() => {
+    privateModeManager.enabled = false;
+  });
+
+  test('redirects to the albums list when a hidden private album is requested with the mode off', async ({ api }) => {
+    const albumId = crypto.randomUUID();
+    api.on({ getAlbumInfo: () => ({ status: 400, json: { message: 'Bad Request', statusCode: 400 } }) });
+
+    await expect(load(loadEvent(albumId))).rejects.toMatchObject({ status: 307, location: Route.albums() });
+  });
+
+  test('surfaces other errors', async ({ api }) => {
+    const albumId = crypto.randomUUID();
+    api.on({ getAlbumInfo: () => ({ status: 404, json: { message: 'Not Found', statusCode: 404 } }) });
+
+    await expect(load(loadEvent(albumId))).rejects.toMatchObject({ status: 404 });
+  });
+
+  test('surfaces a 400 while the mode is on', async ({ api }) => {
+    const albumId = crypto.randomUUID();
+    privateModeManager.enabled = true;
+    api.on({ getAlbumInfo: () => ({ status: 400, json: { message: 'Bad Request', statusCode: 400 } }) });
+
+    await expect(load(loadEvent(albumId))).rejects.toMatchObject({ status: 400 });
+  });
 });

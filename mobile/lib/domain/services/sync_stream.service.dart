@@ -26,6 +26,7 @@ enum SyncMigrationTask {
   v20260128_ResetAssetV1, // Asset v2.5.0 has width and height information that were edited assets.
   v20260597_ResetAssetV1AssetV2, // Assets didn't include the uploadedAt column.
   v20260701_ResetAlbumsV1, // Album user migration dropped the owner. Sync fresh albums from the server to re-populate them.
+  v20261219_AeroResetPrivateMode, // Fork: rows synced before the local is_private column existed, sync them again.
 }
 
 class SyncStreamService {
@@ -141,6 +142,19 @@ class SyncStreamService {
       _logger.info("Running pre-sync task: v20260597_ResetAssetV1AssetV2");
       await _syncApiRepository.deleteSyncAck([SyncEntityType.assetV1, SyncEntityType.assetV2]);
       migrations.add(SyncMigrationTask.v20260597_ResetAssetV1AssetV2.name);
+    }
+
+    if (!migrations.contains(SyncMigrationTask.v20261219_AeroResetPrivateMode.name)) {
+      _logger.info("Running pre-sync task: v20261219_AeroResetPrivateMode");
+      await _syncApiRepository.deleteSyncAck([
+        SyncEntityType.assetV2,
+        SyncEntityType.partnerAssetV2,
+        SyncEntityType.albumAssetCreateV2,
+        SyncEntityType.albumAssetUpdateV2,
+        SyncEntityType.albumV2,
+        SyncEntityType.albumV3,
+      ]);
+      migrations.add(SyncMigrationTask.v20261219_AeroResetPrivateMode.name);
     }
   }
 

@@ -4,6 +4,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/memory.model.dart';
+import 'package:immich_mobile/domain/models/private_mode.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/user.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/memory.repository.dart';
@@ -34,6 +36,9 @@ void main() {
     return drift;
   }
 
+  Future<List<Memory>> memoryLane(String ownerId) =>
+      memoryRepository.getAll(ownerId, birthdaysFirst: true, privateFilter: any(named: 'privateFilter'));
+
   ProviderContainer makeContainer() {
     final container = ProviderContainer(
       overrides: [
@@ -45,11 +50,13 @@ void main() {
     return container;
   }
 
+  setUpAll(() => registerFallbackValue(PrivateModeFilter.off));
+
   setUp(() {
     memoryRepository = MockMemoryRepository();
     userService = MockUserService();
 
-    when(() => memoryRepository.getAll('user-1', birthdaysFirst: true)).thenAnswer((_) async => []);
+    when(() => memoryLane('user-1')).thenAnswer((_) async => []);
     when(() => memoryRepository.watchChanges()).thenAnswer((_) => const Stream.empty());
     when(() => userService.tryGetMyUser()).thenReturn(user());
     when(() => userService.watchMyUser()).thenAnswer((_) => const Stream.empty());
@@ -62,15 +69,15 @@ void main() {
         container.listen(memoryLaneProvider, (_, _) {});
         async.flushMicrotasks();
 
-        verify(() => memoryRepository.getAll('user-1', birthdaysFirst: true)).called(1);
+        verify(() => memoryLane('user-1')).called(1);
 
         async.elapse(const Duration(seconds: 4));
         async.flushMicrotasks();
-        verifyNever(() => memoryRepository.getAll('user-1', birthdaysFirst: true));
+        verifyNever(() => memoryLane('user-1'));
 
         async.elapse(const Duration(hours: 25));
         async.flushMicrotasks();
-        verify(() => memoryRepository.getAll('user-1', birthdaysFirst: true)).called(greaterThanOrEqualTo(1));
+        verify(() => memoryLane('user-1')).called(greaterThanOrEqualTo(1));
       });
     });
 
@@ -81,11 +88,11 @@ void main() {
         final container = makeContainer();
         container.listen(memoryLaneProvider, (_, _) {});
         async.flushMicrotasks();
-        verify(() => memoryRepository.getAll('user-1', birthdaysFirst: true)).called(1);
+        verify(() => memoryLane('user-1')).called(1);
 
         changes.add(null);
         async.elapse(Duration.zero);
-        verify(() => memoryRepository.getAll('user-1', birthdaysFirst: true)).called(1);
+        verify(() => memoryLane('user-1')).called(1);
         unawaited(changes.close());
       });
     });
@@ -95,13 +102,13 @@ void main() {
         final container = makeContainer();
         final subscription = container.listen(memoryLaneProvider, (_, _) {});
         async.flushMicrotasks();
-        verify(() => memoryRepository.getAll('user-1', birthdaysFirst: true)).called(1);
+        verify(() => memoryLane('user-1')).called(1);
 
         subscription.close();
         async.elapse(const Duration(hours: 25));
         async.flushMicrotasks();
 
-        verifyNever(() => memoryRepository.getAll('user-1', birthdaysFirst: true));
+        verifyNever(() => memoryLane('user-1'));
       });
     });
 
@@ -116,7 +123,7 @@ void main() {
         async.elapse(const Duration(hours: 25));
         async.flushMicrotasks();
 
-        verifyNever(() => memoryRepository.getAll(any(), birthdaysFirst: true));
+        verifyNever(() => memoryLane(any()));
       });
     });
   });

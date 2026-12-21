@@ -21,6 +21,11 @@ class SearchApiRepository extends ApiRepository {
         ? const Optional<List<String>>.absent()
         : Optional.present(filter.tags!.map((tag) => tag.id).toList());
 
+    // Absent = every asset the session may see, an explicit value is only accepted while private mode is on
+    final Optional<bool?> isPrivate = filter.private.isPrivate == null
+        ? const Optional.absent()
+        : Optional.present(filter.private.isPrivate);
+
     if ((filter.context != null && filter.context!.isNotEmpty) ||
         (filter.assetId != null && filter.assetId!.isNotEmpty)) {
       return _api.searchSmart(
@@ -45,6 +50,7 @@ class SearchApiRepository extends ApiRepository {
           rating: filter.rating.rating.toOptional(),
           isFavorite: filter.display.isFavorite ? const Optional.present(true) : const Optional.absent(),
           isNotInAlbum: filter.display.isNotInAlbum ? const Optional.present(true) : const Optional.absent(),
+          isPrivate: isPrivate,
           personIds: Optional.present(filter.people.map((e) => e.id).toList()),
           tagIds: tagIds,
           type: type == null ? const Optional.absent() : Optional.present(type),
@@ -76,6 +82,7 @@ class SearchApiRepository extends ApiRepository {
         rating: filter.rating.rating.toOptional(),
         isFavorite: filter.display.isFavorite ? const Optional.present(true) : const Optional.absent(),
         isNotInAlbum: filter.display.isNotInAlbum ? const Optional.present(true) : const Optional.absent(),
+        isPrivate: isPrivate,
         personIds: Optional.present(filter.people.map((e) => e.id).toList()),
         tagIds: tagIds,
         type: type == null ? const Optional.absent() : Optional.present(type),

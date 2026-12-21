@@ -51,6 +51,7 @@ import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { PersonUserTable } from 'src/schema/tables/person-user.table.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobItem, JobOf } from 'src/types.js';
+import { isPrivateMode, toPrivateScope } from 'src/utils/access.js';
 import { getDimensions, getMyPartnerIds } from 'src/utils/asset.util.js';
 import { ImmichFileResponse } from 'src/utils/file.js';
 import { isHttpException } from 'src/utils/logger.js';
@@ -74,13 +75,18 @@ export class PersonService extends BaseService {
       userId: auth.user.id,
       repository: this.partnerRepository,
     });
-    const { items, hasNextPage, total, hidden } = await this.personRepository.getAllForUser(pagination, auth.user.id, {
-      withHidden,
-      partnerIds,
-      closestFaceAssetId: closestAssetId,
-      closestPersonId,
-      ...filters,
-    });
+    const { items, hasNextPage, total, hidden } = await this.personRepository.getAllForUser(
+      pagination,
+      auth.user.id,
+      toPrivateScope(auth),
+      {
+        withHidden,
+        partnerIds,
+        closestFaceAssetId: closestAssetId,
+        closestPersonId,
+        ...filters,
+      },
+    );
 
     return {
       people: items.map((person) => mapPerson(person)),
@@ -224,7 +230,11 @@ export class PersonService extends BaseService {
       userId: auth.user.id,
       repository: this.partnerRepository,
     });
-    return this.personRepository.getStatistics(personGroupId, { ownerId: auth.user.id, partnerIds });
+    return this.personRepository.getStatistics(
+      personGroupId,
+      { ownerId: auth.user.id, partnerIds },
+      toPrivateScope(auth),
+    );
   }
 
   async getThumbnail(auth: AuthDto, personGroupId: string): Promise<ImmichFileResponse> {
@@ -234,7 +244,13 @@ export class PersonService extends BaseService {
       ids: [{ personGroupId, ownerId: auth.user.id }],
     });
     const personGroup = await this.personRepository.getForThumbnail({ ownerId: auth.user.id, personGroupId });
-    const thumbnailPath = personGroup?.thumbnailPath || personGroup?.sharedThumbnailPath;
+    // a feature photo cut from a private asset behaves like a missing thumbnail outside private mode
+    const isOwnThumbnailHidden =
+      !!personGroup?.thumbnailPath &&
+      !isPrivateMode(auth) &&
+      (await this.personRepository.isCoverAssetPrivate({ ownerId: auth.user.id, personGroupId }));
+    const thumbnailPath =
+      (isOwnThumbnailHidden ? undefined : personGroup?.thumbnailPath) || personGroup?.sharedThumbnailPath;
     if (!thumbnailPath) {
       throw new NotFoundException();
     }

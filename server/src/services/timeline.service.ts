@@ -4,7 +4,7 @@ import { TimeBucketAssetDto, TimeBucketDto, TimeBucketsResponseDto } from 'src/d
 import { AssetVisibility, Permission } from 'src/enum.js';
 import { TimeBucketOptions } from 'src/repositories/asset.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { requireElevatedPermission } from 'src/utils/access.js';
+import { requireElevatedPermission, requirePrivateMode } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
 
 @Injectable()
@@ -49,6 +49,10 @@ export class TimelineService extends BaseService {
       requireElevatedPermission(auth);
     }
 
+    if (dto.isPrivate) {
+      requirePrivateMode(auth);
+    }
+
     if (dto.albumId) {
       await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [dto.albumId] });
     } else {
@@ -66,6 +70,13 @@ export class TimelineService extends BaseService {
         throw new BadRequestException(
           'Only non-archived, non-trashed, non-favorited, non-locked assets can be requested for other users',
         );
+      }
+      // private assets are personal: never another user's, never mixed with partners
+      if (dto.isPrivate && dto.userId !== auth.user.id) {
+        throw new BadRequestException("You may not access another user's private timeline");
+      }
+      if (dto.isPrivate) {
+        throw new BadRequestException('withPartners is not supported for private assets');
       }
     }
 

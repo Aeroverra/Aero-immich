@@ -12,9 +12,10 @@
     onClose: () => void;
     albumId?: string;
     assetIds?: string[];
+    hasPrivate?: boolean;
   }
 
-  let { onClose, albumId, assetIds }: Props = $props();
+  let { onClose, albumId, assetIds, hasPrivate = false }: Props = $props();
 
   let description = $state('');
   let allowDownload = $state(true);
@@ -38,8 +39,15 @@
       allowDownload,
       showMetadata,
       slug: slug.trim() || null,
+      // the user acknowledges in the dialog below that the link exposes private assets
+      confirmPrivate: hasPrivate || undefined,
     };
     await executeMutation(createSharedLinkMutation, [{ sharedLinkCreateDto }], {
+      confirm: hasPrivate && {
+        title: $t('private_mode'),
+        prompt: albumId ? $t('share_private_album_confirmation') : $t('share_private_assets_confirmation'),
+        confirmText: $t('create_link'),
+      },
       onSuccess: (sharedLink) => {
         onClose();
         void showSharedLinkQrCode(sharedLink);

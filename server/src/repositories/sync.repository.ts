@@ -199,6 +199,7 @@ class AlbumSync extends BaseSync {
         'album.isActivityEnabled',
         'album.isPinned',
         'album.order',
+        'album.isPrivate',
         'album.updateId',
       ])
       .stream();

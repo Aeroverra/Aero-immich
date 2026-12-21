@@ -4,6 +4,7 @@ import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
 import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
 import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
 import AssetAddToAlbumModal from '#lib/modals/AssetAddToAlbumModal.svelte';
 import AssetDeleteConfirmModal from '#lib/modals/AssetDeleteConfirmModal.svelte';
@@ -25,6 +26,7 @@ import { executeMutation, queryClient, readPreloadedQuery, type ConfirmOptions }
 import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
 import { restoreAssetsMutation } from '#lib/queries/trash.query.ts';
 import { Route } from '#lib/route.ts';
+import { handleMarkPrivateAlbums } from '#lib/services/private-mode.service.ts';
 import { showDeleteModal } from '#lib/stores/preferences.store.ts';
 import { SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
 import type { LatLng } from '#lib/types.ts';
@@ -88,6 +90,7 @@ import { get } from 'svelte/store';
 export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseDto) => {
   const assetIds = assetMultiSelectManager.assets.map((asset) => asset.id);
   const ownedAssets = assetMultiSelectManager.ownedAssets;
+  const hasPrivate = assetMultiSelectManager.assets.some((asset) => asset.isPrivate);
   const isAlbumOwner = album?.albumUsers[0].user.id === authManager.user.id;
 
   const onAction = async (name: AssetJobName) => {
@@ -99,7 +102,7 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     title: $t('add_to_album'),
     icon: mdiPlus,
     shortcuts: [{ key: 'l' }],
-    onAction: () => modalManager.show(AssetAddToAlbumModal, { assetIds }),
+    onAction: () => modalManager.show(AssetAddToAlbumModal, { assetIds, hasPrivate }),
   };
 
   const Archive: ActionItem = {
@@ -165,7 +168,7 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
   const CreateSharedLink: ActionItem = {
     title: $t('share'),
     icon: mdiShareVariantOutline,
-    onAction: () => modalManager.show(SharedLinkCreateModal, { assetIds }),
+    onAction: () => modalManager.show(SharedLinkCreateModal, { assetIds, hasPrivate }),
   };
 
   const Favorite: ActionItem = {
@@ -173,6 +176,21 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     icon: mdiHeartOutline,
     $if: () => assetMultiSelectManager.isAllUserOwned && !assetMultiSelectManager.isAllFavorite,
     onAction: () => handleFavoriteAssets(ownedAssets, true),
+  };
+
+  // both can show at once for a mixed selection; unmarking only makes sense while private assets are visible
+  const MarkPrivate: ActionItem = {
+    title: $t('mark_private'),
+    icon: mdiLockOutline,
+    $if: () => assetMultiSelectManager.hasNonPrivate,
+    onAction: () => handleSetPrivateAssets(ownedAssets, true),
+  };
+
+  const UnmarkPrivate: ActionItem = {
+    title: $t('unmark_private'),
+    icon: mdiLockOpenVariantOutline,
+    $if: () => privateModeManager.enabled && assetMultiSelectManager.hasPrivate,
+    onAction: () => handleSetPrivateAssets(ownedAssets, false),
   };
 
   const RemoveFromAlbum: ActionItem = {
@@ -243,6 +261,8 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     ChangeLocation,
     CreateSharedLink,
     Favorite,
+    MarkPrivate,
+    UnmarkPrivate,
     RemoveFromAlbum,
     Tag,
     Unarchive,
@@ -271,7 +291,7 @@ export const getAssetActions = (
     title: $t('share'),
     icon: mdiShareVariantOutline,
     $if: () => !!(authUser && !asset.isTrashed && asset.visibility !== AssetVisibility.Locked),
-    onAction: () => modalManager.show(SharedLinkCreateModal, { assetIds: [asset.id] }),
+    onAction: () => modalManager.show(SharedLinkCreateModal, { assetIds: [asset.id], hasPrivate: asset.isPrivate }),
   };
 
   const Download: ActionItem = {
@@ -348,7 +368,7 @@ export const getAssetActions = (
     icon: mdiPlus,
     shortcuts: [{ key: 'l' }],
     $if: () => asset.visibility !== AssetVisibility.Locked && !asset.isTrashed,
-    onAction: () => modalManager.show(AssetAddToAlbumModal, { assetIds: [asset.id] }),
+    onAction: () => modalManager.show(AssetAddToAlbumModal, { assetIds: [asset.id], hasPrivate: asset.isPrivate }),
   };
 
   const RemoveFromAlbum: ActionItem = {
@@ -467,6 +487,20 @@ export const getAssetActions = (
     shortcuts: [{ key: 'a', shift: true }],
   };
 
+  const MarkPrivate: ActionItem = {
+    title: $t('mark_private'),
+    icon: mdiLockOutline,
+    $if: () => !sharedLink && isOwner && !asset.isPrivate,
+    onAction: () => handleSetPrivate(asset, true),
+  };
+
+  const UnmarkPrivate: ActionItem = {
+    title: $t('unmark_private'),
+    icon: mdiLockOpenVariantOutline,
+    $if: () => !sharedLink && isOwner && asset.isPrivate,
+    onAction: () => handleSetPrivate(asset, false),
+  };
+
   const Lock: ActionItem = {
     title: $t('move_to_locked_folder'),
     icon: mdiLockOutline,
@@ -554,6 +588,8 @@ export const getAssetActions = (
     Restore,
     Archive,
     Unarchive,
+    MarkPrivate,
+    UnmarkPrivate,
     Lock,
     Unlock,
     SetProfilePicture,
@@ -745,6 +781,65 @@ const handleToggleLocked = async (asset: AssetResponseDto) => {
   await executeMutation(
     () => updateAssetsMutation({ error: { toast: 'errors.unable_to_save_settings' } }),
     [{ assetBulkUpdateDto: { ids: [asset.id], visibility } }],
+  );
+};
+
+const handleSetPrivate = async (asset: AssetResponseDto, isPrivate: boolean) => {
+  // the albums holding this asset turn private with it, the user decides what happens to them first
+  if (isPrivate && !(await handleMarkPrivateAlbums([asset.id]))) {
+    return;
+  }
+
+  // while the mode is off the asset disappears from the view, so move on to the next one first
+  // (same flow as moving an asset to the locked folder)
+  if (isPrivate && !privateModeManager.enabled) {
+    assetViewerManager.emit('AssetLeave', { asset, reason: 'private' });
+  }
+
+  const $t = await getFormatter();
+  await executeMutation(
+    () => updateAssetMutation({ error: { toast: 'errors.unable_to_update_private', values: { private: isPrivate } } }),
+    [{ id: asset.id, updateAssetDto: { isPrivate } }],
+    {
+      onSuccess: () =>
+        toastManager.primary(
+          isPrivate ? $t('marked_private', { values: { count: 1 } }) : $t('unmarked_private', { values: { count: 1 } }),
+        ),
+    },
+  );
+};
+
+export const handleSetPrivateAssets = async (selectedAssets: TimelineAsset[], isPrivate: boolean) => {
+  const assets = selectedAssets.filter((asset) => asset.isPrivate !== isPrivate);
+  const ids = assets.map((asset) => asset.id);
+  if (ids.length === 0) {
+    assetMultiSelectManager.clear();
+    return;
+  }
+
+  // the albums holding these assets turn private with them, the user decides what happens to them first
+  if (isPrivate && !(await handleMarkPrivateAlbums(ids))) {
+    return;
+  }
+
+  const $t = await getFormatter();
+  // the timeline drops the assets (marked while the mode is off) or updates them through the AssetsUpdate event
+  await executeMutation(
+    () => updateAssetsMutation({ error: { toast: 'errors.unable_to_update_private', values: { private: isPrivate } } }),
+    [{ assetBulkUpdateDto: { ids, isPrivate } }],
+    {
+      onSuccess: () => {
+        for (const asset of assets) {
+          asset.isPrivate = isPrivate;
+        }
+        assetMultiSelectManager.clear();
+        toastManager.primary(
+          isPrivate
+            ? $t('marked_private', { values: { count: ids.length } })
+            : $t('unmarked_private', { values: { count: ids.length } }),
+        );
+      },
+    },
   );
 };
 

@@ -48,6 +48,8 @@ export type Events = {
   SessionLocked: [];
   SessionDelete: [];
 
+  PrivateModeChange: [boolean];
+
   ReleaseEvent: [ReleaseEventV1];
 
   WebsocketConnect: [];
