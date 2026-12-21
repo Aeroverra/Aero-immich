@@ -582,6 +582,75 @@ describe(PersonService.name, () => {
         expect.objectContaining({ id: face.id }),
       ]);
     });
+
+    it('should keep the candidates and the date of the last detection that looked for turned faces', async () => {
+      const { sut, ctx } = setup(await getKyselyDB());
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, width: 400, height: 200 });
+      await ctx.newExif({ assetId: asset.id, exifImageWidth: 400, exifImageHeight: 200 });
+      await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: 'preview.jpg' });
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+      const faces = [{ boundingBox: { x1: 10, y1: 20, x2: 30, y2: 60 }, embedding: newEmbedding(), score: 0.65 }];
+      const candidate = {
+        boundingBox: { x1: 200, y1: 20, x2: 260, y2: 90 },
+        score: 0.5,
+        landmarks: [
+          [250, 70],
+          [210, 70],
+          [230, 55],
+          [245, 35],
+          [215, 35],
+        ] as [number, number][],
+        angle: 180,
+      };
+      const detectFaces = ctx.getMock(MachineLearningRepository).detectFaces;
+      const candidates = () =>
+        ctx.database
+          .selectFrom('asset_face_candidate')
+          .select(['boundingBoxX1', 'boundingBoxY2', 'imageWidth', 'score', 'angle', 'landmarks'])
+          .where('assetId', '=', asset.id)
+          .execute();
+      const checkedAt = async () => {
+        const status = await ctx.database
+          .selectFrom('asset_job_status')
+          .select('facesRotationCheckedAt')
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow();
+        return status.facesRotationCheckedAt;
+      };
+
+      detectFaces.mockResolvedValue({ imageWidth: 400, imageHeight: 200, faces, candidates: [candidate] });
+      await sut.handleDetectFaces({ id: asset.id });
+
+      await expect(sut.getFacesById(factory.auth({ user }), { id: asset.id })).resolves.toHaveLength(1);
+      await expect(candidates()).resolves.toEqual([
+        {
+          boundingBoxX1: 200,
+          boundingBoxY2: 90,
+          imageWidth: 400,
+          score: 0.5,
+          angle: 180,
+          landmarks: [250, 70, 210, 70, 230, 55, 245, 35, 215, 35],
+        },
+      ]);
+      const checked = await checkedAt();
+      expect(checked).toEqual(expect.any(Date));
+
+      detectFaces.mockResolvedValue({ imageWidth: 400, imageHeight: 200, faces, candidates: [] });
+      await sut.handleDetectFaces({ id: asset.id });
+
+      await expect(candidates()).resolves.toEqual([]);
+      await expect(checkedAt()).resolves.toEqual(expect.any(Date));
+
+      // a service that does not look for turned faces answers the faces alone
+      detectFaces.mockResolvedValue({ imageWidth: 400, imageHeight: 200, faces: [] });
+      await sut.handleDetectFaces({ id: asset.id });
+
+      await expect(sut.getFacesById(factory.auth({ user }), { id: asset.id })).resolves.toEqual([]);
+      await expect(checkedAt()).resolves.toBeNull();
+      const missing = await Array.fromAsync(ctx.get(AssetJobRepository).streamForDetectFacesJob(false, true));
+      expect(missing).toContainEqual({ id: asset.id });
+    });
   });
 
   describe('handleQueueRecognizeFaces', () => {

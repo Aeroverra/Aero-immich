@@ -246,7 +246,14 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
       maxYawChange: 15,
       maxSmileChange: 0.4,
     },
-    facialRecognition: { enabled: true, modelName: 'buffalo_l', minScore: 0.7, maxDistance: 0.5, minFaces: 3 },
+    facialRecognition: {
+      enabled: true,
+      modelName: 'buffalo_l',
+      minScore: 0.7,
+      maxDistance: 0.5,
+      minFaces: 3,
+      rotationRetry: { enabled: true, minScore: 0.6, minCandidateScore: 0.2 },
+    },
     personSuggestions: { enabled: true, minScore: 0.35 },
     faceAttributes: { enabled: true, modelName: 'face_landmarker' },
     ocr: {

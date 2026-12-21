@@ -352,6 +352,27 @@ const AdminConfigSchemaWithVisibility = z
             .min(1)
             .describe('Minimum number of faces required for recognition')
             .meta({ visibility: User }),
+          rotationRetry: z
+            .object({
+              enabled: z
+                .boolean()
+                .describe(
+                  'Whether a face that is not upright is detected again in an image turned to bring it upright',
+                ),
+              minScore: z
+                .number()
+                .min(0.1)
+                .max(1)
+                .describe('Minimum confidence score for a face detected in a turned image')
+                .meta({ format: 'double' }),
+              minCandidateScore: z
+                .number()
+                .min(0.05)
+                .max(1)
+                .describe('Minimum confidence score of a face for the image to be turned for it')
+                .meta({ format: 'double' }),
+            })
+            .meta({ id: 'AdminConfigFaceRotationRetryDto' }),
         }).meta({ id: 'AdminConfigFacialRecognitionDto' }),
         personSuggestions: AdminConfigMachineLearningTaskSchema.extend({
           minScore: z
@@ -927,6 +948,11 @@ export const defaults = Object.freeze<SystemConfig>({
       minScore: 0.7,
       maxDistance: 0.5,
       minFaces: 3,
+      rotationRetry: {
+        enabled: true,
+        minScore: 0.6,
+        minCandidateScore: 0.2,
+      },
     },
     personSuggestions: {
       enabled: true,

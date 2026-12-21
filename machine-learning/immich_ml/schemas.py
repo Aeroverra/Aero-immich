@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal, Protocol, TypeAlias
 import numpy as np
 import numpy.typing as npt
 from pydantic import ConfigDict, Field
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 
 
 class StrEnum(str, Enum):
@@ -116,10 +116,20 @@ class ModelSession(Protocol):
     def warm(self) -> None: ...
 
 
+class FaceCandidates(TypedDict):
+    """Faces the detector saw but did not accept, each as it was last seen and how far the image was turned for it."""
+
+    boxes: npt.NDArray[np.float32]
+    scores: npt.NDArray[np.float32]
+    landmarks: npt.NDArray[np.float32]
+    angles: npt.NDArray[np.float32]
+
+
 class FaceDetectionOutput(TypedDict):
     boxes: npt.NDArray[np.float32]
     scores: npt.NDArray[np.float32]
     landmarks: npt.NDArray[np.float32]
+    candidates: NotRequired[FaceCandidates]
 
 
 class DetectedFace(TypedDict):
@@ -128,7 +138,19 @@ class DetectedFace(TypedDict):
     score: float
 
 
-FacialRecognitionOutput = list[DetectedFace]
+class FaceCandidate(TypedDict):
+    boundingBox: BoundingBox
+    score: float
+    landmarks: npt.NDArray[np.float32]
+    angle: float
+
+
+class FacesWithCandidates(TypedDict):
+    faces: list[DetectedFace]
+    candidates: list[FaceCandidate]
+
+
+FacialRecognitionOutput = list[DetectedFace] | FacesWithCandidates
 
 
 class FaceAttributesBox(TypedDict):
@@ -190,8 +212,15 @@ class TextualOptions(Options):
 
 
 @dataclass(frozen=True)
+class RotationRetryOptions(Options):
+    min_score: Annotated[float, Field(alias="minScore")] = 0.6
+    min_candidate_score: Annotated[float, Field(alias="minCandidateScore")] = 0.2
+
+
+@dataclass(frozen=True)
 class FaceDetectionOptions(Options):
     min_score: Annotated[float, Field(alias="minScore")] = 0.7
+    rotation_retry: Annotated[RotationRetryOptions | None, Field(alias="rotationRetry")] = None
 
 
 @dataclass(frozen=True)

@@ -654,7 +654,8 @@ export class PersonService extends BaseService {
       await this.vacuum('asset_face', 'person', 'face_search');
     }
 
-    for await (const assets of batched(this.assetJobRepository.streamForDetectFacesJob(force))) {
+    const { rotationRetry } = machineLearning.facialRecognition;
+    for await (const assets of batched(this.assetJobRepository.streamForDetectFacesJob(force, rotationRetry.enabled))) {
       await this.jobRepository.queueAll(
         assets.map((asset) => ({ name: JobName.AssetDetectFaces, data: { id: asset.id } })),
       );
@@ -689,7 +690,7 @@ export class PersonService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    const { imageHeight, imageWidth, faces } = await this.machineLearningRepository.detectFaces(
+    const { imageHeight, imageWidth, faces, candidates } = await this.machineLearningRepository.detectFaces(
       previewFile.path,
       machineLearning.facialRecognition,
     );
@@ -755,7 +756,32 @@ export class PersonService extends BaseService {
       this.logger.log(`Added ${embeddings.length} face embeddings for asset ${id}`);
     }
 
-    await this.assetRepository.upsertJobStatus({ assetId: asset.id, facesRecognizedAt: new Date() });
+    // only a machine learning service that turns the image for faces that are not upright answers candidates
+    // a candidate is kept in the coordinates of the image it was seen in, which an edit does not share with the asset
+    const kept = candidates && edits.length === 0 ? candidates : [];
+    await this.personRepository.replaceFaceCandidates(
+      asset.id,
+      kept.map(({ boundingBox, score, landmarks, angle }) => ({
+        assetId: asset.id,
+        imageWidth,
+        imageHeight,
+        boundingBoxX1: Math.round(boundingBox.x1),
+        boundingBoxY1: Math.round(boundingBox.y1),
+        boundingBoxX2: Math.round(boundingBox.x2),
+        boundingBoxY2: Math.round(boundingBox.y2),
+        score,
+        landmarks: landmarks.flat(),
+        angle,
+      })),
+    );
+
+    // a detection that did not look for turned faces has removed the ones an earlier detection found by turning
+    const now = new Date();
+    await this.assetRepository.upsertJobStatus({
+      assetId: asset.id,
+      facesRecognizedAt: now,
+      facesRotationCheckedAt: candidates ? now : null,
+    });
 
     return JobStatus.Success;
   }
