@@ -4,6 +4,20 @@ import { expect, test } from '#test/medium/fixtures.ts';
 import { SharedLinkType } from '@immich/sdk';
 
 test.describe('detail panel', () => {
+  test('shows the Google Photos upload date and when the import reached Immich', async ({ page, data, app }) => {
+    const asset = factory.asset({ createdAt: '2026-09-20T12:00:00.000Z', uploadedAt: '2019-03-10T12:30:00.000Z' });
+    data.addAssets(asset);
+    await page.goto(Route.viewAsset({ id: asset.id }));
+    await app.viewer.waitForAsset(asset);
+
+    await app.viewer.infoButton.click();
+
+    const uploaded = page.getByTestId('detail-panel-upload-date');
+    await expect(uploaded).toContainText('Mar 10, 2019');
+    // i18n renders keys here: the second line is the day the import reached Immich
+    await expect(uploaded).toContainText('added_to_immich_date');
+  });
+
   test('description edits persist after closing and reopening the panel', async ({ page, data, api, app }) => {
     const asset = factory.asset();
     data.addAssets(asset);
