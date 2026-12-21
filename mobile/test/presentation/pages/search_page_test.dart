@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/search.service.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
+import 'package:immich_mobile/presentation/pages/search/paginated_search.provider.dart';
 import 'package:immich_mobile/presentation/pages/search/search.page.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/search.provider.dart';
 import 'package:immich_mobile/providers/private_mode.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
@@ -43,7 +45,7 @@ void main() {
         camera: SearchCameraFilter(),
         date: SearchDateFilter(),
         rating: SearchRatingFilter(),
-        display: SearchDisplayFilters(isNotInAlbum: false, isArchive: false, isFavorite: false),
+        display: SearchDisplayFilters(isNotInAlbum: false, isArchive: false, isFavorite: false, hasNoTags: false),
         mediaType: AssetType.other,
       ),
     );
@@ -117,10 +119,18 @@ void main() {
           privateModeProvider.overrideWith(
             (ref) => privateMode = _TestPrivateModeNotifier(ref, enabled: privateModeEnabled),
           ),
-          // the context pins the state to a value, follow the notifier so it can be flipped
-          isPrivateModeProvider.overrideWith((ref) => ref.watch(privateModeProvider)),
+          // the context pins the state to a value, follow the notifier so it can be flipped. Pushed from a listener,
+          // as a watch in this nested scope would only recompute while the scope rebuilds, where the page's reaction
+          // (clearing the search) may not modify providers
+          isPrivateModeProvider.overrideWith((ref) {
+            ref.listen(privateModeProvider, (_, enabled) => ref.state = enabled);
+            return ref.read(privateModeProvider);
+          }),
           serverInfoProvider.overrideWith((ref) => ServerInfoNotifier(context.service.serverInfo)),
           searchServiceProvider.overrideWithValue(searchService),
+          paginatedSearchProvider.overrideWith(
+            (ref) => PaginatedSearchNotifier(searchService, ref.watch(driftProvider).remoteAssetRepository),
+          ),
         ],
       );
     }
