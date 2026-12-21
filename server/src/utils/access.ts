@@ -3,8 +3,9 @@ import { AuthSharedLink } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
 import { AlbumUserRole, Permission } from 'src/enum.js';
-import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AccessRepository, type AssetAccessOptions } from 'src/repositories/access.repository.js';
 import { PersonId } from 'src/repositories/person.repository.js';
+import { PrivateScope } from 'src/utils/database.js';
 
 export type GrantedRequest = {
   requested: Permission[];
@@ -109,7 +110,8 @@ export const requireLivePhotoAccess = async (access: AccessRepository, auth: Aut
   const ids = new Set([livePhotoVideoId]);
   const [linked, owned] = await Promise.all([
     access.asset.checkSharedLinkAccess(auth.sharedLink.id, ids),
-    access.asset.checkOwnerAccess(auth.user.id, ids, false),
+    // the shared link already bounds the asset, and links may carry private assets
+    access.asset.checkOwnerAccess(auth.user.id, ids, { hasElevatedPermission: false, privateMode: true }),
   ]);
   if (!linked.intersection(owned).has(livePhotoVideoId)) {
     throw new BadRequestException(`Not found or no ${Permission.AssetUpdate} permission`);
@@ -172,13 +174,18 @@ const checkSharedLinkAccess = async (
   }
 };
 
+const toAssetAccessOptions = (auth: AuthDto): AssetAccessOptions => ({
+  hasElevatedPermission: !!auth.session?.hasElevatedPermission,
+  privateMode: isPrivateMode(auth),
+});
+
 const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRequest): Promise<Set<string>> => {
   const { auth, permission, ids } = request;
 
   switch (permission) {
     // uses album id
     case Permission.ActivityCreate: {
-      return await access.activity.checkCreateAccess(auth.user.id, ids);
+      return await access.activity.checkCreateAccess(auth.user.id, ids, isPrivateMode(auth));
     }
 
     // uses activity id
@@ -189,8 +196,8 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.AssetRead: {
-      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
-      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner));
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
+      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner), isPrivateMode(auth));
       const isPartner = await access.asset.checkPartnerAccess(
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
@@ -199,8 +206,11 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.AssetShare: {
-      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, false);
-      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner));
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, {
+        hasElevatedPermission: false,
+        privateMode: isPrivateMode(auth),
+      });
+      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner), isPrivateMode(auth));
       const isPartner = await access.asset.checkPartnerAccess(
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
@@ -209,12 +219,12 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.AssetFileDownload: {
-      return access.assetFile.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      return access.assetFile.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AssetView: {
-      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
-      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner));
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
+      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner), isPrivateMode(auth));
       const isPartner = await access.asset.checkPartnerAccess(
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
@@ -223,8 +233,8 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.AssetDownload: {
-      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
-      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner));
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
+      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner), isPrivateMode(auth));
       const isPartner = await access.asset.checkPartnerAccess(
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
@@ -233,94 +243,100 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.AssetUpdate: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      return await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AssetDelete: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      return await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AssetCopy: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      return await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AssetEditGet: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      return await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AssetEditCreate: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      return await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AssetEditDelete: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      return await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AssetFileRead:
     case Permission.AssetFileDelete: {
-      return await access.assetFile.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      return await access.assetFile.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AlbumRead: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
+      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
       const isShared = await access.album.checkSharedAlbumAccess(
         auth.user.id,
         ids.difference(isOwner),
         AlbumUserRole.Viewer,
+        isPrivateMode(auth),
       );
       return isOwner.union(isShared);
     }
 
     case Permission.AlbumAssetCreate: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
+      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
       const isShared = await access.album.checkSharedAlbumAccess(
         auth.user.id,
         ids.difference(isOwner),
         AlbumUserRole.Editor,
+        isPrivateMode(auth),
       );
       return isOwner.union(isShared);
     }
 
     case Permission.AlbumUpdate: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
+      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
       const isShared = await access.album.checkSharedAlbumAccess(
         auth.user.id,
         ids.difference(isOwner),
         AlbumUserRole.Editor,
+        isPrivateMode(auth),
       );
       return isOwner.union(isShared);
     }
 
     case Permission.AlbumDelete: {
-      return await access.album.checkOwnerAccess(auth.user.id, ids);
+      return await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
     }
 
     case Permission.AlbumShare: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
+      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
       const isShared = await access.album.checkSharedAlbumAccess(
         auth.user.id,
         ids.difference(isOwner),
         AlbumUserRole.Editor,
+        isPrivateMode(auth),
       );
       return isOwner.union(isShared);
     }
 
     case Permission.AlbumDownload: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
+      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
       const isShared = await access.album.checkSharedAlbumAccess(
         auth.user.id,
         ids.difference(isOwner),
         AlbumUserRole.Viewer,
+        isPrivateMode(auth),
       );
       return isOwner.union(isShared);
     }
 
     case Permission.AlbumAssetDelete: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
+      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
       const isShared = await access.album.checkSharedAlbumAccess(
         auth.user.id,
         ids.difference(isOwner),
         AlbumUserRole.Editor,
+        isPrivateMode(auth),
       );
       return isOwner.union(isShared);
     }
@@ -461,3 +477,21 @@ export const requireElevatedPermission = (auth: AuthDto) => {
     throw new UnauthorizedException('Elevated permission is required');
   }
 };
+
+export const requirePrivateMode = (auth: AuthDto) => {
+  if (!isPrivateMode(auth)) {
+    throw new UnauthorizedException('Private mode is required');
+  }
+};
+
+/**
+ * Private mode is unlocked per session with the PIN code. An API key has no session, so it only gets the same
+ * access when it was explicitly granted `privateMode.access`; `all` does not include it.
+ */
+export const isPrivateMode = (auth: AuthDto) =>
+  !!auth.session?.privateMode || !!auth.apiKey?.permissions.includes(Permission.PrivateModeAccess);
+
+export const toPrivateScope = (auth: AuthDto): PrivateScope => ({
+  privateMode: isPrivateMode(auth),
+  userId: auth.user.id,
+});

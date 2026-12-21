@@ -41,7 +41,7 @@ import {
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobItem, JobOf } from 'src/types.js';
-import { requireElevatedPermission } from 'src/utils/access.js';
+import { requireElevatedPermission, requirePrivateMode, toPrivateScope } from 'src/utils/access.js';
 import {
   getAssetFiles,
   getDimensions,
@@ -50,7 +50,7 @@ import {
   onBeforeLink,
   onBeforeUnlink,
 } from 'src/utils/asset.util.js';
-import { updateLockedColumns } from 'src/utils/database.js';
+import { updateLockedColumns, type PrivateScope } from 'src/utils/database.js';
 import { extractTimeZone } from 'src/utils/date.js';
 import { batched, findOrFail } from 'src/utils/misc.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
@@ -62,21 +62,36 @@ export class AssetService extends BaseService {
       requireElevatedPermission(auth);
     }
 
-    const stats = await this.assetRepository.getStatistics(auth.user.id, dto);
+    if (dto.isPrivate) {
+      requirePrivateMode(auth);
+    }
+
+    const stats = await this.assetRepository.getStatistics(auth.user.id, dto, toPrivateScope(auth));
     return mapStats(stats);
   }
 
   async get(auth: AuthDto, id: string): Promise<AssetResponseDto | SanitizedAssetResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
+    return this.getResponse(auth, id, toPrivateScope(auth));
+  }
 
-    const asset = await this.assetRepository.getById(id, {
-      exifInfo: true,
-      owner: true,
-      faces: { person: true, viewingUserId: auth.user.id },
-      stack: { assets: true },
-      edits: true,
-      tags: true,
-    });
+  private async getResponse(
+    auth: AuthDto,
+    id: string,
+    scope: PrivateScope,
+  ): Promise<AssetResponseDto | SanitizedAssetResponseDto> {
+    const asset = await this.assetRepository.getById(
+      id,
+      {
+        exifInfo: true,
+        owner: true,
+        faces: { person: true, viewingUserId: auth.user.id },
+        stack: { assets: true },
+        edits: true,
+        tags: true,
+      },
+      scope,
+    );
 
     if (!asset) {
       throw new BadRequestException('Asset not found');
@@ -90,6 +105,8 @@ export class AssetService extends BaseService {
 
     const { description, dateTimeOriginal, latitude, longitude, rating, ...rest } = dto;
     const repos = { asset: this.assetRepository, event: this.eventRepository };
+    const stackMemberIds =
+      rest.isPrivate === undefined ? [] : await this.getStackMembersToFlag(auth, [id], rest.isPrivate);
 
     let previousMotion: { id: string } | null = null;
     if (rest.livePhotoVideoId) {
@@ -106,6 +123,14 @@ export class AssetService extends BaseService {
 
     const asset = await this.assetRepository.update({ id, ...rest });
 
+    if (rest.isPrivate !== undefined) {
+      await this.assetRepository.updateAll(stackMemberIds, { isPrivate: rest.isPrivate });
+      await this.eventRepository.emit('AssetPrivateUpdateAll', {
+        assetIds: [id, ...stackMemberIds],
+        userId: auth.user.id,
+      });
+    }
+
     if (previousMotion && asset) {
       await onAfterUnlink(repos, {
         userId: auth.user.id,
@@ -119,12 +144,14 @@ export class AssetService extends BaseService {
     }
 
     if (Object.values(dto).some((value) => value !== undefined)) {
-      const { isFavorite, visibility, livePhotoVideoId } = rest;
-      const changesVisibility = visibility !== undefined || livePhotoVideoId !== undefined;
+      const { isFavorite, isPrivate, visibility, livePhotoVideoId } = rest;
+      // the private flag hides assets like a visibility change does
+      const changesVisibility = visibility !== undefined || livePhotoVideoId !== undefined || isPrivate !== undefined;
       this.resourceRepository.send({
         userIds: [auth.user.id],
         changed: [
           Resource.asset({ id }),
+          ...stackMemberIds.map((id) => Resource.asset({ id })),
           (isFavorite !== undefined || changesVisibility) && Resource.assetStatistics(),
           ...(changesVisibility ? ASSET_VISIBILITY_DEPENDENT_PATHS : []),
           (isFavorite !== undefined || latitude !== undefined || longitude !== undefined) && Resource.mapMarkers(),
@@ -136,13 +163,17 @@ export class AssetService extends BaseService {
       this.websocketRepository.clientSend('on_asset_update', auth.user.id, mapAsset(asset, { auth }));
     }
 
-    return this.get(auth, id) as Promise<AssetResponseDto>;
+    // marking the asset private hides it from a session without private mode, but the
+    // update itself was allowed, so the caller still gets the updated asset back once
+    const scope = rest.isPrivate ? { privateMode: true, userId: auth.user.id } : toPrivateScope(auth);
+    return this.getResponse(auth, id, scope) as Promise<AssetResponseDto>;
   }
 
   async updateAll(auth: AuthDto, dto: AssetBulkUpdateDto): Promise<void> {
     const {
       ids,
       isFavorite,
+      isPrivate,
       visibility,
       dateTimeOriginal,
       latitude,
@@ -153,9 +184,11 @@ export class AssetService extends BaseService {
       dateTimeRelative,
       timeZone,
     } = dto;
-    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids });
 
-    const assetDto = omitBy({ isFavorite, visibility, duplicateId }, isUndefined);
+    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids });
+    const stackMemberIds = isPrivate === undefined ? [] : await this.getStackMembersToFlag(auth, ids, isPrivate);
+
+    const assetDto = omitBy({ isFavorite, isPrivate, visibility, duplicateId }, isUndefined);
     const exifDto = omitBy(
       {
         latitude,
@@ -188,6 +221,14 @@ export class AssetService extends BaseService {
       await this.assetRepository.updateAll(ids, assetDto);
     }
 
+    if (isPrivate !== undefined) {
+      await this.assetRepository.updateAll(stackMemberIds, { isPrivate });
+      await this.eventRepository.emit('AssetPrivateUpdateAll', {
+        assetIds: [...ids, ...stackMemberIds],
+        userId: auth.user.id,
+      });
+    }
+
     if (visibility === AssetVisibility.Locked) {
       await this.albumRepository.removeAssetsFromAll(ids);
     }
@@ -197,7 +238,8 @@ export class AssetService extends BaseService {
         userIds: [auth.user.id],
         changed: [
           Resource.assets(),
-          ...(visibility === undefined ? [] : ASSET_VISIBILITY_DEPENDENT_PATHS),
+          // the private flag hides assets like a visibility change does
+          ...(visibility === undefined && isPrivate === undefined ? [] : ASSET_VISIBILITY_DEPENDENT_PATHS),
           (isFavorite !== undefined || latitude !== undefined || longitude !== undefined) && Resource.mapMarkers(),
           duplicateId !== undefined && Resource.duplicates(),
         ],
@@ -207,11 +249,24 @@ export class AssetService extends BaseService {
     if (shouldWriteSidecar) {
       await this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));
     } else {
-      const assets = await this.assetRepository.getByIds(ids);
+      const assets = await this.assetRepository.getByIds([...ids, ...stackMemberIds]);
       for (const asset of assets) {
         this.websocketRepository.clientSend('on_asset_update', auth.user.id, mapAsset(asset, { auth }));
       }
     }
+  }
+
+  /**
+   * A stack is never half private: the private flag applies to every member of every stack the
+   * targeted assets belong to. Returns the members that still need the flag, access-checked.
+   */
+  private async getStackMembersToFlag(auth: AuthDto, ids: string[], isPrivate: boolean) {
+    const members = await this.assetRepository.getStackMembers(auth.user.id, ids);
+    const memberIds = members
+      .filter((member) => member.isPrivate !== isPrivate && !ids.includes(member.id))
+      .map(({ id }) => id);
+    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: memberIds });
+    return memberIds;
   }
 
   async copy(
@@ -251,7 +306,13 @@ export class AssetService extends BaseService {
     }
 
     if (favorite) {
-      await this.assetRepository.update({ id: targetId, isFavorite: sourceAsset.isFavorite });
+      // getForCopy does not carry isPrivate, so read it from the full row
+      const [source] = (await this.assetRepository.getByIds([sourceId])) ?? [];
+      await this.assetRepository.update({
+        id: targetId,
+        isFavorite: sourceAsset.isFavorite,
+        isPrivate: source?.isPrivate,
+      });
     }
 
     if (sidecar) {
@@ -365,10 +426,14 @@ export class AssetService extends BaseService {
         await this.stackRepository.delete(asset.stack.id);
       } else if (asset.stack.primaryAssetId === id) {
         // the primary is being deleted but others remain: promote a new primary
-        await this.stackRepository.update(asset.stack.id, {
-          id: asset.stack.id,
-          primaryAssetId: remainingStackAssetIds[0],
-        });
+        await this.stackRepository.update(
+          asset.stack.id,
+          {
+            id: asset.stack.id,
+            primaryAssetId: remainingStackAssetIds[0],
+          },
+          { privateMode: true, userId: asset.ownerId },
+        );
       }
     }
 

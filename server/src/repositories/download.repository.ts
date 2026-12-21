@@ -3,7 +3,7 @@ import { Kysely } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
-import { anyUuid } from 'src/utils/database.js';
+import { PrivateScope, anyUuid, withPrivateAlbumScope, withPrivateScope } from 'src/utils/database.js';
 
 const builder = (db: Kysely<DB>) =>
   db
@@ -24,17 +24,19 @@ export class DownloadRepository {
     return builder(this.db).select(['asset.originalPath']).where('asset.id', '=', anyUuid(ids)).stream();
   }
 
-  downloadAlbumId(albumId: string) {
+  downloadAlbumId(albumId: string, scope: PrivateScope) {
     return builder(this.db)
       .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
       .where('album_asset.albumId', '=', albumId)
+      .$call(withPrivateAlbumScope(scope))
       .stream();
   }
 
-  downloadUserId(userId: string) {
+  downloadUserId(userId: string, scope: PrivateScope) {
     return builder(this.db)
       .where('asset.ownerId', '=', userId)
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
+      .$call(withPrivateScope(scope))
       .stream();
   }
 }

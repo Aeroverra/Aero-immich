@@ -13,17 +13,18 @@
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { memoryManager } from '#lib/managers/memory-manager.svelte.ts';
+  import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import { onResourceDelete } from '#lib/managers/resource-manager.svelte.ts';
   import type { TimelineAsset, Viewport } from '#lib/managers/timeline-manager/types.ts';
   import { getAssetInfoQuery } from '#lib/queries/asset.query.ts';
   import { createPreloadedQuery, createQuery } from '#lib/queries/client.ts';
-  import { searchMemoriesQuery } from '#lib/queries/memory.query.ts';
+  import { searchMemoriesQuery, updateCachedMemories } from '#lib/queries/memory.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
   import { getAssetMediaUrl, handlePromiseError, memoryLaneTitle } from '#lib/utils.ts';
   import { fromISODateTimeUTC, toTimelineAsset } from '#lib/utils/timeline-util.ts';
-  import { AssetMediaSize, AssetTypeEnum, MemoryType } from '@immich/sdk';
+  import { AssetMediaSize, AssetTypeEnum, MemoryType, type AssetBulkUpdateDto } from '@immich/sdk';
   import { ActionButton, CommandPaletteDefaultProvider, Icon, IconButton, Text, shortcuts } from '@immich/ui';
   import {
     mdiCakeVariant,
@@ -183,6 +184,26 @@
 
   const handleHideAssets = (ids: string[]) => handlePromiseError(memoryManager.hideAssets(current, ids));
 
+  const onAssetsUpdate = ({ ids, isPrivate }: AssetBulkUpdateDto) => {
+    if (isPrivate === undefined) {
+      return;
+    }
+
+    // private assets are only visible while the mode is on, so marking with the mode off hides them
+    if (isPrivate && !privateModeManager.enabled) {
+      handleHideAssets(ids);
+      return;
+    }
+
+    const idSet = new Set(ids);
+    updateCachedMemories((memories) =>
+      memories.map((memory) => ({
+        ...memory,
+        assets: memory.assets.map((asset) => (idSet.has(asset.id) ? { ...asset, isPrivate } : asset)),
+      })),
+    );
+  };
+
   const handleGalleryScrollsIntoView = () => {
     galleryInView = true;
     handlePromiseError(handleAction('galleryInView', 'pause'));
@@ -285,7 +306,7 @@
   )}
 />
 
-<OnEvents onAssetsArchive={handleHideAssets} onAssetsDelete={handleHideAssets} />
+<OnEvents onAssetsArchive={handleHideAssets} onAssetsDelete={handleHideAssets} {onAssetsUpdate} />
 
 {#if assetMultiSelectManager.selectionActive}
   <div class="dark sticky top-0 z-1">
@@ -308,6 +329,8 @@
       <ActionButton action={Actions.Favorite} />
       <ActionButton action={Actions.Unfavorite} />
 
+      <ActionButton action={Actions.MarkPrivate} />
+      <ActionButton action={Actions.UnmarkPrivate} />
       <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')}>
         <DownloadAction menuItem />
         <ActionMenuItem action={Actions.ChangeDate} />

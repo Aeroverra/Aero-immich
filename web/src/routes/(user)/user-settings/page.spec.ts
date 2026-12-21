@@ -529,6 +529,7 @@ test('saves the feature settings', async ({ router, render, settle, api, app }) 
       tags: { enabled: false, sidebarWeb: false },
       cast: { gCastEnabled: false },
       recentlyAdded: { sidebarWeb: false },
+      privateMode: { sidebarWeb: false, timeoutMinutes: 30, includeInMemories: false },
     },
   });
   await expect.element(app.toast('saved_settings')).toBeVisible();

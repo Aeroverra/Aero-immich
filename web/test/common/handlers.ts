@@ -81,6 +81,14 @@ export const createHandlers = (data: MockData): Handlers => {
       data.setAuthStatus({ isElevated: false });
       return { status: 204 };
     },
+    enablePrivateMode: () => {
+      data.setAuthStatus({ privateMode: true });
+      return { status: 204 };
+    },
+    disablePrivateMode: () => {
+      data.setAuthStatus({ privateMode: false, privateModeExpiresAt: undefined });
+      return { status: 204 };
+    },
     finishOAuth: () => ({ status: 201, json: data.loginResponse() }),
     linkOAuthAccount: () => ({ json: data.setOAuthId('oauth-user') }),
     unlinkOAuthAccount: () => ({ json: data.setOAuthId('') }),

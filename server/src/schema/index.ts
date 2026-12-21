@@ -7,6 +7,8 @@ import {
   person_user_role_enum,
 } from 'src/schema/enums.js';
 import {
+  album_asset_private_after_delete,
+  album_asset_private_after_insert,
   album_user_after_insert,
   album_user_delete,
   album_user_delete_audit,
@@ -15,6 +17,7 @@ import {
   asset_metadata_audit,
   asset_ocr_delete_audit,
   asset_ocr_set_is_pending_reset,
+  asset_private_after_update,
   f_concat_ws,
   f_unaccent,
   immich_uuid_v7,
@@ -187,6 +190,9 @@ export class ImmichDatabase {
     asset_delete_audit,
     album_user_after_insert,
     album_user_delete_audit,
+    album_asset_private_after_insert,
+    album_asset_private_after_delete,
+    asset_private_after_update,
     memory_delete_audit,
     memory_asset_delete_audit,
     stack_delete_audit,
