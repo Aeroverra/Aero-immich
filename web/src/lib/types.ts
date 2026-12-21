@@ -124,7 +124,7 @@ export type JSONSchemaProperty = {
   properties?: Record<string, JSONSchemaProperty>;
   required?: string[];
   uiHint?: {
-    type?: 'AlbumId' | 'AssetId' | 'PersonId' | 'TagId' | 'TagValue';
+    type?: 'AlbumId' | 'AssetId' | 'PersonId' | 'TagId' | 'TagValue' | 'FilterGroup';
     order?: number;
   };
 };
