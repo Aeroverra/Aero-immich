@@ -803,6 +803,7 @@ select
   "asset_face"."id",
   "asset_face"."personGroupId",
   "asset_face"."sourceType",
+  "asset_face"."frameTimestamp",
   (
     select
       to_json(obj)
@@ -852,6 +853,7 @@ select
   "asset"."type",
   "asset"."originalPath",
   "asset_exif"."orientation" as "exifOrientation",
+  "asset_face"."frameTimestamp",
   (
     select
       "asset_file"."path"
@@ -877,12 +879,52 @@ select
         order by
           "asset_edit"."sequence" asc
       ) as agg
-  ) as "edits"
+  ) as "edits",
+  (
+    select
+      to_json(obj)
+    from
+      (
+        select
+          "asset_video"."index",
+          "asset_video"."codecName",
+          "asset_video"."profile",
+          "asset_video"."level",
+          "asset_video"."bitrate",
+          "asset_exif"."exifImageWidth" as "width",
+          "asset_exif"."exifImageHeight" as "height",
+          "asset_video"."pixelFormat",
+          "asset_video"."frameCount",
+          "asset_exif"."fps" as "frameRate",
+          "asset_video"."timeBase",
+          "asset_video"."timeBaseNum",
+          case
+            when "asset_exif"."orientation" = '6' then -90
+            when "asset_exif"."orientation" = '8' then 90
+            when "asset_exif"."orientation" = '3' then 180
+            else 0
+          end as "rotation",
+          "asset_video"."colorPrimaries",
+          "asset_video"."colorMatrix",
+          "asset_video"."colorTransfer",
+          "asset_video"."dvProfile",
+          "asset_video"."dvLevel",
+          "asset_video"."dvBlSignalCompatibilityId"
+        from
+          (
+            select
+              1
+          ) as "dummy"
+        where
+          "asset_video"."assetId" is not null
+      ) as obj
+  ) as "videoStream"
 from
   "person"
   inner join "asset_face" on "asset_face"."id" = "person"."faceAssetId"
   inner join "asset" on "asset_face"."assetId" = "asset"."id"
   left join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+  left join "asset_video" on "asset_video"."assetId" = "asset"."id"
 where
   "person"."ownerId" = $1
   and "person"."personGroupId" = $2
