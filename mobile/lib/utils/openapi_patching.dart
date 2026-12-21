@@ -82,6 +82,9 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'customViews': false,
   },
   'TagResponseDto': {'isHidden': false},
+  // takeout exports of a server without the expected part count (the app does not show them)
+  'TakeoutExportDto': {'expectedPartCount': 0},
+  'TakeoutExportDetailDto': {'expectedPartCount': 0},
   'SearchAssetResponseDto': {'nextCursor': null},
   'StackResponseDto': {'source': 'manual'},
   'AssetStackResponseDto': {'source': 'manual'},
@@ -124,11 +127,14 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'faceAttributes': _emptyQueue,
     'autoStack': _emptyQueue,
     'videoFrameAnalysis': _emptyQueue,
+    'takeout': _emptyQueue,
   },
   'WorkflowResponseDto': {'logging': false},
   'AdminConfigDto': {
     'passkey': {'enabled': false, 'domain': null, 'additionalDomains': const []},
     'upload': {'maxSize': null, 'minSize': 1, 'maxAppendSize': null, 'minAppendSize': null, 'maxAge': 259200},
+    // the takeout read settings of a server without them are its built-in defaults
+    'takeout': {'readers': 3, 'readaheadDepth': 4, 'throttleMBps': null},
   },
   'AdminConfigGeneratedImageDto': {'effort': 'medium'},
   'AdminConfigGeneratedFullsizeImageDto': {'effort': 'medium'},
