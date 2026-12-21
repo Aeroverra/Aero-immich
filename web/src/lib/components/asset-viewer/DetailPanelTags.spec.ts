@@ -147,5 +147,33 @@ test('applies the best match on Enter and creates a missing path', async ({ data
   expect(api.upsertTags).toHaveBeenCalledWith({ body: { tags: ['Trip/Beach'] } });
   const beach = data.tagList().find(({ value }) => value === 'Trip/Beach')!;
   expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds: [video.id, boosted.id], tagIds: [beach.id] } });
+  await page.getByTestId('detail-panel-tags-toggle').click();
   await expect.element(page.getByRole('link', { name: 'Beach' })).toBeVisible();
+});
+
+test('shows a tag in its own color', async ({ data }) => {
+  const { video, cake, trip } = await setup(data);
+  const colored = { ...trip, color: '#ff0000' };
+
+  await renderWithTooltips(DetailPanelTags, { asset: { ...video, tags: [cake, colored] }, isOwner: true });
+
+  const chip = (name: string) => page.getByTestId('tag-chip').filter({ hasText: name });
+  await expect.element(chip('Cake')).not.toHaveAttribute('style');
+  await expect.element(chip('Trip')).toHaveStyle({ backgroundColor: 'rgb(255, 0, 0)', color: 'rgb(0, 0, 0)' });
+});
+
+test('shows only the picker while editing and the tag list again when done', async ({ data }) => {
+  const { video } = await setup(data);
+  await renderWithTooltips(DetailPanelTags, { asset: video, isOwner: true });
+
+  await page.getByTestId('detail-panel-tags-toggle').click();
+
+  await expect.element(search()).toBeVisible();
+  await expect.element(page.getByTestId('detail-panel-tags')).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'remove_tag' })).not.toBeInTheDocument();
+
+  await page.getByTestId('detail-panel-tags-toggle').click();
+
+  await expect.element(page.getByRole('link', { name: 'Cake' })).toBeVisible();
+  await expect.element(page.getByTestId('tag-tree-picker')).not.toBeInTheDocument();
 });
