@@ -205,6 +205,67 @@ describe('upload date', () => {
   });
 });
 
+describe('people and faces', () => {
+  const ann = factory.person({ name: 'Ann' });
+  const peopleOption = (group: string, name: string) =>
+    page.getByTestId(group).getByRole('button', { name, exact: true });
+
+  test('searches by the face options and labels each chip by its side', async ({
+    data,
+    router,
+    render,
+    settle,
+    api,
+  }) => {
+    data.addPeople(ann);
+    const terms = { personIds: [ann.id], onlyPersonIds: true, hasUnnamedFaces: false };
+    await router.goto(Route.search(terms));
+
+    await render(Page, load);
+    await settle();
+
+    expect(api.searchAssets).toHaveBeenCalledWith({ body: expect.objectContaining(terms) });
+    // i18n is not loaded here: the chips' labels are the keys
+    await expect.element(page.getByText('search_filter_only_people', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('search_filter_no_unnamed_faces', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('Ann', { exact: true })).toBeVisible();
+  });
+
+  test('removing the people chip drops only these people with it', async ({ data, router, render, settle, app }) => {
+    data.addPeople(ann);
+    await router.goto(Route.search({ personIds: [ann.id], onlyPersonIds: true, hasUnnamedFaces: false }));
+    await render(Page, load);
+    await settle();
+
+    await app.search.removeChipButtons.first().click();
+
+    await expect.poll(() => submittedTerms(router)).toEqual({ hasUnnamedFaces: false });
+  });
+
+  test('no people sets the picked people and the other face options aside', async ({
+    data,
+    router,
+    render,
+    settle,
+    app,
+  }) => {
+    data.addPeople(ann);
+    await router.goto(Route.search({ personIds: [ann.id], onlyPersonIds: true }));
+    await render(Page, load);
+    await settle();
+    // i18n is not loaded here: the title is the key
+    await app.search.openFilter('search_filter_only_people_title');
+
+    await peopleOption('search-people-any', 'search_filter_no_people').click();
+
+    await expect.element(peopleOption('search-people-only', 'search_filter_only_people')).toBeDisabled();
+    await expect.element(peopleOption('search-people-named', 'search_filter_no_named_people')).toBeDisabled();
+    await expect.element(peopleOption('search-people-unnamed', 'search_filter_with_unnamed_faces')).toBeDisabled();
+    await app.search.submit();
+    expect(submittedTerms(router)).toEqual({ hasPeople: false });
+  });
+});
+
 test('untagged replaces the tags and toggling it off restores none', async ({ router, render, settle, app }) => {
   await router.goto(Route.search({ tagIds: [holiday.id] }));
   await render(Page, load);
