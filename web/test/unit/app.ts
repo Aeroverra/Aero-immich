@@ -81,7 +81,8 @@ export const createApp = () => {
         await page.getByRole('combobox', { name: 'search_your_photos' }).click();
         await searchFilters.getByRole('button', { name, exact: true }).click();
       },
-      submit: () => searchFilters.getByRole('button', { name: 'search', exact: true }).click(),
+      // the People section's name filter has a search button too, the panel's own comes last
+      submit: () => searchFilters.getByRole('button', { name: 'search', exact: true }).last().click(),
       startDate: page.getByRole('spinbutton'),
       // the taken range; the upload range below it has the same presets
       customDateButton: searchFilters
