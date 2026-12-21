@@ -336,8 +336,8 @@ export class WorkflowExecutionService extends BaseService {
       }
 
       return manifest;
-    } catch {
-      this.logger.warn(`Failed to import plugin from ${folder}:`);
+    } catch (error) {
+      this.logger.error(`Failed to import plugin from ${folder}:`, error);
     }
   }
 

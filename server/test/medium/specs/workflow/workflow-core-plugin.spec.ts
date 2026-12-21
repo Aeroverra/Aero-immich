@@ -2497,3 +2497,29 @@ describe('core plugin', () => {
     });
   });
 });
+
+const getPlugin = () =>
+  db.selectFrom('plugin').select(['id', 'version']).where('name', '=', 'immich-plugin-core').executeTakeFirstOrThrow();
+const getMethods = () => db.selectFrom('plugin_method').select(['id', 'name']).orderBy('name').execute();
+
+describe('core plugin upgrade', () => {
+  it('should import the core plugin over the record of an older version of it', async () => {
+    const plugin = await getPlugin();
+    const methods = await getMethods();
+    await db
+      .updateTable('plugin')
+      .set({ version: '0.0.1', sha256hash: Buffer.from('the manifest of an older version') })
+      .where('id', '=', plugin.id)
+      .execute();
+    await db.deleteFrom('plugin_method').where('name', '=', 'assetPersonTags').execute();
+
+    await ctx.sut.onPluginSync();
+
+    await expect(getPlugin()).resolves.toEqual(plugin);
+    const upgraded = await getMethods();
+    expect(upgraded.map(({ name }) => name)).toEqual(methods.map(({ name }) => name));
+    expect(upgraded.filter(({ name }) => name !== 'assetPersonTags')).toEqual(
+      methods.filter(({ name }) => name !== 'assetPersonTags'),
+    );
+  });
+});
