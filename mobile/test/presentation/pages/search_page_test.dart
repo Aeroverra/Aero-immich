@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/custom_view.model.dart';
 import 'package:immich_mobile/domain/services/search.service.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:immich_mobile/presentation/pages/search/paginated_search.provider.dart';
 import 'package:immich_mobile/presentation/pages/search/search.page.dart';
+import 'package:immich_mobile/providers/custom_view.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/search.provider.dart';
 import 'package:immich_mobile/providers/private_mode.provider.dart';
@@ -33,6 +36,21 @@ class _TestPrivateModeNotifier extends PrivateModeNotifier {
   @override
   Future<void> refresh() async {}
 }
+
+/// The custom view a test switches to; none by default
+final _appliedView = StateProvider<CustomView?>((ref) => null);
+
+/// The page reads the custom view providers, which hang off the server info and private mode these tests override in
+/// a nested scope, so they are overridden there too: no switcher, and the applied view follows [_appliedView]. Pushed
+/// from a listener like the private mode below, so the page's reaction (a new search) does not run in a build.
+final _customViewOverrides = [
+  customViewsSupportedProvider.overrideWithValue(false),
+  switchableViewsProvider.overrideWithValue(const <CustomView>[]),
+  appliedViewProvider.overrideWith((ref) {
+    ref.listen(_appliedView, (_, view) => ref.state = view);
+    return ref.read(_appliedView);
+  }),
+];
 
 void main() {
   late PresentationContext context;
@@ -63,7 +81,7 @@ void main() {
     await tester.pumpTestWidget(
       context,
       const SearchPage(),
-      overrides: [serverInfoProvider.overrideWith((ref) => serverInfo)],
+      overrides: [serverInfoProvider.overrideWith((ref) => serverInfo), ..._customViewOverrides],
     );
     return serverInfo;
   }
@@ -131,6 +149,7 @@ void main() {
           paginatedSearchProvider.overrideWith(
             (ref) => PaginatedSearchNotifier(searchService, ref.watch(driftProvider).remoteAssetRepository),
           ),
+          ..._customViewOverrides,
         ],
       );
     }
@@ -178,6 +197,30 @@ void main() {
       expect(privateChip, findsOneWidget);
       expect(find.descendant(of: privateChip, matching: find.text('Private')), findsOneWidget);
       expect(find.descendant(of: privateChip, matching: find.text('Only private')), findsNothing);
+    });
+
+    testWidgets('switching the custom view searches again with the same filter', (tester) async {
+      await pumpPrivateSearchPage(tester, privateModeEnabled: true);
+      final container = ProviderScope.containerOf(tester.element(find.byType(SearchPage)));
+
+      // nothing to search yet, so a switch has nothing to refresh
+      container.read(_appliedView.notifier).state = const CustomView(id: 'gym', ownerId: 'me', name: 'Gym');
+      await tester.pumpAndSettle();
+      verifyNever(() => searchService.search(any(), any()));
+
+      await tester.tap(privateChip);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('private_only')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('search_filter_apply')));
+      await tester.pumpAndSettle();
+      final first = verify(() => searchService.search(captureAny(), 1)).captured.single as SearchFilter;
+
+      container.read(_appliedView.notifier).state = const CustomView(id: 'family', ownerId: 'me', name: 'Family');
+      await tester.pumpAndSettle();
+
+      final again = verify(() => searchService.search(captureAny(), 1)).captured.single as SearchFilter;
+      expect(again, first);
     });
   });
 }
