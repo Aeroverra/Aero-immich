@@ -118,6 +118,7 @@ import {
   getWorkflowLogsQuery,
   getWorkflowQuery,
   getWorkflowTriggersQuery,
+  previewWorkflowQuery,
   searchWorkflowsQuery,
 } from '#lib/queries/workflow.query.ts';
 import {
@@ -245,6 +246,7 @@ const queries: Record<string, QueryFactory> = {
   getWorkflowForShareQuery: () => getWorkflowForShareQuery(id),
   getWorkflowTriggersQuery: () => getWorkflowTriggersQuery(),
   getWorkflowLogsQuery: () => getWorkflowLogsQuery(id, WorkflowResult.Completed),
+  previewWorkflowQuery: () => previewWorkflowQuery(id, 12),
 };
 
 const clientOnlyQueries = new Set(['getQueueSnapshotsQuery']);

@@ -477,6 +477,8 @@ const workflowLog = (overrides: Partial<WorkflowLogEntryDto> = {}): WorkflowLogE
   id: crypto.randomUUID(),
   at: new Date().toISOString(),
   result: WorkflowResult.Completed,
+  runId: crypto.randomUUID(),
+  isManual: false,
   ...overrides,
 });
 
