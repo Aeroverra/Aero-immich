@@ -1,5 +1,7 @@
 import { defaultLang, locales } from '#lib/constants.ts';
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
+import { viewManager } from '#lib/managers/view-manager.svelte.ts';
 import { executeMutation } from '#lib/queries/client.ts';
 import { startOAuthMutation } from '#lib/queries/oauth.query.ts';
 import { alwaysLoadOriginalFile, lang, locale } from '#lib/stores/preferences.store.ts';
@@ -226,8 +228,20 @@ export const getAssetHlsSessionUrl = (id: string, sessionId: string) => {
 export const getProfileImageUrl = (user: UserResponseDto) =>
   createUrl(getUserProfileImagePath(user.id), { updatedAt: user.profileChangedAt });
 
-export const getPeopleThumbnailUrl = (person: PersonResponseDto) =>
-  createUrl(getPeopleThumbnailPath(person.id), { updatedAt: person.updatedAt });
+/**
+The thumbnail of a person. Pass `assetId` where the person is shown with an asset: when private mode or the active
+view hides the feature photo, the server then cuts the face from that asset. The server swaps faces with private mode
+and the active view, so they are part of the url and the browser never reuses a face from before a switch.
+*/
+export const getPeopleThumbnailUrl = (person: PersonResponseDto, assetId?: string) => {
+  const viewId = viewManager.active.viewId;
+  const isPrivate = privateModeManager.enabled;
+  return createUrl(getPeopleThumbnailPath(person.id), {
+    updatedAt: person.updatedAt,
+    assetId,
+    c: viewId || isPrivate ? `${viewId ?? 'default'}${isPrivate ? '-private' : ''}` : undefined,
+  });
+};
 
 export const copyToClipboard = async (secret: string | unknown) => {
   const $t = get(t);

@@ -149,7 +149,7 @@
             <ImageThumbnail
               curve
               shadow
-              url={getPeopleThumbnailUrl(person)}
+              url={getPeopleThumbnailUrl(person, asset.id)}
               altText={person.name}
               title={person.name}
               widthStyle="100%"
