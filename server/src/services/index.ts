@@ -57,6 +57,7 @@ import { TrashService } from 'src/services/trash.service.js';
 import { UserAdminService } from 'src/services/user-admin.service.js';
 import { UserService } from 'src/services/user.service.js';
 import { VersionService } from 'src/services/version.service.js';
+import { VideoBookmarkService } from 'src/services/video-bookmark.service.js';
 import { VideoFrameAnalysisService } from 'src/services/video-frame-analysis.service.js';
 import { ViewService } from 'src/services/view.service.js';
 import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
@@ -123,6 +124,7 @@ export const services = [
   UserService,
   VersionService,
   VideoFrameAnalysisService,
+  VideoBookmarkService,
   ViewService,
   WorkflowExecutionService,
   WorkflowService,

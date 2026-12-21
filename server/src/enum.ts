@@ -393,6 +393,11 @@ export enum Permission {
   UserProfileImageUpdate = 'userProfileImage.update',
   UserProfileImageDelete = 'userProfileImage.delete',
 
+  VideoBookmarkCreate = 'videoBookmark.create',
+  VideoBookmarkRead = 'videoBookmark.read',
+  VideoBookmarkUpdate = 'videoBookmark.update',
+  VideoBookmarkDelete = 'videoBookmark.delete',
+
   ViewCreate = 'view.create',
   ViewRead = 'view.read',
   ViewUpdate = 'view.update',
@@ -1493,6 +1498,7 @@ export enum ApiTag {
   Upload = 'Upload',
   UsersAdmin = 'Users (admin)',
   Users = 'Users',
+  VideoBookmarks = 'Video bookmarks',
   Views = 'Views',
   Workflows = 'Workflows',
 }

@@ -49,6 +49,7 @@ import {
   type UserLicense,
   type UserPreferencesResponseDto,
   type UserResponseDto,
+  type VideoBookmarkResponseDto,
   type WorkflowLogEntryDto,
   type WorkflowResponseDto,
 } from '@immich/sdk';
@@ -352,6 +353,13 @@ const customView = (overrides: Partial<CustomViewResponseDto> = {}): CustomViewR
     updatedAt: now,
     ...overrides,
   };
+};
+
+const videoBookmark = (
+  overrides: Partial<VideoBookmarkResponseDto> & Pick<VideoBookmarkResponseDto, 'assetId'>,
+): VideoBookmarkResponseDto => {
+  const now = new Date().toISOString();
+  return { id: crypto.randomUUID(), time: 0, label: '', createdAt: now, updatedAt: now, ...overrides };
 };
 
 const face = (overrides: Partial<AssetFaceResponseDto> = {}): AssetFaceResponseDto => ({
@@ -756,6 +764,7 @@ export const factory = {
   ocr,
   tag,
   customView,
+  videoBookmark,
   sharedLink,
   workflow,
   workflowLog,
