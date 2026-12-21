@@ -153,6 +153,13 @@ const PrivateModeUpdateSchema = z
   .optional()
   .meta({ id: 'PrivateModeUpdate' });
 
+const AutoStackUpdateSchema = z
+  .object({
+    enabled: z.boolean().optional().describe('Whether similar photos taken close together are stacked automatically'),
+  })
+  .optional()
+  .meta({ id: 'AutoStackUpdate' });
+
 const DeletedReimportUpdateSchema = z
   .object({
     mode: DeletedReimportModeSchema.optional(),
@@ -273,6 +280,12 @@ const PrivateModeResponseSchema = z
   })
   .meta({ id: 'PrivateModeResponse' });
 
+const AutoStackResponseSchema = z
+  .object({
+    enabled: z.boolean().describe('Whether similar photos taken close together are stacked automatically'),
+  })
+  .meta({ id: 'AutoStackResponse' });
+
 const DeletedReimportResponseSchema = z
   .object({
     mode: DeletedReimportModeSchema,
@@ -285,6 +298,7 @@ const DeletedReimportResponseSchema = z
 
 export class UserPreferencesUpdateDto extends createZodDto({
   albums: AlbumsUpdateSchema,
+  autoStack: AutoStackUpdateSchema,
   avatar: AvatarUpdateSchema,
   cast: CastUpdateSchema,
   deletedReimport: DeletedReimportUpdateSchema,
@@ -319,6 +333,7 @@ export class UserPreferencesResponseDto extends createZodDto({
   recentlyAdded: RecentlyAddedResponseSchema,
   stacks: StacksResponseSchema,
   privateMode: PrivateModeResponseSchema,
+  autoStack: AutoStackResponseSchema,
   deletedReimport: DeletedReimportResponseSchema,
 }) {}
 

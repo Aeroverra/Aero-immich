@@ -29,6 +29,7 @@ export class QueuesResponseLegacyDto extends createZodDto({
   [QueueName.BackgroundTask]: QueueResponseLegacySchema,
   [QueueName.Search]: QueueResponseLegacySchema,
   [QueueName.DuplicateDetection]: QueueResponseLegacySchema,
+  [QueueName.AutoStack]: QueueResponseLegacySchema,
   [QueueName.FaceDetection]: QueueResponseLegacySchema,
   [QueueName.FacialRecognition]: QueueResponseLegacySchema,
   [QueueName.Sidecar]: QueueResponseLegacySchema,
