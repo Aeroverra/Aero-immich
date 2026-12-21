@@ -7,6 +7,7 @@ import {
   editAsset,
   getAssetEdits,
   getAssetInfo,
+  getAssetMetadata,
   getAssetOcr,
   getAssetStatistics,
   removeAssetEdits,
@@ -45,6 +46,13 @@ export const getAssetEditsQuery = (id: string) =>
   queryOptions({
     queryKey: QueryKeys.assetEdits({ id }),
     queryFn: ({ signal }) => getAssetEdits({ id }, { signal }),
+    staleTime: 0,
+  });
+
+export const getAssetMetadataQuery = (id: string) =>
+  queryOptions({
+    queryKey: QueryKeys.assetMetadata({ id }),
+    queryFn: ({ signal }) => getAssetMetadata({ id }, { signal }),
     staleTime: 0,
   });
 
