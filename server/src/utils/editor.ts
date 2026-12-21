@@ -59,7 +59,8 @@ export const checkFaceVisibility = (
 
     return {
       face,
-      isVisible: overlapPercentage >= 0.5,
+      // a whole-asset mark has no location a crop could cut off
+      isVisible: face.isWholeAsset || overlapPercentage >= 0.5,
     };
   });
 
