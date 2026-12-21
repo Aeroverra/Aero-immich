@@ -102,6 +102,8 @@ export const isFaceAttributesEnabled = (machineLearning: SystemConfig['machineLe
   isMachineLearningEnabled(machineLearning) && machineLearning.faceAttributes.enabled;
 export const isDuplicateDetectionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
   isSmartSearchEnabled(machineLearning) && machineLearning.duplicateDetection.enabled;
+export const isAutoStackEnabled = (machineLearning: SystemConfig['machineLearning']) =>
+  isSmartSearchEnabled(machineLearning) && machineLearning.autoStack.enabled;
 export const isFaceImportEnabled = (metadata: SystemConfig['metadata']) => metadata.faces.import;
 
 export const handlePromiseError = <T>(promise: Promise<T>, logger: LoggingRepository): void => {
