@@ -2,14 +2,17 @@ import { QueryParameter } from '#lib/constants.ts';
 import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
 import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
 import { searchManager } from '#lib/managers/search-manager.svelte.ts';
+import { videoSearchMatchManager } from '#lib/managers/video-search-match-manager.svelte.ts';
 import { Route } from '#lib/route.ts';
+import type { MockData } from '#test/common/data.ts';
 import type { App } from '#test/unit/app.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { MockRouter } from '#test/unit/mocks/router.ts';
-import { AssetVisibility, StackSource, type AssetResponseDto } from '@immich/sdk';
+import { AssetTypeEnum, AssetVisibility, StackSource, type AssetResponseDto, type SmartSearchDto } from '@immich/sdk';
 import { DateTime, Settings } from 'luxon';
 import { afterEach, beforeEach, describe, expect } from 'vitest';
+import { cleanup } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
@@ -893,5 +896,58 @@ describe('private filter', () => {
     await settle();
 
     expect(submittedTerms(router)).toEqual({ originalFileName: 'IMG' });
+  });
+});
+
+describe('video search matches', () => {
+  test.afterEach(() => {
+    videoSearchMatchManager.clear();
+  });
+
+  // smart search says where it matched in the video; a search with tags finds no moments
+  const withMatch =
+    (data: MockData, video: AssetResponseDto) =>
+    ({ body }: { body: SmartSearchDto }) => {
+      const results = data.searchAssets(body);
+      const matchedFrames = body.tagIds ? [] : [{ assetId: video.id, frameTimestamp: 83_000 }];
+      return { json: { ...results, assets: { ...results.assets, matchedFrames } } };
+    };
+
+  test('remembers where the videos of a smart search matched and forgets it when the page closes', async ({
+    data,
+    router,
+    render,
+    settle,
+    api,
+  }) => {
+    const video = factory.asset({ type: AssetTypeEnum.Video });
+    data.addAssets([video]);
+    data.userConfig.machineLearning.enabled = true;
+    api.on({ searchSmart: withMatch(data, video) });
+    await router.goto(Route.search({ query: 'dog' }));
+
+    await render(Page, load);
+    await settle();
+
+    expect(videoSearchMatchManager.get(video.id)).toBe(83_000);
+    cleanup();
+    expect(videoSearchMatchManager.get(video.id)).toBeUndefined();
+  });
+
+  test('a new search forgets the matches of the previous one', async ({ data, router, render, settle, api }) => {
+    const video = factory.asset({ type: AssetTypeEnum.Video });
+    data.addAssets([video]);
+    data.userConfig.machineLearning.enabled = true;
+    api.on({ searchSmart: withMatch(data, video) });
+    await router.goto(Route.search({ query: 'dog' }));
+    await render(Page, load);
+    await settle();
+    expect(videoSearchMatchManager.get(video.id)).toBe(83_000);
+
+    await router.goto(Route.search({ query: 'dog', tagIds: [holiday.id] }));
+    await settle();
+
+    expect(api.searchSmart).toHaveBeenCalledWith({ body: expect.objectContaining({ tagIds: [holiday.id] }) });
+    expect(videoSearchMatchManager.get(video.id)).toBeUndefined();
   });
 });
