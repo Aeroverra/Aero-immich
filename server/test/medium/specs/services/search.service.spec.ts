@@ -17,6 +17,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
+import { StackRepository } from 'src/repositories/stack.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SearchService } from 'src/services/search.service.js';
 import { SmartCursor } from 'src/utils/search-cursor.js';
@@ -49,6 +50,7 @@ const setup = (db?: Kysely<DB>) => {
       SearchRepository,
       PartnerRepository,
       PersonRepository,
+      StackRepository,
     ],
     mock: [LoggingRepository],
   });
@@ -290,6 +292,54 @@ describe(SearchService.name, () => {
 
       expect(response.assets.items.length).toBe(1);
       expect(response.assets.items[0].id).toBe(unstackedAsset.id);
+    });
+
+    it('should tell which stack each result belongs to', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+
+      const { asset: primaryAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: stackedAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: unstackedAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { stack } = await ctx.newStack({ ownerId: user.id }, [primaryAsset.id, stackedAsset.id]);
+
+      const auth = factory.auth({ user: { id: user.id } });
+      const response = await sut.searchMetadata(auth, { size: 250 });
+
+      const stacks = Object.fromEntries(response.assets.items.map((asset) => [asset.id, asset.stack]));
+      const expected = { id: stack.id, primaryAssetId: primaryAsset.id, assetCount: 2, source: 'manual' };
+      expect(stacks[primaryAsset.id]).toEqual(expected);
+      expect(stacks[stackedAsset.id]).toEqual(expected);
+      expect(stacks[unstackedAsset.id]).toBeNull();
+    });
+
+    it('should count only the stack members the active view shows', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { asset: primaryAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: hiddenAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: shownAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { stack } = await ctx.newStack({ ownerId: user.id }, [primaryAsset.id, hiddenAsset.id, shownAsset.id]);
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'hidden-by-view' });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [hiddenAsset.id] });
+      const auth = factory.auth({ user: { id: user.id }, session: {} });
+      auth.session!.view = {
+        id: factory.uuid(),
+        ownerId: user.id,
+        access: ViewAccess.Open,
+        includeAll: true,
+        includeUntagged: false,
+        includeTagIds: [],
+        excludeTagIds: [tag.id],
+        privateAssets: ViewPrivateAssets.Unlocked,
+      };
+
+      const response = await sut.searchMetadata(auth, { size: 250 });
+
+      expect(ids(response.assets.items)).toEqual(ids([primaryAsset, shownAsset]));
+      for (const item of response.assets.items) {
+        expect(item.stack).toEqual({ id: stack.id, primaryAssetId: primaryAsset.id, assetCount: 2, source: 'manual' });
+      }
     });
 
     describe('visibility', () => {
