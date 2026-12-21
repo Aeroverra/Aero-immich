@@ -11096,7 +11096,8 @@ export enum WorkflowTrigger {
     AssetCreate = "AssetCreate",
     AssetMetadataExtraction = "AssetMetadataExtraction",
     AssetOcrExtraction = "AssetOcrExtraction",
-    AssetTagged = "AssetTagged"
+    AssetTagged = "AssetTagged",
+    AssetPeopleChanged = "AssetPeopleChanged"
 }
 export enum QueueJobStatus {
     Active = "active",

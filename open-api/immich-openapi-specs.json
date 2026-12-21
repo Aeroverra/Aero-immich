@@ -46346,7 +46346,8 @@
           "AssetCreate",
           "AssetMetadataExtraction",
           "AssetOcrExtraction",
-          "AssetTagged"
+          "AssetTagged",
+          "AssetPeopleChanged"
         ],
         "type": "string"
       },

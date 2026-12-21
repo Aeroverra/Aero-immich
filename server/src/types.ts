@@ -606,6 +606,8 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.VersionCheckState]: VersionCheckMetadata;
   [SystemMetadataKey.MemoriesState]: MemoriesState;
   [SystemMetadataKey.IntegrityChecksumCheckpoint]: { date?: string };
+  /** asset_face, asset_face_audit and person_audit rows up to this uuid v7 were checked for the AssetPeopleChanged trigger */
+  [SystemMetadataKey.WorkflowPeopleChangeState]: { checkpoint?: string };
 }
 
 export type UserPreferences = {

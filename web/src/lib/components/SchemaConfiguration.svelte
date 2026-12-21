@@ -2,6 +2,7 @@
   import SchemaAlbumPicker from '#lib/components/SchemaAlbumPicker.svelte';
   import Self from '#lib/components/SchemaConfiguration.svelte';
   import SchemaFilterGroup from '#lib/components/SchemaFilterGroup.svelte';
+  import SchemaPersonPicker from '#lib/components/SchemaPersonPicker.svelte';
   import SchemaTagPicker from '#lib/components/SchemaTagPicker.svelte';
   import type { JSONSchemaProperty, SchemaConfig } from '#lib/types.ts';
   import {
@@ -87,6 +88,8 @@
   </div>
 {:else if schema.uiHint?.type === 'AlbumId'}
   <SchemaAlbumPicker {label} {description} array={schema.array} bind:albumIds={getUiHintValue, setUiHintValue} />
+{:else if schema.uiHint?.type === 'PersonId'}
+  <SchemaPersonPicker {label} {description} array={schema.array} bind:personIds={getUiHintValue, setUiHintValue} />
 {:else if schema.uiHint?.type === 'TagId'}
   <SchemaTagPicker {label} {description} bind:selectedTags={getUiHintValue, setUiHintValue} type="ids" />
 {:else if schema.uiHint?.type === 'TagValue'}
