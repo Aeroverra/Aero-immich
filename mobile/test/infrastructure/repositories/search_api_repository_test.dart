@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/search_api.repository.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:mocktail/mocktail.dart';
@@ -69,6 +70,30 @@ void main() {
       await repo.search(filter.copyWith(private: SearchPrivateFilter.notPrivate), 1);
 
       expect(sentMetadata().isPrivate, const Optional<bool?>.present(false));
+    });
+  });
+
+  group('excluded tags', () {
+    const work = Tag(id: 'work', value: 'Work');
+    const holiday = Tag(id: 'holiday', value: 'Holiday');
+
+    test('sends excluded tags next to the included ones, for both searches', () async {
+      final tagged = filter.copyWith(tags: {work}, excludeTags: {holiday});
+
+      await repo.search(tagged, 1);
+      await repo.search(tagged.copyWith(context: 'sunset'), 1);
+
+      expect(sentMetadata().excludeTagIds.value, ['holiday']);
+      expect(sentSmart().excludeTagIds.value, ['holiday']);
+    });
+
+    test('omits excluded tags when there are none or the search is for untagged assets', () async {
+      await repo.search(filter.copyWith(excludeTags: {}), 1);
+      expect(sentMetadata().excludeTagIds.isPresent, isFalse);
+
+      final untagged = filter.copyWith(excludeTags: {holiday}, display: filter.display.copyWith(hasNoTags: true));
+      await repo.search(untagged, 1);
+      expect(sentMetadata().excludeTagIds.isPresent, isFalse);
     });
   });
 
