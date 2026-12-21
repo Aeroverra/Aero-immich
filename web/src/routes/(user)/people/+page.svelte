@@ -8,6 +8,7 @@
   import PersonMergeSuggestionModal from '#lib/modals/PersonMergeSuggestionModal.svelte';
   import { createInfiniteQuery, createQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
   import { getClusterGroupUsersQuery } from '#lib/queries/cluster-group.query.ts';
+  import { getPersonSuggestionStatisticsQuery } from '#lib/queries/person-suggestion.query.ts';
   import { getAllPeoplePagesQuery, updatePersonMutation } from '#lib/queries/person.query.ts';
   import { searchPersonQuery } from '#lib/queries/search.query.ts';
   import { Route } from '#lib/route.ts';
@@ -18,8 +19,8 @@
   import { withUpdateStrategy } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import { type PersonResponseDto } from '@immich/sdk';
-  import { ActionButton, Button, Icon, IconButton, modalManager, shortcut } from '@immich/ui';
-  import { mdiAccountOff, mdiEyeOutline, mdiTune } from '@mdi/js';
+  import { ActionButton, Badge, Button, Icon, IconButton, modalManager, shortcut } from '@immich/ui';
+  import { mdiAccountOff, mdiAccountQuestionOutline, mdiEyeOutline, mdiTune } from '@mdi/js';
   import { type MutationMeta } from '@tanstack/svelte-query';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
@@ -45,6 +46,9 @@
   let editingPerson: PersonResponseDto | null = $state(null);
   const newName = new Draft(() => people.find(({ id }) => id === editingPerson?.id)?.name ?? '');
   let innerHeight = $state(0);
+
+  const suggestionsQuery = createQuery(() => getPersonSuggestionStatisticsQuery({}));
+  const pendingSuggestions = $derived(suggestionsQuery.data?.pending ?? 0);
 
   const clusterGroupUsersQuery = createQuery(() => getClusterGroupUsersQuery(authManager.user.clusterGroupId));
   const clusterGroupUsers = $derived(
@@ -221,6 +225,22 @@
           />
         </div>
       </div>
+      <Button
+        leadingIcon={mdiAccountQuestionOutline}
+        href={Route.peopleSuggestions()}
+        size="small"
+        variant="ghost"
+        color="secondary"
+        title={$t('same_person')}
+        data-testid="people-suggestions"
+      >
+        <span class="hidden md:inline">{$t('same_person')}</span>
+        {#if pendingSuggestions > 0}
+          <Badge size="tiny" color="primary" class="ms-1" data-testid="people-suggestions-count">
+            {pendingSuggestions.toLocaleString($locale)}
+          </Badge>
+        {/if}
+      </Button>
       <Button leadingIcon={mdiEyeOutline} href={Route.managePeople()} size="small" variant="ghost" color="secondary">
         {$t('show_and_hide_people')}
       </Button>

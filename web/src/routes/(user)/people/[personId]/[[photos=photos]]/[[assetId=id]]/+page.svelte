@@ -24,7 +24,8 @@
   import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
   import PersonEditModal from '#lib/modals/PersonEditModal.svelte';
   import PersonMergeSuggestionModal from '#lib/modals/PersonMergeSuggestionModal.svelte';
-  import { createPreloadedQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
+  import { createPreloadedQuery, createQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
+  import { getPersonSuggestionStatisticsQuery } from '#lib/queries/person-suggestion.query.ts';
   import { getPersonQuery, getPersonStatisticsQuery, updatePersonMutation } from '#lib/queries/person.query.ts';
   import { searchPersonQuery } from '#lib/queries/search.query.ts';
   import { Route } from '#lib/route.ts';
@@ -37,6 +38,7 @@
   import { AssetVisibility, type PersonResponseDto } from '@immich/sdk';
   import {
     ActionButton,
+    Button,
     CommandPaletteDefaultProvider,
     ContextMenuButton,
     IconButton,
@@ -47,6 +49,7 @@
   import {
     mdiAccountBoxOutline,
     mdiAccountMultipleCheckOutline,
+    mdiAccountQuestionOutline,
     mdiArrowLeft,
     mdiDotsVertical,
     mdiPencilOutline,
@@ -66,8 +69,10 @@
   const queries = {
     person: createPreloadedQuery(() => getPersonQuery(params.personId)),
     statistics: createPreloadedQuery(() => getPersonStatisticsQuery(params.personId)),
+    suggestions: createQuery(() => getPersonSuggestionStatisticsQuery({ personId: params.personId })),
   };
   const numberOfAssets = $derived(queries.statistics.data.assets);
+  const pendingSuggestions = $derived(queries.suggestions.data?.pending ?? 0);
   const person = $derived(queries.person.data);
   onResourceDelete(
     () => `/people/${person.id}`,
@@ -437,6 +442,19 @@
               </div>
             {/if}
           </section>
+          {#if !isEditingName && pendingSuggestions > 0}
+            <!-- people that may be this person, to go through one at a time -->
+            <Button
+              href={Route.peopleSuggestions({ personId: person.id })}
+              size="small"
+              variant="ghost"
+              leadingIcon={mdiAccountQuestionOutline}
+              class="mt-2"
+              data-testid="person-suggestions"
+            >
+              {$t('same_person_review_for_person', { values: { count: pendingSuggestions } })}
+            </Button>
+          {/if}
           {#if isEditingName}
             <div class="absolute z-1 w-64 sm:w-96">
               {#if isSearchingPeople}

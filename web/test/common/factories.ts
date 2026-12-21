@@ -9,6 +9,9 @@ import {
   IntegrityReport,
   LockTrigger,
   MemoryType,
+  PersonSuggestionKind,
+  PersonSuggestionSource,
+  PersonSuggestionStatus,
   PersonUpdateStrategy,
   ReactionType,
   SharedLinkType,
@@ -38,6 +41,9 @@ import {
   type PartnerResponseDto,
   type PasskeyResponseDto,
   type PersonResponseDto,
+  type PersonSuggestionFaceDto,
+  type PersonSuggestionResponseDto,
+  type PersonSuggestionSideDto,
   type PluginMethodResponseDto,
   type QueueResponseDto,
   type QueueStatisticsDto,
@@ -305,6 +311,36 @@ const person = (overrides: Partial<PersonResponseDto> = {}): PersonResponseDto =
     otherPeople: [],
     sharedBy: [],
     sharedWith: [],
+    ...overrides,
+  };
+};
+
+const personSuggestionFace = (overrides: Partial<PersonSuggestionFaceDto> = {}): PersonSuggestionFaceDto => ({
+  id: crypto.randomUUID(),
+  assetId: crypto.randomUUID(),
+  takenAt: '2024-05-01T10:00:00.000Z',
+  updatedAt: '2024-05-02T10:00:00.000Z',
+  ...overrides,
+});
+
+const personSuggestionSide = (overrides: Partial<PersonSuggestionSideDto> = {}): PersonSuggestionSideDto => ({
+  person: person(),
+  assetCount: 1,
+  faces: [personSuggestionFace()],
+  ...overrides,
+});
+
+const personSuggestion = (overrides: Partial<PersonSuggestionResponseDto> = {}): PersonSuggestionResponseDto => {
+  const target = overrides.target ?? personSuggestionSide({ assetCount: 50 });
+  return {
+    id: crypto.randomUUID(),
+    kind: target.person?.name ? PersonSuggestionKind.Named : PersonSuggestionKind.Unnamed,
+    source: PersonSuggestionSource.Automatic,
+    status: PersonSuggestionStatus.Pending,
+    score: 0.42,
+    answeredAt: null,
+    candidate: personSuggestionSide({ person: person({ name: '' }), assetCount: 2 }),
+    target,
     ...overrides,
   };
 };
@@ -766,6 +802,9 @@ export const factory = {
   memory,
   person,
   personAsset,
+  personSuggestion,
+  personSuggestionFace,
+  personSuggestionSide,
   stack,
   ocr,
   tag,
