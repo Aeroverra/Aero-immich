@@ -11,6 +11,7 @@ import 'package:immich_mobile/data/db/main/dao/person.dart';
 import 'package:immich_mobile/data/db/main/dao/user_metadata.dart';
 import 'package:immich_mobile/data/db/main/database.drift.dart';
 import 'package:immich_mobile/data/db/main/database.steps.dart';
+import 'package:immich_mobile/data/db/main/fork_schema.dart';
 import 'package:immich_mobile/data/db/main/table/app/settings.dart';
 import 'package:immich_mobile/data/db/main/table/app/store.dart';
 import 'package:immich_mobile/data/db/main/table/asset/edit.dart';
@@ -159,8 +160,9 @@ class Drift extends $Drift {
     }
   }
 
+  // 1-37 are upstream's, 38+ are the fork's: see fork_schema.dart before adding a version
   @override
-  int get schemaVersion => 37;
+  int get schemaVersion => 38;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -173,6 +175,16 @@ class Drift extends $Drift {
           // Re-read the current version inside the transaction to avoid race between different connections.
           final current = (await customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
           if (current >= to) {
+            return;
+          }
+
+          if (await isOldForkSchema(this, current)) {
+            // An older fork build wrote this database: its version number belongs to upstream steps it
+            // never ran, so it cannot be migrated step by step. Recreate it empty (see fork_schema.dart)
+            Logger('Drift').warning('Database of an older fork build (user_version $current), recreating it empty');
+            await dropAllSchemaObjects(this);
+            await m.createAll();
+            await customStatement('PRAGMA user_version = $to');
             return;
           }
 
@@ -385,6 +397,13 @@ class Drift extends $Drift {
               },
               from36To37: (m, v37) async {
                 await m.addColumn(v37.remoteAlbumEntity, v37.remoteAlbumEntity.isPinned);
+              },
+              // Aero fork steps (38+), see fork_schema.dart
+              from37To38: (m, v38) async {
+                // feat/private-mode (fork step 32 on v3.2.2)
+                await m.addColumn(v38.remoteAssetEntity, v38.remoteAssetEntity.isPrivate);
+                await m.addColumn(v38.remoteAlbumEntity, v38.remoteAlbumEntity.isPrivate);
+                await m.createIndex(v38.idxRemoteAssetOwnerPrivate);
               },
             ),
           );

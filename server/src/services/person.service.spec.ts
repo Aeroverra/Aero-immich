@@ -83,10 +83,15 @@ describe(PersonService.name, () => {
           }),
         ],
       });
-      expect(mocks.person.getAllForUser).toHaveBeenCalledWith({ skip: 0, take: 10 }, auth.user.id, {
-        withHidden: true,
-        partnerIds: [],
-      });
+      expect(mocks.person.getAllForUser).toHaveBeenCalledWith(
+        { skip: 0, take: 10 },
+        auth.user.id,
+        { privateMode: false, userId: auth.user.id },
+        {
+          withHidden: true,
+          partnerIds: [],
+        },
+      );
     });
 
     it('should get all visible people and favorites should be first in the array', async () => {
@@ -112,10 +117,15 @@ describe(PersonService.name, () => {
           expect.objectContaining({ id: person.personGroupId, isFavorite: false }),
         ],
       });
-      expect(mocks.person.getAllForUser).toHaveBeenCalledWith({ skip: 0, take: 10 }, auth.user.id, {
-        withHidden: false,
-        partnerIds: [],
-      });
+      expect(mocks.person.getAllForUser).toHaveBeenCalledWith(
+        { skip: 0, take: 10 },
+        auth.user.id,
+        { privateMode: false, userId: auth.user.id },
+        {
+          withHidden: false,
+          partnerIds: [],
+        },
+      );
     });
 
     it('should pass the closest person to the query', async () => {
@@ -130,11 +140,16 @@ describe(PersonService.name, () => {
         total: 0,
         hidden: 0,
       });
-      expect(mocks.person.getAllForUser).toHaveBeenCalledWith({ skip: 0, take: 10 }, auth.user.id, {
-        withHidden: false,
-        partnerIds: [],
-        closestPersonId,
-      });
+      expect(mocks.person.getAllForUser).toHaveBeenCalledWith(
+        { skip: 0, take: 10 },
+        auth.user.id,
+        { privateMode: false, userId: auth.user.id },
+        {
+          withHidden: false,
+          partnerIds: [],
+          closestPersonId,
+        },
+      );
     });
   });
 
@@ -1963,10 +1978,11 @@ describe(PersonService.name, () => {
       mocks.partner.getAll.mockResolvedValue([]);
       mocks.access.person.checkAccess.mockResolvedValue(new Set(ids));
       await expect(sut.getStatistics(auth, person.personGroupId)).resolves.toEqual({ assets: 3 });
-      expect(mocks.person.getStatistics).toHaveBeenCalledWith(person.personGroupId, {
-        ownerId: auth.user.id,
-        partnerIds: [],
-      });
+      expect(mocks.person.getStatistics).toHaveBeenCalledWith(
+        person.personGroupId,
+        { ownerId: auth.user.id, partnerIds: [] },
+        { privateMode: false, userId: auth.user.id },
+      );
       expect(mocks.access.person.checkAccess).toHaveBeenCalledWith(auth.user.id, new Set(ids), PERSON_READ_ROLES);
     });
 
@@ -1984,10 +2000,11 @@ describe(PersonService.name, () => {
       ]);
       mocks.access.person.checkAccess.mockResolvedValue(new Set(ids));
       await expect(sut.getStatistics(auth, person.personGroupId)).resolves.toEqual({ assets: 3 });
-      expect(mocks.person.getStatistics).toHaveBeenCalledWith(person.personGroupId, {
-        ownerId: auth.user.id,
-        partnerIds: [inTimeline.id, notInTimeline.id],
-      });
+      expect(mocks.person.getStatistics).toHaveBeenCalledWith(
+        person.personGroupId,
+        { ownerId: auth.user.id, partnerIds: [inTimeline.id, notInTimeline.id] },
+        { privateMode: false, userId: auth.user.id },
+      );
     });
 
     it('should require person.read permission', async () => {

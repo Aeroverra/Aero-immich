@@ -21,20 +21,30 @@ const setup = (db?: Kysely<DB>) => {
 };
 
 const listFor = async (sut: PersonRepository, userId: string, options?: Partial<PersonSearchOptions>) => {
-  const { items } = await sut.getAllForUser({ take: 100, skip: 0 }, userId, {
-    withHidden: false,
-    partnerIds: [],
-    ...options,
-  });
+  const { items } = await sut.getAllForUser(
+    { take: 100, skip: 0 },
+    userId,
+    { privateMode: false, userId },
+    {
+      withHidden: false,
+      partnerIds: [],
+      ...options,
+    },
+  );
   return items;
 };
 
 const countFor = async (sut: PersonRepository, userId: string, options?: Partial<PersonSearchOptions>) => {
-  const { total, hidden } = await sut.getAllForUser({ take: 100, skip: 0 }, userId, {
-    withHidden: false,
-    partnerIds: [],
-    ...options,
-  });
+  const { total, hidden } = await sut.getAllForUser(
+    { take: 100, skip: 0 },
+    userId,
+    { privateMode: false, userId },
+    {
+      withHidden: false,
+      partnerIds: [],
+      ...options,
+    },
+  );
   return { total, hidden };
 };
 
@@ -575,10 +585,15 @@ describe(PersonRepository.name, () => {
       await expect(countFor(sut, user.id, { name: 'alice' })).resolves.toEqual({ total: 1, hidden: 0 });
       // an empty page still has the counts
       await expect(countFor(sut, user.id, { isFavorite: true })).resolves.toEqual({ total: 0, hidden: 0 });
-      const { items, total } = await sut.getAllForUser({ take: 10, skip: 10 }, user.id, {
-        withHidden: false,
-        partnerIds: [],
-      });
+      const { items, total } = await sut.getAllForUser(
+        { take: 10, skip: 10 },
+        user.id,
+        { privateMode: false, userId: user.id },
+        {
+          withHidden: false,
+          partnerIds: [],
+        },
+      );
       expect({ items, total }).toEqual({ items: [], total: 3 });
     });
 
@@ -598,7 +613,12 @@ describe(PersonRepository.name, () => {
 
       const pages = [];
       for (let skip = 0; skip < 6; skip += 2) {
-        const { items } = await sut.getAllForUser({ take: 2, skip }, user.id, { withHidden: false, partnerIds: [] });
+        const { items } = await sut.getAllForUser(
+          { take: 2, skip },
+          user.id,
+          { privateMode: false, userId: user.id },
+          { withHidden: false, partnerIds: [] },
+        );
         pages.push(...items.map(({ personGroupId }) => personGroupId));
       }
       expect(pages).toEqual(ids.toSorted());
@@ -625,11 +645,16 @@ describe(PersonRepository.name, () => {
       }
       const { result: faceless } = await ctx.newPerson({ ownerId: user.id, name: 'Faceless' });
       const closestTo = async (closestPersonId: string) => {
-        const { items } = await sut.getAllForUser({ take: 10, skip: 0 }, user.id, {
-          withHidden: false,
-          partnerIds: [],
-          closestPersonId,
-        });
+        const { items } = await sut.getAllForUser(
+          { take: 10, skip: 0 },
+          user.id,
+          { privateMode: false, userId: user.id },
+          {
+            withHidden: false,
+            partnerIds: [],
+            closestPersonId,
+          },
+        );
         return items.map(({ name }) => name);
       };
 
@@ -662,7 +687,12 @@ describe(PersonRepository.name, () => {
       await ctx.newAssetFace({ assetId: archived.id, personGroupId: person.personGroupId });
       const updateAsset = (values: { visibility?: AssetVisibility; deletedAt?: Date | null }) =>
         ctx.database.updateTable('asset').set(values).where('id', '=', asset.id).execute();
-      const statistics = () => sut.getStatistics(person.personGroupId, { ownerId: user.id, partnerIds: [] });
+      const statistics = () =>
+        sut.getStatistics(
+          person.personGroupId,
+          { ownerId: user.id, partnerIds: [] },
+          { privateMode: false, userId: user.id },
+        );
 
       await expect(statistics()).resolves.toEqual({ assets: 1 });
 
@@ -716,7 +746,13 @@ describe(PersonRepository.name, () => {
       await expect(listFor(sut, user.id)).resolves.toEqual([
         expect.objectContaining({ personGroupId: person.personGroupId }),
       ]);
-      await expect(sut.getStatistics(person.personGroupId, { ownerId: user.id, partnerIds: [] })).resolves.toEqual({
+      await expect(
+        sut.getStatistics(
+          person.personGroupId,
+          { ownerId: user.id, partnerIds: [] },
+          { privateMode: false, userId: user.id },
+        ),
+      ).resolves.toEqual({
         assets: 3,
       });
     });

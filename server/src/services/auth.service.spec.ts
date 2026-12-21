@@ -202,6 +202,7 @@ describe(AuthService.name, () => {
         expiresAt: null,
         oauthBearerToken: 'id-token',
         pinExpiresAt: null,
+        privateModeExpiresAt: null,
       });
       mocks.session.delete.mockResolvedValue();
 
@@ -253,6 +254,7 @@ describe(AuthService.name, () => {
         expiresAt: null,
         oauthBearerToken: null,
         pinExpiresAt: null,
+        privateModeExpiresAt: null,
       });
       mocks.session.delete.mockResolvedValue();
 
@@ -377,6 +379,7 @@ describe(AuthService.name, () => {
         updatedAt: session.updatedAt,
         user: UserFactory.create(),
         pinExpiresAt: null,
+        privateModeExpiresAt: null,
         appVersion: null,
         oauthSid: null,
       };
@@ -395,6 +398,7 @@ describe(AuthService.name, () => {
           id: session.id,
           hasElevatedPermission: false,
           explicit: true,
+          privateMode: false,
         },
       });
     });
@@ -545,6 +549,7 @@ describe(AuthService.name, () => {
         updatedAt: session.updatedAt,
         user: UserFactory.create(),
         pinExpiresAt: null,
+        privateModeExpiresAt: null,
         appVersion: null,
         oauthSid: null,
       };
@@ -563,6 +568,7 @@ describe(AuthService.name, () => {
           id: session.id,
           hasElevatedPermission: false,
           explicit: false,
+          privateMode: false,
         },
       });
     });
@@ -578,6 +584,7 @@ describe(AuthService.name, () => {
           updatedAt: session.updatedAt,
           user: UserFactory.create(),
           pinExpiresAt: null,
+          privateModeExpiresAt: null,
           appVersion: null,
         });
       });
@@ -648,6 +655,7 @@ describe(AuthService.name, () => {
         user: UserFactory.create(),
         isPendingSyncReset: false,
         pinExpiresAt: null,
+        privateModeExpiresAt: null,
         appVersion: null,
         oauthSid: null,
       };
@@ -671,6 +679,7 @@ describe(AuthService.name, () => {
         user: UserFactory.create(),
         isPendingSyncReset: false,
         pinExpiresAt: null,
+        privateModeExpiresAt: null,
         appVersion: null,
         oauthSid: null,
       };

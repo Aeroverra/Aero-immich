@@ -15,7 +15,7 @@ import {
 import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { AssetStatus, AssetType, AssetVisibility, ChecksumAlgorithm } from 'src/enum.js';
 import { asset_checksum_algorithm_enum, asset_visibility_enum, assets_status_enum } from 'src/schema/enums.js';
-import { asset_delete_audit, asset_face_update_asset_state } from 'src/schema/functions.js';
+import { asset_delete_audit, asset_face_update_asset_state, asset_private_after_update } from 'src/schema/functions.js';
 import { LibraryTable } from 'src/schema/tables/library.table.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
@@ -23,6 +23,13 @@ import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
 
 @Table('asset')
 @UpdatedAtTrigger('asset_updatedAt')
+@AfterUpdateTrigger({
+  name: 'asset_private_after_update',
+  scope: 'statement',
+  referencingNewTableAs: 'new',
+  function: asset_private_after_update,
+  when: 'pg_trigger_depth() <= 1',
+})
 @AfterDeleteTrigger({
   scope: 'statement',
   function: asset_delete_audit,
@@ -58,6 +65,7 @@ import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
   name: 'asset_libraryId_originalPath_idx',
   columns: ['libraryId', 'originalPath', 'id', 'isOffline', 'isExternal', 'status', 'fileModifiedAt'],
 })
+@Index({ name: 'asset_owner_private_idx', columns: ['ownerId'], where: '"isPrivate" = true' })
 @Index({ columns: ['id', 'stackId'] })
 @Index({ columns: ['ownerId', 'updateId'] })
 @Index({
@@ -92,6 +100,9 @@ export class AssetTable {
 
   @Column({ type: 'boolean', default: false })
   isFavorite!: Generated<boolean>;
+
+  @Column({ type: 'boolean', default: false })
+  isPrivate!: Generated<boolean>;
 
   @Column({ type: 'integer', nullable: true })
   duration!: number | null;

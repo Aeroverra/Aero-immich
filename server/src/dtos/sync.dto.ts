@@ -107,6 +107,7 @@ export class SyncAssetV2 extends createZodDto({
   type: AssetTypeSchema,
   deletedAt: isoDatetimeToDate.nullable().describe('Deleted at'),
   isFavorite: z.boolean().describe('Is favorite'),
+  isPrivate: z.boolean().describe('Is private'),
   visibility: AssetVisibilitySchema,
   livePhotoVideoId: z.string().nullable().describe('Live photo video ID'),
   stackId: z.string().nullable().describe('Stack ID'),
@@ -212,6 +213,7 @@ class SyncAlbumV2 extends createZodDto({
   thumbnailAssetId: z.string().nullable().describe('Thumbnail asset ID'),
   isActivityEnabled: z.boolean().describe('Is activity enabled'),
   order: AssetOrderSchema,
+  isPrivate: z.boolean().describe('Album contains at least one private asset'),
 }) {}
 
 @ExtraModel()
@@ -225,6 +227,7 @@ class SyncAlbumV3 extends createZodDto({
   isActivityEnabled: z.boolean().describe('Is activity enabled'),
   order: AssetOrderSchema,
   isPinned: z.boolean().describe('Is album pinned'),
+  isPrivate: z.boolean().describe('Album contains at least one private asset'),
 }) {}
 
 export function syncAlbumV3ToV2(albumV3: SyncAlbumV3): SyncAlbumV2 {
@@ -235,6 +238,7 @@ export function syncAlbumV3ToV2(albumV3: SyncAlbumV3): SyncAlbumV2 {
     isActivityEnabled: albumV3.isActivityEnabled,
     name: albumV3.name,
     order: albumV3.order,
+    isPrivate: albumV3.isPrivate,
     thumbnailAssetId: albumV3.thumbnailAssetId,
     updatedAt: albumV3.updatedAt,
   };

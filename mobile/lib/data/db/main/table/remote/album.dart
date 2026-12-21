@@ -24,6 +24,8 @@ class RemoteAlbumEntity extends Table with DriftDefaultsMixin {
 
   BoolColumn get isPinned => boolean().withDefault(const Constant(false))();
 
+  BoolColumn get isPrivate => boolean().withDefault(const Constant(false))();
+
   IntColumn get order => intEnum<AlbumAssetOrder>()();
 
   @override

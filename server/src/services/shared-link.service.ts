@@ -15,6 +15,7 @@ import {
 import { Permission, SharedLinkType } from 'src/enum.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
+import { toPrivateScope } from 'src/utils/access.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { OpenGraphTags, findOrFail, getExternalDomain } from 'src/utils/misc.js';
 
@@ -76,6 +77,11 @@ export class SharedLinkService extends BaseService {
           throw new BadRequestException('Invalid albumId');
         }
         await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [dto.albumId] });
+
+        const album = await this.albumRepository.getById(dto.albumId);
+        if (album?.isPrivate && !dto.confirmPrivate) {
+          throw new BadRequestException('Shared link would expose private assets, confirmPrivate is required');
+        }
         break;
       }
 
@@ -85,6 +91,10 @@ export class SharedLinkService extends BaseService {
         }
 
         await this.requireAccess({ auth, permission: Permission.AssetShare, ids: dto.assetIds });
+
+        if (!dto.confirmPrivate && (await this.sharedLinkRepository.hasPrivateAssets(dto.assetIds))) {
+          throw new BadRequestException('Shared link would expose private assets, confirmPrivate is required');
+        }
 
         break;
       }
@@ -246,7 +256,10 @@ export class SharedLinkService extends BaseService {
     const config = await this.getConfig({ withCache: true });
     const sharedLink = await this.findOrFail(auth.sharedLink.userId, auth.sharedLink.id);
     const assetId = sharedLink.album?.albumThumbnailAssetId || sharedLink.assets[0]?.id;
-    const [albumMetadata] = sharedLink.album ? await this.albumRepository.getMetadataForIds([sharedLink.album.id]) : [];
+    // a shared link covers everything the owner put behind it, private assets included
+    const [albumMetadata] = sharedLink.album
+      ? await this.albumRepository.getMetadataForIds([sharedLink.album.id], { privateMode: true, userId: auth.user.id })
+      : [];
     const assetCount = sharedLink.assets.length > 0 ? sharedLink.assets.length : albumMetadata?.assetCount || 0;
     const imagePath = assetId
       ? `/api/assets/${assetId}/thumbnail?key=${sharedLink.key.toString('base64url')}`
@@ -262,7 +275,9 @@ export class SharedLinkService extends BaseService {
   private async mapWithAlbumMetadata(sharedLink: SharedLink, { auth }: { auth: AuthDto }) {
     const response = mapSharedLink(sharedLink, { auth });
     if (response.album) {
-      const [metadata] = await this.albumRepository.getMetadataForIds([response.album.id]);
+      // link viewers see everything behind the link; the owner sees private assets only in private mode
+      const scope = auth.sharedLink ? { privateMode: true, userId: auth.user.id } : toPrivateScope(auth);
+      const [metadata] = await this.albumRepository.getMetadataForIds([response.album.id], scope);
       response.album.startDate = asDateTimeString(metadata?.startDate ?? undefined);
       response.album.endDate = asDateTimeString(metadata?.endDate ?? undefined);
       response.album.assetCount = metadata?.assetCount ?? 0;

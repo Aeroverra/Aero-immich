@@ -7,7 +7,7 @@
   import { locale } from '#lib/stores/preferences.store.ts';
   import { AlbumUserRole, type AlbumResponseDto } from '@immich/sdk';
   import { Icon, menuManager } from '@immich/ui';
-  import { mdiPin, mdiShareVariantOutline } from '@mdi/js';
+  import { mdiLockOutline, mdiPin, mdiShareVariantOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
 
@@ -62,6 +62,9 @@
     {/if}
     {#if album.isPinned}
       <Icon icon={mdiPin} size="16" class="ms-1 inline opacity-70" title={$t('pinned_album')} />
+    {/if}
+    {#if album.isPrivate}
+      <Icon icon={mdiLockOutline} size="16" class="ms-1 inline opacity-70" title={$t('private')} />
     {/if}
   </td>
   <td class="text-md text-center text-ellipsis sm:w-2/12 md:w-2/12 xl:w-[15%] 2xl:w-[12%]">

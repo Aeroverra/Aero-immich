@@ -85,6 +85,8 @@
       <ActionButton action={Actions.Favorite} />
       <ActionButton action={Actions.Unfavorite} />
 
+      <ActionButton action={Actions.MarkPrivate} />
+      <ActionButton action={Actions.UnmarkPrivate} />
       <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')}>
         <DownloadAction menuItem />
         <ActionMenuItem action={StackActions.Stack} />
