@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ExpressionBuilder, Insertable, Kysely, Updateable } from 'kysely';
+import { sql, type ExpressionBuilder, type Insertable, type Kysely, type Updateable } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
@@ -7,6 +7,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import {
+  anyUuid,
   asUuid,
   withDefaultVisibility,
   withEffectiveTagColumns,
@@ -130,6 +131,33 @@ export class StackRepository {
         .where('id', '=', newRecord.id)
         .executeTakeFirstOrThrow();
     });
+  }
+
+  /**
+  The stacks of `ids` with the number of assets each holds, for showing stacks in lists such as search results. The
+  count covers the members the scope shows (private mode and the active view), like the members `getById` returns.
+  */
+  @GenerateSql({ params: [[DummyValue.UUID], { privateMode: false, userId: DummyValue.UUID }] })
+  getSummaries(ids: string[], scope: PrivateScope) {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+
+    return this.db
+      .selectFrom('stack')
+      .select(['stack.id', 'stack.primaryAssetId', 'stack.ownerId', 'stack.source'])
+      .select((eb) =>
+        eb
+          .selectFrom('asset')
+          .select(sql<number>`count(*)::int`.as('count'))
+          .whereRef('asset.stackId', '=', 'stack.id')
+          .where('asset.deletedAt', 'is', null)
+          .$call(withDefaultVisibility)
+          .$call(withPrivateScope(scope))
+          .as('assetCount'),
+      )
+      .where('stack.id', '=', anyUuid(ids))
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

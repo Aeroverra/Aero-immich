@@ -27,7 +27,11 @@ import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
 import { restoreAssetsMutation } from '#lib/queries/trash.query.ts';
 import { Route } from '#lib/route.ts';
 import { handleMarkPrivateAlbums } from '#lib/services/private-mode.service.ts';
-import { resolveStackSelection, resolveStackedAssetIds } from '#lib/services/stack-selection.service.ts';
+import {
+  resolveAssetStackIds,
+  resolveStackSelection,
+  resolveStackedAssetIds,
+} from '#lib/services/stack-selection.service.ts';
 import { showDeleteModal } from '#lib/stores/preferences.store.ts';
 import { SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
 import type { LatLng } from '#lib/types.ts';
@@ -403,7 +407,11 @@ export const getAssetActions = (
     icon: mdiPlus,
     shortcuts: [{ key: 'l' }],
     $if: () => asset.visibility !== AssetVisibility.Locked && !asset.isTrashed,
-    onAction: () => modalManager.show(AssetAddToAlbumModal, { assetIds: [asset.id], hasPrivate: asset.isPrivate }),
+    onAction: async () =>
+      modalManager.show(AssetAddToAlbumModal, {
+        assetIds: await resolveAssetStackIds(asset),
+        hasPrivate: asset.isPrivate,
+      }),
   };
 
   const RemoveFromAlbum: ActionItem = {
@@ -455,7 +463,7 @@ export const getAssetActions = (
     title: $t('add_tag'),
     icon: mdiTagPlusOutline,
     $if: () => authManager.authenticated && authManager.preferences.tags.enabled,
-    onAction: () => modalManager.show(AssetTagModal, { assetIds: [asset.id] }),
+    onAction: async () => modalManager.show(AssetTagModal, { assetIds: await resolveAssetStackIds(asset) }),
     shortcuts: { key: 't' },
   };
 
