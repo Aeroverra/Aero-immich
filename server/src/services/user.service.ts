@@ -7,7 +7,12 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { CalendarHeatmapDto, CalendarHeatmapResponseDto } from 'src/dtos/calendar-heatmap.dto.js';
 import { LicenseKeyDto, LicenseResponseDto } from 'src/dtos/license.dto.js';
 import { OnboardingDto, OnboardingResponseDto } from 'src/dtos/onboarding.dto.js';
-import { UserPreferencesResponseDto, UserPreferencesUpdateDto, mapPreferences } from 'src/dtos/user-preferences.dto.js';
+import {
+  DeletedChecksumStatisticsResponseDto,
+  UserPreferencesResponseDto,
+  UserPreferencesUpdateDto,
+  mapPreferences,
+} from 'src/dtos/user-preferences.dto.js';
 import { CreateProfileImageResponseDto } from 'src/dtos/user-profile.dto.js';
 import { UserAdminResponseDto, UserResponseDto, UserUpdateMeDto, mapUser, mapUserAdmin } from 'src/dtos/user.dto.js';
 import { CacheControl, JobName, JobStatus, QueueName, StorageFolder, UserMetadataKey } from 'src/enum.js';
@@ -91,6 +96,16 @@ export class UserService extends BaseService {
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.myPreferences()] });
 
     return mapPreferences(updated);
+  }
+
+  async getMyDeletedChecksumStatistics(auth: AuthDto): Promise<DeletedChecksumStatisticsResponseDto> {
+    const count = await this.assetDeletedChecksumRepository.getCount(auth.user.id);
+    return { count };
+  }
+
+  async deleteMyDeletedChecksums(auth: AuthDto): Promise<void> {
+    await this.assetDeletedChecksumRepository.deleteAll(auth.user.id);
+    this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.myDeletedChecksumStatistics()] });
   }
 
   async get(id: string): Promise<UserResponseDto> {

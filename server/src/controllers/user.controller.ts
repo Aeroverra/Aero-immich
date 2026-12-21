@@ -22,7 +22,11 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { CalendarHeatmapDto, CalendarHeatmapResponseDto } from 'src/dtos/calendar-heatmap.dto.js';
 import { LicenseKeyDto, LicenseResponseDto } from 'src/dtos/license.dto.js';
 import { OnboardingDto, OnboardingResponseDto } from 'src/dtos/onboarding.dto.js';
-import { UserPreferencesResponseDto, UserPreferencesUpdateDto } from 'src/dtos/user-preferences.dto.js';
+import {
+  DeletedChecksumStatisticsResponseDto,
+  UserPreferencesResponseDto,
+  UserPreferencesUpdateDto,
+} from 'src/dtos/user-preferences.dto.js';
 import { CreateProfileImageDto, CreateProfileImageResponseDto } from 'src/dtos/user-profile.dto.js';
 import { UserAdminResponseDto, UserResponseDto, UserUpdateMeDto } from 'src/dtos/user.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
@@ -127,6 +131,30 @@ export class UserController {
     @Body() dto: UserPreferencesUpdateDto,
   ): Promise<UserPreferencesResponseDto> {
     return this.service.updateMyPreferences(auth, dto);
+  }
+
+  @Get('me/deleted-checksums/statistics')
+  @Authenticated({ permission: Permission.DeletedChecksumRead })
+  @Endpoint({
+    summary: 'Get my deleted checksum statistics',
+    description: 'Retrieve how many permanently deleted files are remembered for the current user.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getMyDeletedChecksumStatistics(@Auth() auth: AuthDto): Promise<DeletedChecksumStatisticsResponseDto> {
+    return this.service.getMyDeletedChecksumStatistics(auth);
+  }
+
+  @Delete('me/deleted-checksums')
+  @Authenticated({ permission: Permission.DeletedChecksumDelete })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Forget my deleted checksums',
+    description:
+      'Forget every remembered permanently deleted file of the current user, so uploads of those files are stored like any other file again.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  async deleteMyDeletedChecksums(@Auth() auth: AuthDto): Promise<void> {
+    await this.service.deleteMyDeletedChecksums(auth);
   }
 
   @Get('me/license')

@@ -54,6 +54,11 @@ export const createHandlers = (data: MockData): Handlers => {
       data.deleteUserLicense();
       return { status: 204 };
     },
+    getMyDeletedChecksumStatistics: () => ({ json: { count: data.deletedChecksumCount } }),
+    deleteMyDeletedChecksums: () => {
+      data.setDeletedChecksumCount(0);
+      return { status: 204 };
+    },
     getAssetStatistics: ({ params = {} }) => ({ json: data.assetStatistics(params) }),
     getAlbumStatistics: () => ({ json: data.albumStatistics() }),
     getMyCalendarHeatmap: calendarHeatmap,
