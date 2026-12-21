@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { HlsVideoResolution, VideoCodec } from 'src/enum.js';
 import { HlsService } from 'src/services/hls.service.js';
 import { eiffelTower, mjpegAvi, train, waterfall } from 'test/fixtures/media.stub.js';
@@ -249,12 +250,19 @@ ${sessionId}/13/playlist.m3u8
 ${sessionId}/14/playlist.m3u8
 `;
 
+const getVariantSizes = (playlist: string) =>
+  playlist
+    .matchAll(/RESOLUTION=(\d+)x(\d+)/g)
+    .map(([, width, height]) => [width, height])
+    .toArray();
+
 describe(HlsService.name, () => {
   let sut: HlsService;
   let mocks: ServiceMocks;
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(HlsService));
+    mocks.assetEdit.getAll.mockResolvedValue([]);
   });
 
   describe('getMainPlaylist', () => {
@@ -309,6 +317,17 @@ describe(HlsService.name, () => {
     it('derives the frame rate from a time base whose numerator is not 1 (MJPEG AVI, 33333/1000000)', async () => {
       setup(mjpegAvi);
       await expect(sut.getMainPlaylist(auth, assetId)).resolves.toContain('FRAME-RATE=30.000');
+    });
+
+    it('offers the turned size of a rotated video', async () => {
+      setup(eiffelTower);
+      const playlist = await sut.getMainPlaylist(auth, assetId);
+      mocks.assetEdit.getAll.mockResolvedValue([
+        { id: 'edit-1', action: AssetEditAction.Rotate, parameters: { angle: 90 } },
+      ]);
+      const rotated = await sut.getMainPlaylist(auth, assetId);
+
+      expect(getVariantSizes(rotated)).toEqual(getVariantSizes(playlist).map(([width, height]) => [height, width]));
     });
 
     it('throws BadRequestException when realtime transcoding is disabled', async () => {

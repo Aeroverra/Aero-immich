@@ -1311,12 +1311,13 @@ where
     where
       "asset_file"."assetId" = "asset"."id"
       and "asset_file"."type" = $5
+      and "asset_file"."isEdited" = $6
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $6
+  $7
 
 -- SearchRepository.searchMetadataV3 (number-range)
 select
