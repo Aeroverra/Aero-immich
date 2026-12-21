@@ -14,7 +14,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { TagTable } from 'src/schema/tables/tag.table.js';
-import { anyUuid } from 'src/utils/database.js';
+import { anyUuid, isTagHidden } from 'src/utils/database.js';
 
 @Injectable()
 export class TagRepository {
@@ -65,18 +65,28 @@ export class TagRepository {
     );
   }
 
-  @GenerateSql({ params: [DummyValue.UUID] })
-  getAll(userId: string) {
-    return this.db.selectFrom('tag').select(columns.tag).where('userId', '=', userId).orderBy('value').execute();
+  @GenerateSql({ params: [DummyValue.UUID, { withHidden: false }] })
+  getAll(userId: string, { withHidden = true }: { withHidden?: boolean } = {}) {
+    return (
+      this.db
+        .selectFrom('tag')
+        .select(columns.tag)
+        .where('userId', '=', userId)
+        // hidden tags and their descendants do not exist while private mode is locked
+        .$if(!withHidden, (qb) => qb.where((eb) => eb.not(isTagHidden(eb, 'tag.id'))))
+        .orderBy('value')
+        .execute()
+    );
   }
 
-  @GenerateSql({ params: [[DummyValue.UUID]] })
-  getIdsForAssets(assetIds: string[]) {
+  @GenerateSql({ params: [[DummyValue.UUID], { withHidden: false }] })
+  getIdsForAssets(assetIds: string[], { withHidden = true }: { withHidden?: boolean } = {}) {
     return this.db
       .selectFrom('tag_asset')
       .select('tagId')
       .select((eb) => eb.fn.agg<string[]>('array_agg', ['assetId']).as('assetIds'))
       .where('assetId', 'in', assetIds)
+      .$if(!withHidden, (qb) => qb.where((eb) => eb.not(isTagHidden(eb, 'tag_asset.tagId'))))
       .groupBy('tagId')
       .execute();
   }
@@ -252,6 +262,16 @@ export class TagRepository {
             selectFrom('tag_closure')
               .whereRef('tag.id', '=', 'tag_closure.id_ancestor')
               .innerJoin('tag_asset', 'tag_closure.id_descendant', 'tag_asset.tagId'),
+          ),
+        ),
+      )
+      // a tag a view rule names (or the parent of one) stays, so a view never loses a rule while it is unused
+      .where(({ not, exists, selectFrom }) =>
+        not(
+          exists(
+            selectFrom('tag_closure')
+              .whereRef('tag.id', '=', 'tag_closure.id_ancestor')
+              .innerJoin('view_tag', 'tag_closure.id_descendant', 'view_tag.tagId'),
           ),
         ),
       )

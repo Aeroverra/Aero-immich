@@ -36,6 +36,10 @@ export const Resource = {
   clusterGroup: ({ id }: IdParams) => `/cluster-groups/${id}`,
   clusterGroupRequestsForGroup: ({ id }: IdParams) => `/cluster-groups/${id}/requests`,
 
+  customViews: () => '/views',
+  customViewActive: () => '/views/active',
+  customView: ({ id }: IdParams) => `/views/${id}`,
+
   duplicates: () => '/duplicates',
 
   faces: () => '/faces',

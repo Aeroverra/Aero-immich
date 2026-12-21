@@ -8,7 +8,9 @@ import 'package:drift/drift.dart';
 //       38  feat/private-mode        remote_asset_entity.is_private, remote_album_entity.is_private,
 //                                    idx_remote_asset_owner_private (fork step 32 on v3.2.2)
 //       39  feat/stack-view-toggle   stack_entity.source (fork step 33 on v3.2.2)
-//     A later fork branch takes the next free number (40, 41, ...), adds its fromXToY step in
+//       40  feat/custom-views        tag_entity, tag_asset_entity, view_entity, view_tag_entity, their indexes,
+//                                    idx_remote_asset_live_photo_video_id (fork steps 34 and 35 on v3.2.2)
+//     A later fork branch takes the next free number (41, 42, ...), adds its fromXToY step in
 //     database.dart and adds its fork-only table or column to [kForkSchemaMarkers] below.
 //   - When an upstream update brings new versions of its own, upstream keeps its numbers, every fork step
 //     moves up above them (same order) and [kForkFirstSchemaVersion] moves to the first fork step.
@@ -46,6 +48,9 @@ const List<ForkSchemaMarker> kForkSchemaMarkers = [
   ForkSchemaMarker.column('remote_album_entity', 'is_private'),
   // 39 feat/stack-view-toggle
   ForkSchemaMarker.column('stack_entity', 'source'),
+  // 40 feat/custom-views
+  ForkSchemaMarker.table('view_entity'),
+  ForkSchemaMarker.table('tag_entity'),
 ];
 
 /// Whether the database was written by an older fork build whose version number cannot be trusted:

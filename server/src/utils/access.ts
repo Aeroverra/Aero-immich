@@ -1,11 +1,11 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
-import { AuthSharedLink } from 'src/database.js';
+import { AuthSharedLink, type ViewFilter } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
 import { AlbumUserRole, Permission } from 'src/enum.js';
 import { AccessRepository, type AssetAccessOptions } from 'src/repositories/access.repository.js';
 import { PersonId } from 'src/repositories/person.repository.js';
-import { PrivateScope } from 'src/utils/database.js';
+import type { PrivateScope } from 'src/utils/database.js';
 
 export type GrantedRequest = {
   requested: Permission[];
@@ -179,6 +179,21 @@ const toAssetAccessOptions = (auth: AuthDto): AssetAccessOptions => ({
   privateMode: isPrivateMode(auth),
 });
 
+/**
+Reads also respect the session's view: an asset the view hides looks like it does not exist. Writes do not, so
+an action on an asset that just left the view (tagging it out, undo) keeps working.
+*/
+const toAssetReadAccessOptions = (auth: AuthDto): AssetAccessOptions => {
+  const view = getActiveView(auth);
+  return { ...toAssetAccessOptions(auth), ...(view && { view }) };
+};
+
+/** the view as a trailing argument of an access check, left out entirely when the request has none */
+export const viewArgs = (auth: AuthDto): [ViewFilter] | [] => {
+  const view = getActiveView(auth);
+  return view ? [view] : [];
+};
+
 const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRequest): Promise<Set<string>> => {
   const { auth, permission, ids } = request;
 
@@ -196,11 +211,17 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.AssetRead: {
-      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
-      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner), isPrivateMode(auth));
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetReadAccessOptions(auth));
+      const isAlbum = await access.asset.checkAlbumAccess(
+        auth.user.id,
+        ids.difference(isOwner),
+        isPrivateMode(auth),
+        ...viewArgs(auth),
+      );
       const isPartner = await access.asset.checkPartnerAccess(
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
+        ...viewArgs(auth),
       );
       return isOwner.union(isAlbum).union(isPartner);
     }
@@ -209,35 +230,54 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
       const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, {
         hasElevatedPermission: false,
         privateMode: isPrivateMode(auth),
+        ...(getActiveView(auth) && { view: getActiveView(auth) }),
       });
-      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner), isPrivateMode(auth));
+      const isAlbum = await access.asset.checkAlbumAccess(
+        auth.user.id,
+        ids.difference(isOwner),
+        isPrivateMode(auth),
+        ...viewArgs(auth),
+      );
       const isPartner = await access.asset.checkPartnerAccess(
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
+        ...viewArgs(auth),
       );
       return isOwner.union(isAlbum).union(isPartner);
     }
 
     case Permission.AssetFileDownload: {
-      return access.assetFile.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
+      return access.assetFile.checkOwnerAccess(auth.user.id, ids, toAssetReadAccessOptions(auth));
     }
 
     case Permission.AssetView: {
-      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
-      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner), isPrivateMode(auth));
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetReadAccessOptions(auth));
+      const isAlbum = await access.asset.checkAlbumAccess(
+        auth.user.id,
+        ids.difference(isOwner),
+        isPrivateMode(auth),
+        ...viewArgs(auth),
+      );
       const isPartner = await access.asset.checkPartnerAccess(
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
+        ...viewArgs(auth),
       );
       return isOwner.union(isAlbum).union(isPartner);
     }
 
     case Permission.AssetDownload: {
-      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
-      const isAlbum = await access.asset.checkAlbumAccess(auth.user.id, ids.difference(isOwner), isPrivateMode(auth));
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetReadAccessOptions(auth));
+      const isAlbum = await access.asset.checkAlbumAccess(
+        auth.user.id,
+        ids.difference(isOwner),
+        isPrivateMode(auth),
+        ...viewArgs(auth),
+      );
       const isPartner = await access.asset.checkPartnerAccess(
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
+        ...viewArgs(auth),
       );
       return isOwner.union(isAlbum).union(isPartner);
     }
@@ -266,18 +306,22 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
       return await access.asset.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
-    case Permission.AssetFileRead:
+    case Permission.AssetFileRead: {
+      return await access.assetFile.checkOwnerAccess(auth.user.id, ids, toAssetReadAccessOptions(auth));
+    }
+
     case Permission.AssetFileDelete: {
       return await access.assetFile.checkOwnerAccess(auth.user.id, ids, toAssetAccessOptions(auth));
     }
 
     case Permission.AlbumRead: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
+      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth), ...viewArgs(auth));
       const isShared = await access.album.checkSharedAlbumAccess(
         auth.user.id,
         ids.difference(isOwner),
         AlbumUserRole.Viewer,
         isPrivateMode(auth),
+        ...viewArgs(auth),
       );
       return isOwner.union(isShared);
     }
@@ -320,12 +364,13 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.AlbumDownload: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth));
+      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids, isPrivateMode(auth), ...viewArgs(auth));
       const isShared = await access.album.checkSharedAlbumAccess(
         auth.user.id,
         ids.difference(isOwner),
         AlbumUserRole.Viewer,
         isPrivateMode(auth),
+        ...viewArgs(auth),
       );
       return isOwner.union(isShared);
     }
@@ -372,7 +417,14 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     case Permission.TagRead:
     case Permission.TagUpdate:
     case Permission.TagDelete: {
-      return await access.tag.checkOwnerAccess(auth.user.id, ids);
+      // hidden tags do not exist while private mode is locked
+      return await access.tag.checkOwnerAccess(auth.user.id, ids, ...(isPrivateMode(auth) ? [] : [false]));
+    }
+
+    case Permission.ViewRead:
+    case Permission.ViewUpdate:
+    case Permission.ViewDelete: {
+      return await access.view.checkOwnerAccess(auth.user.id, ids);
     }
 
     case Permission.TimelineRead: {
@@ -485,13 +537,20 @@ export const requirePrivateMode = (auth: AuthDto) => {
 };
 
 /**
- * Private mode is unlocked per session with the PIN code. An API key has no session, so it only gets the same
- * access when it was explicitly granted `privateMode.access`; `all` does not include it.
- */
+Private mode is unlocked per session with the PIN code. An API key has no session, so it only gets the same
+access when it was explicitly granted `privateMode.access`; `all` does not include it.
+*/
 export const isPrivateMode = (auth: AuthDto) =>
   !!auth.session?.privateMode || !!auth.apiKey?.permissions.includes(Permission.PrivateModeAccess);
 
-export const toPrivateScope = (auth: AuthDto): PrivateScope => ({
-  privateMode: isPrivateMode(auth),
-  userId: auth.user.id,
-});
+/**
+The view that applies to the request. Only login sessions have views: API keys and shared links always see
+everything their permissions allow.
+*/
+export const getActiveView = (auth: AuthDto) => (auth.sharedLink || auth.apiKey ? null : (auth.session?.view ?? null));
+
+export const toPrivateScope = (auth: AuthDto): PrivateScope => {
+  const view = getActiveView(auth);
+  // the view is left out when there is none, so the scope looks exactly like before views existed
+  return { privateMode: isPrivateMode(auth), userId: auth.user.id, ...(view && { view }) };
+};

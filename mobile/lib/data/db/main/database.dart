@@ -34,11 +34,16 @@ import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/cloud_id.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.dart';
 import 'package:immich_mobile/data/db/main/table/remote/stack.dart';
+import 'package:immich_mobile/data/db/main/table/tag/tag.dart';
+import 'package:immich_mobile/data/db/main/table/tag/tag_asset.dart';
 import 'package:immich_mobile/data/db/main/table/user/auth_user.dart';
 import 'package:immich_mobile/data/db/main/table/user/metadata.dart';
 import 'package:immich_mobile/data/db/main/table/user/partner.dart';
 import 'package:immich_mobile/data/db/main/table/user/user.dart';
+import 'package:immich_mobile/data/db/main/table/view/view.dart';
+import 'package:immich_mobile/data/db/main/table/view/view_tag.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/custom_view.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/map.repository.dart';
@@ -86,11 +91,16 @@ import 'package:sqlite_async/sqlite_async.dart';
     AssetEditEntity,
     SettingsEntity,
     AssetOcrEntity,
+    TagEntity,
+    TagAssetEntity,
+    ViewEntity,
+    ViewTagEntity,
   ],
   include: {'package:immich_mobile/data/db/main/query/merged_asset.drift'},
   daos: [
     AuthUserRepository,
     BackupRepository,
+    CustomViewRepository,
     LocalAlbumRepository,
     LocalAssetRepository,
     MapRepository,
@@ -162,7 +172,7 @@ class Drift extends $Drift {
 
   // 1-37 are upstream's, 38+ are the fork's: see fork_schema.dart before adding a version
   @override
-  int get schemaVersion => 39;
+  int get schemaVersion => 40;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -408,6 +418,17 @@ class Drift extends $Drift {
               from38To39: (m, v39) async {
                 // feat/stack-view-toggle (fork step 33 on v3.2.2)
                 await m.addColumn(v39.stackEntity, v39.stackEntity.source);
+              },
+              from39To40: (m, v40) async {
+                // feat/custom-views (fork steps 34 and 35 on v3.2.2)
+                await m.create(v40.tagEntity);
+                await m.create(v40.idxTagParentId);
+                await m.create(v40.tagAssetEntity);
+                await m.create(v40.idxTagAssetAssetId);
+                await m.create(v40.viewEntity);
+                await m.create(v40.viewTagEntity);
+                await m.create(v40.idxViewTagTagId);
+                await m.create(v40.idxRemoteAssetLivePhotoVideoId);
               },
             ),
           );

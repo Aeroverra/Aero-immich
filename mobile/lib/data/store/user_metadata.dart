@@ -18,6 +18,15 @@ extension type const UserMetadataStore._(Provider<UserMetadataMutations> _provid
   ///
   /// **NOTE:** This is only reactive to the local DB
   StreamProvider<Preferences?> preferences() => _preferencesProvider;
+
+  /// When the app locks private mode again, "lock when leaving the app" until the preference is known
+  Provider<LockTrigger> privateModeLockTrigger() => _privateModeLockTriggerProvider;
+
+  /// When the app returns to the default view again, "lock when the screen turns off" until the preference is known
+  Provider<LockTrigger> customViewLockTrigger() => _customViewLockTriggerProvider;
+
+  /// The synced privateMode.timeoutMinutes, the fallback the app times a backgrounded session out with
+  Provider<int> privateModeTimeoutMinutes() => _privateModeTimeoutMinutesProvider;
 }
 
 final _preferencesProvider = StreamProvider<Preferences?>((ref) {
@@ -32,6 +41,22 @@ final _preferencesProvider = StreamProvider<Preferences?>((ref) {
       .watchUserMetadata(userId)
       .map((metadataList) => metadataList.firstWhereOrNull((metadata) => metadata.preferences != null)?.preferences);
 });
+
+final _privateModeLockTriggerProvider = Provider<LockTrigger>(
+  (ref) => ref.watch(
+    _preferencesProvider.select((value) => value.valueOrNull?.privateModeLockTrigger ?? LockTrigger.appPause),
+  ),
+);
+
+final _customViewLockTriggerProvider = Provider<LockTrigger>(
+  (ref) => ref.watch(
+    _preferencesProvider.select((value) => value.valueOrNull?.customViewLockTrigger ?? LockTrigger.screenOff),
+  ),
+);
+
+final _privateModeTimeoutMinutesProvider = Provider<int>(
+  (ref) => ref.watch(_preferencesProvider.select((value) => value.valueOrNull?.privateModeTimeoutMinutes ?? 30)),
+);
 
 class UserMetadataMutations extends StoreMutations {
   const UserMetadataMutations._(super.ref);
@@ -51,6 +76,25 @@ class UserMetadataMutations extends StoreMutations {
     final userId = read(currentUserProvider)?.id;
     if (userId != null) {
       await read(driftProvider).userMetadataRepository.setStackActionMode(userId, mode);
+    }
+  }
+
+  /// Save privateMode.lockTrigger on the server, then locally so the app locks the new way before the next sync
+  Future<void> setPrivateModeLockTrigger(LockTrigger trigger) async {
+    await read(userApiRepositoryProvider).updatePrivateModeLockTrigger(trigger);
+    final userId = read(currentUserProvider)?.id;
+    if (userId != null) {
+      await read(driftProvider).userMetadataRepository.setPrivateModeLockTrigger(userId, trigger);
+    }
+  }
+
+  /// Save customViews.lockTrigger on the server, then locally so the app resets the view the new way before the next
+  /// sync
+  Future<void> setCustomViewLockTrigger(LockTrigger trigger) async {
+    await read(userApiRepositoryProvider).updateCustomViewLockTrigger(trigger);
+    final userId = read(currentUserProvider)?.id;
+    if (userId != null) {
+      await read(driftProvider).userMetadataRepository.setCustomViewLockTrigger(userId, trigger);
     }
   }
 }

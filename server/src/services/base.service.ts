@@ -26,6 +26,7 @@ import { ClusterGroupRepository } from 'src/repositories/cluster-group.repositor
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
+import { CustomViewRepository } from 'src/repositories/custom-view.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
@@ -107,6 +108,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   ConfigRepository,
   CronRepository,
   CryptoRepository,
+  CustomViewRepository,
   DatabaseRepository,
   DownloadRepository,
   DuplicateRepository,
@@ -180,6 +182,7 @@ export class BaseService {
     protected configRepository: ConfigRepository,
     protected cronRepository: CronRepository,
     protected cryptoRepository: CryptoRepository,
+    protected customViewRepository: CustomViewRepository,
     protected databaseRepository: DatabaseRepository,
     protected downloadRepository: DownloadRepository,
     protected duplicateRepository: DuplicateRepository,
@@ -262,6 +265,7 @@ export class BaseService {
       ctx.configRepository,
       ctx.cronRepository,
       ctx.cryptoRepository,
+      ctx.customViewRepository,
       ctx.databaseRepository,
       ctx.downloadRepository,
       ctx.duplicateRepository,
