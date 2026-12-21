@@ -763,6 +763,11 @@ export type CastResponse = {
     /** Whether Google Cast is enabled */
     gCastEnabled: boolean;
 };
+export type DeletedReimportResponse = {
+    /** The "Previously deleted" album re-uploads are added to in album mode, once it exists */
+    albumId: string | null;
+    mode: DeletedReimportMode;
+};
 export type DownloadResponse = {
     /** Maximum archive size in bytes */
     archiveSize: number;
@@ -838,6 +843,7 @@ export type UserPreferencesResponseDto = {
     albums: AlbumsResponse;
     appriseNotifications: AppriseNotificationsResponse;
     cast: CastResponse;
+    deletedReimport: DeletedReimportResponse;
     download: DownloadResponse;
     emailNotifications: EmailNotificationsResponse;
     folders: FoldersResponse;
@@ -873,6 +879,9 @@ export type AvatarUpdate = {
 export type CastUpdate = {
     /** Whether Google Cast is enabled */
     gCastEnabled?: boolean;
+};
+export type DeletedReimportUpdate = {
+    mode?: DeletedReimportMode;
 };
 export type DownloadUpdate = {
     /** Maximum archive size in bytes */
@@ -950,6 +959,7 @@ export type UserPreferencesUpdateDto = {
     appriseNotifications?: AppriseNotificationsUpdate;
     avatar?: AvatarUpdate;
     cast?: CastUpdate;
+    deletedReimport?: DeletedReimportUpdate;
     download?: DownloadUpdate;
     emailNotifications?: EmailNotificationsUpdate;
     folders?: FoldersUpdate;
@@ -3459,6 +3469,10 @@ export type UserUpdateMeDto = {
     email?: string;
     /** User name */
     name?: string | null;
+};
+export type DeletedChecksumStatisticsResponseDto = {
+    /** Number of remembered checksums of permanently deleted files */
+    count: number;
 };
 export type OnboardingResponseDto = {
     /** Is user onboarded */
@@ -8381,6 +8395,26 @@ export function getMyCalendarHeatmap({ $from, to, $type }: {
     }));
 }
 /**
+ * Forget my deleted checksums
+ */
+export function deleteMyDeletedChecksums(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/users/me/deleted-checksums", {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Get my deleted checksum statistics
+ */
+export function getMyDeletedChecksumStatistics(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DeletedChecksumStatisticsResponseDto;
+    }>("/users/me/deleted-checksums/statistics", {
+        ...opts
+    }));
+}
+/**
  * Delete user product key
  */
 export function deleteUserLicense(opts?: Oazapfts.RequestOpts) {
@@ -8838,6 +8872,11 @@ export enum AssetOrder {
     Asc = "asc",
     Desc = "desc"
 }
+export enum DeletedReimportMode {
+    Trash = "trash",
+    Skip = "skip",
+    Album = "album"
+}
 export enum PersonUpdateStrategy {
     Self = "self",
     Everyone = "everyone"
@@ -8916,6 +8955,8 @@ export enum Permission {
     AdminConfigRead = "adminConfig.read",
     AdminConfigUpdate = "adminConfig.update",
     UserConfigRead = "userConfig.read",
+    DeletedChecksumRead = "deletedChecksum.read",
+    DeletedChecksumDelete = "deletedChecksum.delete",
     DuplicateRead = "duplicate.read",
     DuplicateDelete = "duplicate.delete",
     FaceCreate = "face.create",
@@ -9209,6 +9250,7 @@ export enum JobName {
     NotifyUserSignup = "NotifyUserSignup",
     NotifyAlbumInvite = "NotifyAlbumInvite",
     NotifyAlbumUpdate = "NotifyAlbumUpdate",
+    NotifyDeletedReimport = "NotifyDeletedReimport",
     UserDelete = "UserDelete",
     UserDeleteCheck = "UserDeleteCheck",
     UserSyncUsage = "UserSyncUsage",
