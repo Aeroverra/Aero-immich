@@ -12,6 +12,7 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { NotificationDto } from 'src/dtos/notification.dto.js';
 import { ReleaseEventV1, ServerVersionResponseDto } from 'src/dtos/server.dto.js';
 import { SyncAssetEditV1, SyncAssetExifV1, SyncAssetV2 } from 'src/dtos/sync.dto.js';
+import { TakeoutExportDto, TakeoutRunDto } from 'src/dtos/takeout.dto.js';
 import { EventRepository, type AppRestartEvent, type ArgsOf } from 'src/repositories/event.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { handlePromiseError } from 'src/utils/misc.js';
@@ -29,6 +30,8 @@ export const serverEvents = [
   'HlsSessionResult',
   'HlsSessionEnd',
   'UploadAbort',
+  'TakeoutRunCancel',
+  'TakeoutRunPause',
 ] as const;
 export type ServerEvents = (typeof serverEvents)[number];
 
@@ -49,6 +52,8 @@ export interface ClientEventMap {
   on_new_release: [ReleaseEventV1];
   on_notification: [NotificationDto];
   on_session_delete: [string];
+  on_takeout_export: [TakeoutExportDto];
+  on_takeout_run: [TakeoutRunDto];
 
   AssetUploadReadyV2: [{ asset: SyncAssetV2; exif: SyncAssetExifV1 }];
   AppRestartV1: [AppRestartEvent];

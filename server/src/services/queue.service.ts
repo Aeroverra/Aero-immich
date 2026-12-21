@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { TAKEOUT_QUEUE_CONCURRENCY } from 'src/constants.js';
 import { OnEvent } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
@@ -98,7 +99,12 @@ export class QueueService extends BaseService {
   private updateConcurrency(config: SystemConfig) {
     this.logger.debug(`Updating queue concurrency settings`);
     for (const queueName of Object.values(QueueName)) {
-      const concurrency = this.isConcurrentQueue(queueName) ? config.job[queueName].concurrency : 1;
+      const concurrency =
+        queueName === QueueName.Takeout
+          ? TAKEOUT_QUEUE_CONCURRENCY
+          : this.isConcurrentQueue(queueName)
+            ? config.job[queueName].concurrency
+            : 1;
       this.logger.debug(`Setting ${queueName} concurrency to ${concurrency}`);
       this.jobRepository.setConcurrency(queueName, concurrency);
     }
@@ -289,6 +295,7 @@ export class QueueService extends BaseService {
       QueueName.DuplicateDetection,
       QueueName.AutoStack,
       QueueName.BackupDatabase,
+      QueueName.Takeout,
     ].includes(name);
   }
 
