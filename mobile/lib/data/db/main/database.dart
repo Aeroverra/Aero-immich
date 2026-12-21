@@ -162,7 +162,7 @@ class Drift extends $Drift {
 
   // 1-37 are upstream's, 38+ are the fork's: see fork_schema.dart before adding a version
   @override
-  int get schemaVersion => 38;
+  int get schemaVersion => 39;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -404,6 +404,10 @@ class Drift extends $Drift {
                 await m.addColumn(v38.remoteAssetEntity, v38.remoteAssetEntity.isPrivate);
                 await m.addColumn(v38.remoteAlbumEntity, v38.remoteAlbumEntity.isPrivate);
                 await m.createIndex(v38.idxRemoteAssetOwnerPrivate);
+              },
+              from38To39: (m, v39) async {
+                // feat/stack-view-toggle (fork step 33 on v3.2.2)
+                await m.addColumn(v39.stackEntity, v39.stackEntity.source);
               },
             ),
           );

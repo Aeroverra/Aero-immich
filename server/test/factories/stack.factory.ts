@@ -1,4 +1,5 @@
 import { Selectable } from 'kysely';
+import { StackSource } from 'src/enum.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { build } from 'test/factories/builder.factory.js';
@@ -24,6 +25,7 @@ export class StackFactory {
       id: newUuid(),
       ownerId: newUuid(),
       primaryAssetId: newUuid(),
+      source: StackSource.Manual,
       updatedAt: newDate(),
       updateId: newUuidV7(),
       ...dto,

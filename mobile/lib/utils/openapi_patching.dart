@@ -37,6 +37,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     ).toJson(),
     'privateMode': {'timeoutMinutes': 30, 'sidebarWeb': true, 'includeInMemories': false},
     'deletedReimport': {'mode': 'trash', 'albumId': null},
+    'stacks': StacksResponse(groupAuto: true).toJson(),
   },
   'PublicConfigDto': {
     'map': PublicConfigMapDto(
@@ -64,6 +65,8 @@ final Map<String, Map<String, Object?>> openApiPatches = {
   'SyncAlbumV3': {'isPinned': false, 'isPrivate': false},
   'ServerFeaturesDto': {'ocr': false, 'realtimeTranscoding': false},
   'SearchAssetResponseDto': {'nextCursor': null},
+  'StackResponseDto': {'source': 'manual'},
+  'AssetStackResponseDto': {'source': 'manual'},
   'MemoriesResponse': {'duration': 5, 'sidebarWeb': false},
   'PeopleResponse': {'updateStrategy': 'everyone'},
   'PersonResponseDto': {'otherPeople': const [], 'sharedBy': const [], 'sharedWith': const []},

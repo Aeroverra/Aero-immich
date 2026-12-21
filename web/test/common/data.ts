@@ -15,6 +15,7 @@ import {
   ReactionType,
   SearchSuggestionType,
   SharingDirection,
+  StackSource,
   type ActivityCreateDto,
   type ActivityResponseDto,
   type AdminConfigDto,
@@ -97,10 +98,15 @@ export type TimelineFilter = {
   visibility?: AssetVisibility;
   order?: AssetOrder;
   withStacked?: boolean;
+  withAutoStacked?: boolean;
   withCoordinates?: boolean;
   hasCoordinates?: boolean;
   personId?: string;
 };
+
+// with `withStacked`, `withAutoStacked: false` lists the assets of automatic stacks on their own
+const isExpandedAutoStack = (asset: AssetResponseDto, filter: TimelineFilter) =>
+  !!filter.withStacked && filter.withAutoStacked === false && asset.stack?.source === StackSource.Auto;
 
 type PersonUser = { personId: string; sharedById: string; sharedWithId: string; role: PersonUserRole };
 
@@ -566,7 +572,10 @@ export class MockData {
           (filter.isPrivate === undefined || asset.isPrivate === filter.isPrivate) &&
           (filter.hasCoordinates === undefined || hasCoordinates(asset) === filter.hasCoordinates) &&
           (filter.personId === undefined || !!asset.people?.some((person) => person.id === filter.personId)) &&
-          (!filter.withStacked || !asset.stack || asset.stack.primaryAssetId === asset.id),
+          (!filter.withStacked ||
+            !asset.stack ||
+            asset.stack.primaryAssetId === asset.id ||
+            isExpandedAutoStack(asset, filter)),
       )
       .sort((a, b) => direction * a.fileCreatedAt.localeCompare(b.fileCreatedAt));
   }
@@ -1308,7 +1317,12 @@ export class MockData {
     for (const stack of toList(stacks)) {
       this.stacks.set(stack.id, stack);
       for (const asset of stack.assets) {
-        asset.stack = { id: stack.id, assetCount: stack.assets.length, primaryAssetId: stack.primaryAssetId };
+        asset.stack = {
+          id: stack.id,
+          assetCount: stack.assets.length,
+          primaryAssetId: stack.primaryAssetId,
+          source: stack.source,
+        };
         this.assets.set(asset.id, asset);
       }
     }
@@ -1415,7 +1429,10 @@ export class MockData {
       city: bucket.map((asset) => asset.exifInfo?.city ?? null),
       country: bucket.map((asset) => asset.exifInfo?.country ?? null),
       visibility: bucket.map((asset) => asset.visibility),
-      stack: bucket.map((asset) => (asset.stack ? [asset.stack.id, String(asset.stack.assetCount)] : null)),
+      // the members of an automatic stack that is not grouped are listed on their own, without their stack
+      stack: bucket.map((asset) =>
+        asset.stack && !isExpandedAutoStack(asset, filter) ? [asset.stack.id, String(asset.stack.assetCount)] : null,
+      ),
       ...(filter.withCoordinates && {
         latitude: bucket.map((asset) => asset.exifInfo?.latitude ?? null),
         longitude: bucket.map((asset) => asset.exifInfo?.longitude ?? null),

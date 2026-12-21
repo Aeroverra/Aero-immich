@@ -8,6 +8,7 @@ import {
   AssetTypeSchema,
   AssetVisibilitySchema,
   MemoryTypeSchema,
+  StackSourceSchema,
   SyncEntityType,
   SyncEntityTypeSchema,
   SyncRequestTypeSchema,
@@ -277,6 +278,20 @@ const SyncMemoryV2Schema = SyncMemoryV1Schema.extend({
   type: MemoryTypeSchema,
 }).meta({ id: 'SyncMemoryV2' });
 
+const SyncStackV1Schema = z
+  .object({
+    id: z.uuidv4().describe('Stack ID'),
+    createdAt: isoDatetimeToDate.describe('Created at'),
+    updatedAt: isoDatetimeToDate.describe('Updated at'),
+    primaryAssetId: z.uuidv4().describe('Primary asset ID'),
+    ownerId: z.uuidv4().describe('Owner ID'),
+  })
+  .meta({ id: 'SyncStackV1' });
+
+const SyncStackV2Schema = SyncStackV1Schema.extend({
+  source: StackSourceSchema,
+}).meta({ id: 'SyncStackV2' });
+
 const SyncAssetFaceV1Schema = z
   .object({
     id: z.uuidv4().describe('Asset face ID'),
@@ -351,16 +366,19 @@ class SyncAssetOcrDeleteV1 extends createZodDto({
 }) {}
 
 @ExtraModel()
-class SyncStackV1 extends createZodDto({
-  id: z.uuidv4().describe('Stack ID'),
-  createdAt: isoDatetimeToDate.describe('Created at'),
-  updatedAt: isoDatetimeToDate.describe('Updated at'),
-  primaryAssetId: z.uuidv4().describe('Primary asset ID'),
-  ownerId: z.uuidv4().describe('Owner ID'),
-}) {}
+class SyncStackV1 extends createZodDto(SyncStackV1Schema) {}
+
+@ExtraModel()
+class SyncStackV2 extends createZodDto(SyncStackV2Schema) {}
 
 @ExtraModel()
 class SyncStackDeleteV1 extends createZodDto({ stackId: z.uuidv4().describe('Stack ID') }) {}
+
+export function syncStackV2ToV1(stackV2: SyncStackV2): SyncStackV1 {
+  const { source: _, ...stackV1 } = stackV2;
+
+  return stackV1;
+}
 
 @ExtraModel()
 class SyncPersonV1 extends createZodDto({
@@ -457,10 +475,13 @@ export type SyncItem = {
   [SyncEntityType.MemoryToAssetV2]: SyncMemoryAssetV1;
   [SyncEntityType.MemoryToAssetDeleteV1]: SyncMemoryAssetDeleteV1;
   [SyncEntityType.StackV1]: SyncStackV1;
+  [SyncEntityType.StackV2]: SyncStackV2;
   [SyncEntityType.StackDeleteV1]: SyncStackDeleteV1;
   [SyncEntityType.PartnerStackBackfillV1]: SyncStackV1;
+  [SyncEntityType.PartnerStackBackfillV2]: SyncStackV2;
   [SyncEntityType.PartnerStackDeleteV1]: SyncStackDeleteV1;
   [SyncEntityType.PartnerStackV1]: SyncStackV1;
+  [SyncEntityType.PartnerStackV2]: SyncStackV2;
   [SyncEntityType.PersonV1]: SyncPersonV1;
   [SyncEntityType.PersonDeleteV1]: SyncPersonDeleteV1;
   [SyncEntityType.AssetFaceV1]: SyncAssetFaceV1;

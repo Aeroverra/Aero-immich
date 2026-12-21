@@ -1,6 +1,14 @@
 import { registerEnum } from '@immich/sql-tools';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
-import { AlbumUserRole, AssetStatus, AssetVisibility, ChecksumAlgorithm, SourceType, VideoCodec } from 'src/enum.js';
+import {
+  AlbumUserRole,
+  AssetStatus,
+  AssetVisibility,
+  ChecksumAlgorithm,
+  SourceType,
+  StackSource,
+  VideoCodec,
+} from 'src/enum.js';
 
 export const album_user_role_enum = registerEnum({
   name: 'album_user_role_enum',
@@ -25,6 +33,11 @@ export const asset_visibility_enum = registerEnum({
 export const asset_checksum_algorithm_enum = registerEnum({
   name: 'asset_checksum_algorithm_enum',
   values: Object.values(ChecksumAlgorithm),
+});
+
+export const stack_source_enum = registerEnum({
+  name: 'stack_source_enum',
+  values: Object.values(StackSource),
 });
 
 export const video_stream_variant_codec_enum = registerEnum({
