@@ -10,7 +10,7 @@ import type { MockData } from '#test/common/data.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { renderWithTooltips } from '#test/unit/helpers.ts';
-import { AssetVisibility, StackActionMode } from '@immich/sdk';
+import { AssetVisibility, StackActionMode, StackSource } from '@immich/sdk';
 import { modalManager, toastManager, type ActionItem } from '@immich/ui';
 import { afterEach, expect, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -22,7 +22,10 @@ afterEach(() => {
 
 const $t = ((key: string) => key) as never;
 
-/** a stack of three assets and a plain asset, selected as the timeline shows them (the stack by its primary asset) */
+/**
+an automatic stack of three assets and a plain asset, selected as the timeline shows them (the stack by its primary
+asset); only automatic stacks ask, a manual stack is always acted on as a whole
+*/
 const setup = async (data: MockData, mode = StackActionMode.Ask) => {
   data.setPreferences(factory.preferences({ stackActions: { mode }, tags: { enabled: true, sidebarWeb: false } }));
   await authManager.load();
@@ -30,7 +33,7 @@ const setup = async (data: MockData, mode = StackActionMode.Ask) => {
   const stackAssets = factory.many(3, () => factory.asset());
   const plain = factory.asset();
   data.addAssets([...stackAssets, plain]);
-  data.addStacks(factory.stack({ assets: stackAssets }));
+  data.addStacks(factory.stack({ assets: stackAssets, source: StackSource.Auto }));
 
   const selection = [toTimelineAsset(stackAssets[0]), toTimelineAsset(plain)];
   assetMultiSelectManager.selectAssets(selection);
