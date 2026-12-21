@@ -340,12 +340,13 @@ export class QueueService extends BaseService {
       jobs.push({ name: JobName.AutoStackQueueAll, data: { force: false } });
     }
 
+    if (config.nightlyTasks.missingVideoFrames) {
+      jobs.push({ name: JobName.AssetAnalyzeVideoFramesQueueAll, data: { force: false, nightly: true } });
+    }
+
     if (config.nightlyTasks.clusterNewFaces) {
-      jobs.push(
-        { name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } },
-        // people named or merged during the day open up new questions even without new faces
-        { name: JobName.PersonSuggestionsQueueAll, data: { force: true } },
-      );
+      // this run queues the person suggestions itself, a job waiting behind it would make it skip
+      jobs.push({ name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } });
     }
 
     await this.jobRepository.queueAll(jobs);

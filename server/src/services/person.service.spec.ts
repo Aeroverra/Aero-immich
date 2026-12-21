@@ -2309,6 +2309,77 @@ describe(PersonService.name, () => {
       expect(mocks.database.vacuum).not.toHaveBeenCalled();
     });
 
+    it('should run nightly for a face that was added later on the day of the last run', async () => {
+      const face = AssetFaceFactory.create();
+      mocks.systemMetadata.get.mockResolvedValue({ lastRun: '2026-12-21T22:09:47.049Z' });
+      mocks.person.getLatestFaceDate.mockResolvedValue('2026-12-21 22:11:02.708123+00');
+      mocks.person.getAllFaces.mockReturnValue(makeStream([face]));
+      mocks.job.getJobCounts.mockResolvedValue({ active: 1, waiting: 0, completed: 0, failed: 0, delayed: 0 });
+
+      await expect(sut.handleQueueRecognizeFaces({ force: false, nightly: true })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.FacialRecognition, data: { id: face.id, deferred: false } },
+      ]);
+    });
+
+    it('should skip nightly when the last run is later on the day the last face was added', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ lastRun: '2026-12-21T22:12:00.000Z' });
+      mocks.person.getLatestFaceDate.mockResolvedValue('2026-12-21 22:11:02.708123+00');
+
+      await expect(sut.handleQueueRecognizeFaces({ force: false, nightly: true })).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.person.getAllFaces).not.toHaveBeenCalled();
+    });
+
+    it('should queue the person suggestions of a nightly run that had no face to recognize', async () => {
+      const lastRun = new Date();
+      mocks.systemMetadata.get.mockResolvedValue({ lastRun: lastRun.toISOString() });
+      mocks.person.getLatestFaceDate.mockResolvedValue(new Date(lastRun.getTime() - 1).toISOString());
+
+      await expect(sut.handleQueueRecognizeFaces({ force: false, nightly: true })).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.PersonSuggestionsQueueAll,
+        data: { force: true },
+      });
+    });
+
+    it('should queue the person suggestions after the faces of a nightly run', async () => {
+      const face = AssetFaceFactory.create();
+      mocks.person.getLatestFaceDate.mockResolvedValue(new Date().toISOString());
+      mocks.person.getAllFaces.mockReturnValue(makeStream([face]));
+      mocks.job.getJobCounts.mockResolvedValue({ active: 1, waiting: 0, completed: 0, failed: 0, delayed: 0 });
+
+      await expect(sut.handleQueueRecognizeFaces({ force: false, nightly: true })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.PersonSuggestionsQueueAll,
+        data: { force: true },
+      });
+      expect(mocks.job.queueAll.mock.invocationCallOrder[0]).toBeLessThan(mocks.job.queue.mock.invocationCallOrder[0]);
+    });
+
+    it('should queue the person suggestions after the faces of a run that was asked for', async () => {
+      mocks.person.getAllFaces.mockReturnValue(makeStream([AssetFaceFactory.create()]));
+      mocks.job.getJobCounts.mockResolvedValue({ active: 1, waiting: 0, completed: 0, failed: 0, delayed: 0 });
+
+      await expect(sut.handleQueueRecognizeFaces({ force: false })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.PersonSuggestionsQueueAll,
+        data: { force: false },
+      });
+    });
+
+    it('should not queue the person suggestions of a run that skipped because faces are waiting', async () => {
+      mocks.job.getJobCounts.mockResolvedValue({ active: 1, waiting: 1, completed: 0, failed: 0, delayed: 0 });
+
+      await expect(sut.handleQueueRecognizeFaces({ force: false })).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
     it('should delete existing people if forced', async () => {
       const face = AssetFaceFactory.from().person().build();
       const person = PersonFactory.create();
@@ -3031,6 +3102,82 @@ describe(PersonService.name, () => {
       mocks.person.create.mockResolvedValue(person);
 
       await sut.handleRecognizeFaces({ id: frameFace.id });
+
+      expect(mocks.person.createGroup).toHaveBeenCalledWith(asset.ownerId);
+    });
+
+    it('should not create a person for a frame face whose matches are in too few assets', async () => {
+      const asset = AssetFactory.create();
+      const frameFace = AssetFaceFactory.create({ assetId: asset.id, frameTimestamp: 5000 });
+      const other = AssetFactory.create();
+      const sameAsset = [
+        AssetFaceFactory.create({ assetId: other.id }),
+        AssetFaceFactory.create({ assetId: other.id }),
+      ];
+      const matches = [getForFaceSearch(frameFace, 0), ...sameAsset.map((face) => getForFaceSearch(face, 0.3))];
+
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { videoFrameAnalysis: { createPeople: true } } });
+      mocks.search.searchFaces.mockResolvedValue(matches);
+      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(frameFace, asset));
+
+      await sut.handleRecognizeFaces({ id: frameFace.id });
+
+      expect(mocks.search.searchFaces).toHaveBeenLastCalledWith(
+        expect.objectContaining({ numResults: 12, maxDistance: 0.5, embedding: '[1, 2, 3, 4]' }),
+      );
+      expect(mocks.person.createGroup).not.toHaveBeenCalled();
+      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
+    });
+
+    it('should create a person for a frame face that further matches show in enough assets', async () => {
+      const asset = AssetFactory.create();
+      const frameFace = AssetFaceFactory.create({ assetId: asset.id, frameTimestamp: 5000 });
+      const other = AssetFactory.create();
+      const sameAsset = [
+        AssetFaceFactory.create({ assetId: other.id }),
+        AssetFaceFactory.create({ assetId: other.id }),
+      ];
+      const closest = [getForFaceSearch(frameFace, 0), ...sameAsset.map((face) => getForFaceSearch(face, 0.3))];
+      const person = PersonFactory.create();
+
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { videoFrameAnalysis: { createPeople: true } } });
+      mocks.search.searchFaces.mockImplementation(({ numResults, hasPerson }) =>
+        Promise.resolve(
+          hasPerson ? [] : numResults > 3 ? [...closest, getForFaceSearch(AssetFaceFactory.create(), 0.4)] : closest,
+        ),
+      );
+      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(frameFace, asset));
+      mocks.person.createGroup.mockResolvedValue(PersonGroupFactory.create({ id: person.personGroupId }));
+      mocks.person.create.mockResolvedValue(person);
+
+      await sut.handleRecognizeFaces({ id: frameFace.id });
+
+      expect(mocks.person.createGroup).toHaveBeenCalledWith(asset.ownerId);
+      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
+        faceIds: [frameFace.id],
+        newPersonGroupId: person.personGroupId,
+      });
+    });
+
+    it('should create a person for a face of the preview image however its matches are spread', async () => {
+      const asset = AssetFactory.create();
+      const previewFace = AssetFaceFactory.create({ assetId: asset.id });
+      const other = AssetFactory.create();
+      const sameAsset = [
+        AssetFaceFactory.create({ assetId: other.id }),
+        AssetFaceFactory.create({ assetId: other.id }),
+      ];
+      const person = PersonFactory.create();
+
+      mocks.search.searchFaces.mockResolvedValue([
+        getForFaceSearch(previewFace, 0),
+        ...sameAsset.map((face) => getForFaceSearch(face, 0.3)),
+      ]);
+      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(previewFace, asset));
+      mocks.person.createGroup.mockResolvedValue(PersonGroupFactory.create({ id: person.personGroupId }));
+      mocks.person.create.mockResolvedValue(person);
+
+      await sut.handleRecognizeFaces({ id: previewFace.id });
 
       expect(mocks.person.createGroup).toHaveBeenCalledWith(asset.ownerId);
     });

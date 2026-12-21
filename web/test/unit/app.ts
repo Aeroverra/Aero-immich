@@ -181,6 +181,12 @@ export const createApp = () => {
           enabledSwitch: page.getByRole('switch', { name: 'admin.trash_enabled_description', exact: true }),
           daysInput: page.getByRole('spinbutton', { name: 'admin.trash_number_of_days', exact: true }),
         },
+        nightlyTasks: {
+          missingVideoFramesSwitch: page.getByRole('switch', {
+            name: 'admin.nightly_tasks_missing_video_frames_setting',
+            exact: true,
+          }),
+        },
         machineLearning: {
           urlInput: (index: number) => page.getByRole('textbox', { name: 'url', exact: true }).nth(index),
           removeUrlButton: (index: number) => button('remove').nth(index),

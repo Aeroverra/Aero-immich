@@ -563,6 +563,7 @@ const AdminConfigSchemaWithVisibility = z
         syncQuotaUsage: configBool.describe('Sync quota usage'),
         removeStaleUploads: configBool.describe('Remove stale uploads'),
         autoStack: configBool.describe('Automatic stacks for new photos that were not evaluated yet'),
+        missingVideoFrames: configBool.describe('Enhanced video analysis for videos that were not analyzed yet'),
       })
       .meta({ id: 'AdminConfigNightlyTasksDto' }),
     trash: z
@@ -1072,6 +1073,7 @@ export const defaults = Object.freeze<SystemConfig>({
     clusterNewFaces: true,
     removeStaleUploads: true,
     autoStack: true,
+    missingVideoFrames: true,
   },
   trash: {
     enabled: true,
