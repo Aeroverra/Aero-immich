@@ -22,6 +22,7 @@ import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/album_filter.utils.dart';
+import 'package:immich_mobile/utils/stack_selection.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_mobile/widgets/common/search_field.dart';
 import 'package:sliver_tools/sliver_tools.dart';
@@ -753,9 +754,14 @@ class AddToAlbumHeader extends ConsumerWidget {
       }
 
       final selectedAssets = ref.read(multiSelectProvider).selectedAssets;
+      final stacked = await resolveStackedAssets(context, ref, ActionSource.timeline, selectedAssets);
+      if (stacked == null || !context.mounted) {
+        return;
+      }
+
       final newAlbum = await ref
           .read(remoteAlbumProvider.notifier)
-          .createAlbumWithAssets(title: albumName, assets: selectedAssets);
+          .createAlbumWithAssets(title: albumName, assets: [...selectedAssets, ...stacked]);
 
       if (!context.mounted) {
         return;

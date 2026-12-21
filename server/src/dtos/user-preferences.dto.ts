@@ -4,6 +4,7 @@ import {
   AssetOrderSchema,
   DeletedReimportModeSchema,
   PersonUpdateStrategySchema,
+  StackActionModeSchema,
   UserAvatarColorSchema,
 } from 'src/enum.js';
 import type { UserPreferences } from 'src/types.js';
@@ -167,6 +168,13 @@ const DeletedReimportUpdateSchema = z
   .optional()
   .meta({ id: 'DeletedReimportUpdate' });
 
+const StackActionsUpdateSchema = z
+  .object({
+    mode: StackActionModeSchema.optional(),
+  })
+  .optional()
+  .meta({ id: 'StackActionsUpdate' });
+
 const AlbumsResponseSchema = z
   .object({
     defaultAssetOrder: AssetOrderSchema,
@@ -296,6 +304,12 @@ const DeletedReimportResponseSchema = z
   })
   .meta({ id: 'DeletedReimportResponse' });
 
+const StackActionsResponseSchema = z
+  .object({
+    mode: StackActionModeSchema,
+  })
+  .meta({ id: 'StackActionsResponse' });
+
 export class UserPreferencesUpdateDto extends createZodDto({
   albums: AlbumsUpdateSchema,
   autoStack: AutoStackUpdateSchema,
@@ -311,6 +325,7 @@ export class UserPreferencesUpdateDto extends createZodDto({
   purchase: PurchaseUpdateSchema,
   ratings: RatingsUpdateSchema,
   sharedLinks: SharedLinksUpdateSchema,
+  stackActions: StackActionsUpdateSchema,
   tags: TagsUpdateSchema,
   recentlyAdded: RecentlyAddedUpdateSchema,
   stacks: StacksUpdateSchema,
@@ -335,6 +350,7 @@ export class UserPreferencesResponseDto extends createZodDto({
   privateMode: PrivateModeResponseSchema,
   autoStack: AutoStackResponseSchema,
   deletedReimport: DeletedReimportResponseSchema,
+  stackActions: StackActionsResponseSchema,
 }) {}
 
 export class DeletedChecksumStatisticsResponseDto extends createZodDto({

@@ -20,9 +20,11 @@ export const deleteAssets = async (
   onAssetDelete: OnDelete,
   assets: TimelineAsset[],
   onUndoDelete: OnUndoDelete | undefined = undefined,
+  /** assets stacked below the selected ones that are not in the timeline, deleted and restored along with them */
+  stackedAssetIds: string[] = [],
 ) => {
   const $t = get(t);
-  const ids = assets.map((a) => a.id);
+  const ids = [...assets.map((a) => a.id), ...stackedAssetIds];
   await executeMutation(deleteAssetsMutation, [{ assetBulkDeleteDto: { ids, force } }], {
     onSuccess: () => {
       onAssetDelete(ids);
@@ -33,7 +35,11 @@ export const deleteAssets = async (
             : $t('assets_trashed_count', { values: { count: ids.length } }),
           button:
             onUndoDelete && !force
-              ? { label: $t('undo'), color: 'secondary', onclick: () => undoDeleteAssets(onUndoDelete, assets) }
+              ? {
+                  label: $t('undo'),
+                  color: 'secondary',
+                  onclick: () => undoDeleteAssets(onUndoDelete, assets, stackedAssetIds),
+                }
               : undefined,
         },
         { timeout: 5000 },
@@ -42,8 +48,8 @@ export const deleteAssets = async (
   });
 };
 
-const undoDeleteAssets = (onUndoDelete: OnUndoDelete, assets: TimelineAsset[]) =>
-  executeMutation(restoreAssetsMutation, [{ bulkIdsDto: { ids: assets.map((a) => a.id) } }], {
+const undoDeleteAssets = (onUndoDelete: OnUndoDelete, assets: TimelineAsset[], stackedAssetIds: string[]) =>
+  executeMutation(restoreAssetsMutation, [{ bulkIdsDto: { ids: [...assets.map((a) => a.id), ...stackedAssetIds] } }], {
     onSuccess: () => onUndoDelete(assets),
   });
 
