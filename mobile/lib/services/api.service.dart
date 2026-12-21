@@ -45,6 +45,7 @@ class ApiService {
   late PasskeysApi passkeysApi;
   late ConfigPublicApi configPublicApi;
   late CustomViewsApi customViewsApi;
+  late VideoBookmarksApi videoBookmarksApi;
 
   ApiService() {
     // The below line ensures that the api clients are initialized when the service is instantiated
@@ -86,6 +87,7 @@ class ApiService {
     passkeysApi = PasskeysApi(_apiClient);
     configPublicApi = ConfigPublicApi(_apiClient);
     customViewsApi = CustomViewsApi(_apiClient);
+    videoBookmarksApi = VideoBookmarksApi(_apiClient);
   }
 
   Future<String> resolveAndSetEndpoint(String serverUrl) async {

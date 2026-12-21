@@ -80,6 +80,7 @@ import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { VersionHistoryRepository } from 'src/repositories/version-history.repository.js';
+import { VideoBookmarkRepository } from 'src/repositories/video-bookmark.repository.js';
 import { ViewRepository } from 'src/repositories/view-repository.js';
 import { WebAuthnRepository } from 'src/repositories/webauthn.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
@@ -740,6 +741,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case TrashRepository:
     case UserRepository:
     case VersionHistoryRepository:
+    case VideoBookmarkRepository:
     case ViewRepository:
     case WorkflowRepository: {
       return new key(db) as InstanceType<T>;
@@ -828,6 +830,7 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
     case SystemMetadataRepository:
     case UserRepository:
     case VersionHistoryRepository:
+    case VideoBookmarkRepository:
     case TagRepository:
     case WorkflowRepository: {
       return automock(key);
