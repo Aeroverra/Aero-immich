@@ -41,7 +41,7 @@ import type {
 import { getAssetFile, getDimensions } from 'src/utils/asset.util.js';
 import { tokenizeForSearch } from 'src/utils/database.js';
 import { checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
-import { BaseConfig, ThumbnailConfig } from 'src/utils/media.js';
+import { BaseConfig, ThumbnailConfig, VideoFrameConfig } from 'src/utils/media.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, clamp } from 'src/utils/misc.js';
 import { getOutputDimensions } from 'src/utils/transform.js';
@@ -409,7 +409,7 @@ export class MediaService extends BaseService {
     ownerId,
     personGroupId,
   }: JobOf<JobName.PersonGenerateThumbnail>): Promise<JobStatus> {
-    const { image } = await this.getConfig({ withCache: true });
+    const { image, ffmpeg } = await this.getConfig({ withCache: true });
     const data = await this.personRepository.getDataForThumbnailGenerationJob({ ownerId, personGroupId });
     if (!data) {
       this.logger.error(`Could not generate person thumbnail for ${personGroupId}: missing data`);
@@ -419,7 +419,16 @@ export class MediaService extends BaseService {
     const { x1, y1, x2, y2, oldWidth, oldHeight, exifOrientation, previewPath, originalPath, edits } = data;
     const orientationEdits = edits.filter((edit) => edit.action !== AssetEditAction.Crop);
     let inputImage: string | Buffer;
-    if (data.type === AssetType.Video) {
+    // an embedded preview of a raw file has no orientation of its own, a video frame is already rotated by ffmpeg
+    let orientation: number | undefined;
+    if (data.type === AssetType.Video && data.frameTimestamp !== null && data.videoStream) {
+      // the face was found in another frame than the preview, so crop it from that frame
+      const frameConfig = VideoFrameConfig.create({ ...ffmpeg, targetResolution: image.preview.size.toString() });
+      inputImage = await this.mediaRepository.extractVideoFrame(
+        originalPath,
+        frameConfig.getFrameCommand(data.frameTimestamp, data.videoStream),
+      );
+    } else if (data.type === AssetType.Video) {
       if (!previewPath) {
         this.logger.error(`Could not generate person thumbnail for video ${personGroupId}: missing preview path`);
         return JobStatus.Failed;
@@ -428,6 +437,7 @@ export class MediaService extends BaseService {
     } else if (image.extractEmbedded && mimeTypes.isRaw(originalPath)) {
       const extracted = await this.extractImage(originalPath, image.preview.size);
       inputImage = extracted ? extracted.buffer : originalPath;
+      orientation = extracted && exifOrientation ? Number(exifOrientation) : undefined;
     } else {
       inputImage = originalPath;
     }
@@ -435,8 +445,7 @@ export class MediaService extends BaseService {
     using decoded = await this.mediaRepository.decodeImage(inputImage, {
       profile: image.colorspace,
       strict: process.env.IMMICH_PROCESS_INVALID_IMAGES !== 'true',
-      // if this is an extracted image, it may not have orientation metadata
-      orientation: Buffer.isBuffer(inputImage) && exifOrientation ? Number(exifOrientation) : undefined,
+      orientation,
     });
 
     const thumbnailPath = StorageCore.getPersonThumbnailPath({ ownerId, personGroupId }, image.thumbnail.format);

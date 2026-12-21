@@ -110,4 +110,7 @@ export class AssetFaceTable {
 
   @Column({ type: 'timestamp with time zone', nullable: true })
   assetDeletedAt!: Timestamp | null;
+
+  @Column({ type: 'integer', nullable: true })
+  frameTimestamp!: number | null;
 }

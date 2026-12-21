@@ -41,6 +41,7 @@ export class QueuesResponseLegacyDto extends createZodDto({
   [QueueName.Workflow]: QueueResponseLegacySchema,
   [QueueName.Editor]: QueueResponseLegacySchema,
   [QueueName.IntegrityCheck]: QueueResponseLegacySchema,
+  [QueueName.VideoFrameAnalysis]: QueueResponseLegacySchema,
 }) {}
 
 export const mapQueueLegacy = (response: QueueResponseDto): QueueResponseLegacyDto => {

@@ -26,7 +26,7 @@ import type { AudioStreamInfo, Bitmap, JobCounts, VideoFormat, VideoStreamInfo }
 import { AssetFaceFactory } from 'test/factories/asset-face.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { PersonFactory } from 'test/factories/person.factory.js';
-import { probeStub } from 'test/fixtures/media.stub.js';
+import { probeStub, videoInfoStub } from 'test/fixtures/media.stub.js';
 import { personThumbnailStub } from 'test/fixtures/person.stub.js';
 import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
 import { getForGenerateThumbnail } from 'test/mappers.js';
@@ -1864,6 +1864,35 @@ describe(MediaService.name, () => {
           ],
         }),
         expect.any(String),
+      );
+    });
+
+    it('should crop a face found in another frame of a video from that frame', async () => {
+      const person = PersonFactory.create();
+      const videoStream = { ...videoInfoStub.videoStreamH264.videoStreams[0], timeBase: 600, timeBaseNum: 1 };
+
+      mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue({
+        ...personThumbnailStub.videoThumbnail,
+        exifOrientation: '6',
+        frameTimestamp: 7500,
+        videoStream,
+      });
+      mocks.media.generateThumbnail.mockResolvedValue();
+      mocks.media.extractVideoFrame.mockResolvedValue(Buffer.from('frame'));
+      mocks.media.decodeImage.mockResolvedValue(stubBitmap({ width: 1000, height: 1000 }));
+
+      await expect(
+        sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
+      ).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.media.extractVideoFrame).toHaveBeenCalledWith(
+        personThumbnailStub.videoThumbnail.originalPath,
+        expect.objectContaining({ inputOptions: expect.arrayContaining(['-ss', '7.500']) }),
+      );
+      // ffmpeg already rotated the frame, so the orientation of the video is not applied again
+      expect(mocks.media.decodeImage).toHaveBeenCalledWith(
+        Buffer.from('frame'),
+        expect.objectContaining({ orientation: undefined }),
       );
     });
 
