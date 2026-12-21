@@ -3,6 +3,7 @@
   import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
   import { updateAssetsMutation } from '#lib/queries/asset.query.ts';
   import { executeMutation } from '#lib/queries/client.ts';
+  import { resolveStackSelection } from '#lib/services/stack-selection.service.ts';
   import type { OnSetVisibility } from '#lib/utils/actions.ts';
   import { AssetVisibility } from '@immich/sdk';
   import { Button, modalManager } from '@immich/ui';
@@ -19,6 +20,11 @@
   let loading = $state(false);
 
   const setLockedVisibility = async () => {
+    const assetIds = await resolveStackSelection(assetMultiSelectManager.assets);
+    if (!assetIds) {
+      return;
+    }
+
     const isConfirmed = await modalManager.showDialog({
       title: unlock ? $t('remove_from_locked_folder') : $t('move_to_locked_folder'),
       prompt: unlock ? $t('remove_from_locked_folder_confirmation') : $t('move_to_locked_folder_confirmation'),
@@ -32,11 +38,17 @@
     }
 
     loading = true;
-    const ids = assetMultiSelectManager.assets.map(({ id }) => id);
     await executeMutation(
       () => updateAssetsMutation({ error: { toast: 'errors.unable_to_save_settings' } }),
-      [{ assetBulkUpdateDto: { ids, visibility: unlock ? AssetVisibility.Timeline : AssetVisibility.Locked } }],
-      { onSuccess: () => onVisibilitySet(ids) },
+      [
+        {
+          assetBulkUpdateDto: {
+            ids: assetIds,
+            visibility: unlock ? AssetVisibility.Timeline : AssetVisibility.Locked,
+          },
+        },
+      ],
+      { onSuccess: () => onVisibilitySet(assetIds) },
     );
     loading = false;
   };
