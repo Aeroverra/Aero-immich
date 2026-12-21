@@ -13,6 +13,7 @@
   import ShortcutsModal from '#lib/modals/ShortcutsModal.svelte';
   import { Route } from '#lib/route.ts';
   import { handleFavoriteAssets } from '#lib/services/asset.service.ts';
+  import { resolveStackSelection } from '#lib/services/stack-selection.service.ts';
   import { handleStack } from '#lib/services/stack.service.ts';
   import { keyboardManager } from '#lib/stores/keyboard-manager.svelte.ts';
   import { showDeleteModal } from '#lib/stores/preferences.store.ts';
@@ -35,9 +36,13 @@
   const trashOrDelete = async (forceRequested?: boolean) => {
     const force = forceRequested || !featureFlagsManager.value.trash;
     const selectedAssets = assetInteraction.assets;
+    const assetIds = await resolveStackSelection(selectedAssets);
+    if (!assetIds) {
+      return;
+    }
 
     if ($showDeleteModal && force) {
-      const confirmed = await modalManager.show(AssetDeleteConfirmModal, { size: selectedAssets.length });
+      const confirmed = await modalManager.show(AssetDeleteConfirmModal, { size: assetIds.length });
       if (!confirmed) {
         return;
       }
@@ -48,6 +53,7 @@
       (assetIds) => timelineManager.removeAssets(assetIds),
       selectedAssets,
       force ? undefined : (assets) => timelineManager.upsertAssets(assets),
+      assetIds.slice(selectedAssets.length),
     );
     assetInteraction.clear();
   };

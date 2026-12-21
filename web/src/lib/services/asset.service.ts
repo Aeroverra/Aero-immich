@@ -27,6 +27,7 @@ import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
 import { restoreAssetsMutation } from '#lib/queries/trash.query.ts';
 import { Route } from '#lib/route.ts';
 import { handleMarkPrivateAlbums } from '#lib/services/private-mode.service.ts';
+import { resolveStackSelection, resolveStackedAssetIds } from '#lib/services/stack-selection.service.ts';
 import { showDeleteModal } from '#lib/stores/preferences.store.ts';
 import { SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
 import type { LatLng } from '#lib/types.ts';
@@ -88,7 +89,6 @@ import { type MessageFormatter } from 'svelte-i18n';
 import { get } from 'svelte/store';
 
 export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseDto) => {
-  const assetIds = assetMultiSelectManager.assets.map((asset) => asset.id);
   const ownedAssets = assetMultiSelectManager.ownedAssets;
   const hasPrivate = assetMultiSelectManager.assets.some((asset) => asset.isPrivate);
   const isAlbumOwner = album?.albumUsers[0].user.id === authManager.user.id;
@@ -98,11 +98,22 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     assetMultiSelectManager.clear();
   };
 
+  // the owned assets of the selection (with a warning about the others), and the assets stacked below them if wanted
+  const resolveOwnedStackSelection = () => {
+    const ownedIds = new Set(getOwnedAssetsWithWarning(assetMultiSelectManager.assets, authManager.user));
+    return resolveStackSelection(assetMultiSelectManager.assets.filter(({ id }) => ownedIds.has(id)));
+  };
+
   const AddToAlbum: ActionItem = {
     title: $t('add_to_album'),
     icon: mdiPlus,
     shortcuts: [{ key: 'l' }],
-    onAction: () => modalManager.show(AssetAddToAlbumModal, { assetIds, hasPrivate }),
+    onAction: async () => {
+      const ids = await resolveStackSelection(assetMultiSelectManager.assets);
+      if (ids) {
+        await modalManager.show(AssetAddToAlbumModal, { assetIds: ids, hasPrivate });
+      }
+    },
   };
 
   const Archive: ActionItem = {
@@ -121,9 +132,14 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     title: $t('change_date'),
     icon: mdiCalendarEditOutline,
     onAction: async () => {
+      const ids = await resolveStackSelection(ownedAssets);
+      if (!ids) {
+        return;
+      }
+
       const initialDate =
         ownedAssets.length === 1 ? fromTimelinePlainDateTime(ownedAssets[0].localDateTime) : DateTime.now();
-      if (await modalManager.show(AssetSelectionChangeDateModal, { initialDate, assets: ownedAssets })) {
+      if (await modalManager.show(AssetSelectionChangeDateModal, { initialDate, assets: ownedAssets, assetIds: ids })) {
         assetMultiSelectManager.clear();
       }
     },
@@ -133,12 +149,16 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     title: $t('change_description'),
     icon: mdiText,
     onAction: async () => {
+      const ids = await resolveOwnedStackSelection();
+      if (!ids) {
+        return;
+      }
+
       const description = (await modalManager.show(AssetUpdateDescriptionConfirmModal, {})) as string | undefined;
       if (!description) {
         return;
       }
 
-      const ids = getOwnedAssetsWithWarning(assetMultiSelectManager.assets, authManager.user);
       await executeMutation(
         () => updateAssetsMutation({ error: { toast: 'errors.unable_to_change_description' } }),
         [{ assetBulkUpdateDto: { ids, description } }],
@@ -151,12 +171,16 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     title: $t('change_location'),
     icon: mdiMapMarkerMultipleOutline,
     onAction: async () => {
+      const ids = await resolveOwnedStackSelection();
+      if (!ids) {
+        return;
+      }
+
       const point = (await modalManager.show(GeolocationPointPickerModal, {})) as LatLng | undefined;
       if (!point) {
         return;
       }
 
-      const ids = getOwnedAssetsWithWarning(assetMultiSelectManager.assets, authManager.user);
       await executeMutation(
         () => updateAssetsMutation({ success: { toast: true }, error: { toast: 'errors.unable_to_update_location' } }),
         [{ assetBulkUpdateDto: { ids, latitude: point.lat, longitude: point.lng } }],
@@ -168,7 +192,12 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
   const CreateSharedLink: ActionItem = {
     title: $t('share'),
     icon: mdiShareVariantOutline,
-    onAction: () => modalManager.show(SharedLinkCreateModal, { assetIds, hasPrivate }),
+    onAction: async () => {
+      const ids = await resolveStackSelection(assetMultiSelectManager.assets);
+      if (ids) {
+        await modalManager.show(SharedLinkCreateModal, { assetIds: ids, hasPrivate });
+      }
+    },
   };
 
   const Favorite: ActionItem = {
@@ -198,7 +227,12 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     icon: mdiImageRemoveOutline,
     shortcuts: [{ key: 'l', shift: true }],
     $if: () => !!album && (isAlbumOwner || assetMultiSelectManager.isAllUserOwned),
-    onAction: () => handleBulkRemoveAssetsFromAlbum(assetIds, album!),
+    onAction: async () => {
+      const ids = await resolveStackSelection(assetMultiSelectManager.assets);
+      if (ids) {
+        await handleBulkRemoveAssetsFromAlbum(ids, album!);
+      }
+    },
   };
 
   const Tag: ActionItem = {
@@ -206,7 +240,8 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     icon: mdiTagMultipleOutline,
     $if: () => authManager.preferences.tags.enabled && assetMultiSelectManager.isAllUserOwned,
     onAction: async () => {
-      if (await modalManager.show(AssetTagModal, { assetIds })) {
+      const ids = await resolveStackSelection(assetMultiSelectManager.assets);
+      if (ids && (await modalManager.show(AssetTagModal, { assetIds: ids }))) {
         assetMultiSelectManager.clear();
       }
     },
@@ -846,8 +881,8 @@ export const handleSetPrivateAssets = async (selectedAssets: TimelineAsset[], is
 export const handleFavoriteAssets = async (selectedAssets: TimelineAsset[], isFavorite: boolean) => {
   const $t = await getFormatter();
   const assets = selectedAssets.filter((asset) => asset.isFavorite !== isFavorite);
-  const ids = assets.map((asset) => asset.id);
-  if (ids.length === 0) {
+  const ids = await resolveStackSelection(assets);
+  if (!ids || ids.length === 0) {
     return;
   }
 
@@ -893,8 +928,14 @@ const handleRate = async (asset: AssetResponseDto, rating: number) => {
 };
 
 const handleSetVisibility = async (assets: TimelineAsset[], visibility: AssetVisibility) => {
+  // the assets stacked below the selected ones are not in the timeline, they are archived and restored along with them
+  const stackedAssetIds = await resolveStackedAssetIds(assets);
+  if (!stackedAssetIds) {
+    return;
+  }
+
   const $t = await getFormatter();
-  const ids = assets.map((asset) => asset.id);
+  const ids = [...assets.map((asset) => asset.id), ...stackedAssetIds];
   const archived = visibility === AssetVisibility.Archive;
 
   await executeMutation(
@@ -904,18 +945,18 @@ const handleSetVisibility = async (assets: TimelineAsset[], visibility: AssetVis
       onSuccess: () => {
         assetMultiSelectManager.clear();
         if (!archived) {
-          toastManager.primary($t('unarchived_count', { values: { count: assets.length } }));
+          toastManager.primary($t('unarchived_count', { values: { count: ids.length } }));
           eventManager.emit('AssetsUnarchive', assets);
           return;
         }
 
         toastManager.primary({
-          description: $t('archived_count', { values: { count: assets.length } }),
+          description: $t('archived_count', { values: { count: ids.length } }),
           button: (close) => ({
             label: $t('undo'),
             onclick: () => {
               close();
-              void undoArchiveAssets(assets);
+              void undoArchiveAssets(assets, stackedAssetIds);
             },
           }),
         });
@@ -925,18 +966,19 @@ const handleSetVisibility = async (assets: TimelineAsset[], visibility: AssetVis
   );
 };
 
-const undoArchiveAssets = async (assets: TimelineAsset[]) => {
+const undoArchiveAssets = async (assets: TimelineAsset[], stackedAssetIds: string[] = []) => {
   const $t = await getFormatter();
+  const ids = [...assets.map((a) => a.id), ...stackedAssetIds];
 
   await executeMutation(
     () => updateAssetsMutation({ error: { toast: 'errors.unable_to_archive_unarchive', values: { archived: false } } }),
-    [{ assetBulkUpdateDto: { ids: assets.map((a) => a.id), visibility: AssetVisibility.Timeline } }],
+    [{ assetBulkUpdateDto: { ids, visibility: AssetVisibility.Timeline } }],
     {
       onSuccess: () => {
         for (const asset of assets) {
           asset.visibility = AssetVisibility.Timeline;
         }
-        toastManager.success($t('unarchived_count', { values: { count: assets.length } }));
+        toastManager.success($t('unarchived_count', { values: { count: ids.length } }));
         eventManager.emit('AssetsUnarchive', assets);
         eventManager.emit('AssetsUndoArchive', assets);
       },
