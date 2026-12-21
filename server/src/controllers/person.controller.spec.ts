@@ -44,6 +44,27 @@ describe(PersonController.name, () => {
     });
   });
 
+  describe('GET /people/:id/thumbnail', () => {
+    it('should require assetId to be a uuid', async () => {
+      const { status, body } = await request(ctx.getHttpServer())
+        .get(`/people/${factory.uuid()}/thumbnail`)
+        .query({ assetId: 'invalid' })
+        .set('Authorization', `Bearer token`);
+      expect(status).toBe(400);
+      expect(body).toEqual(errorDto.validationError([{ path: ['assetId'], message: 'Invalid UUID' }]));
+    });
+
+    it('should pass the asset on and ignore the cache keys clients add', async () => {
+      const id = factory.uuid();
+      const assetId = factory.uuid();
+      await request(ctx.getHttpServer())
+        .get(`/people/${id}/thumbnail`)
+        .query({ assetId, updatedAt: '2026-10-01T00:00:00.000Z', c: 'default-private', v: 'default-private' })
+        .set('Authorization', `Bearer token`);
+      expect(service.getThumbnail).toHaveBeenCalledWith(undefined, id, { assetId });
+    });
+  });
+
   describe('POST /people', () => {
     it.each([null, ''])('should store %j as an empty name', async (name) => {
       const { status } = await request(ctx.getHttpServer()).post('/people').send({ name });

@@ -1,19 +1,24 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { PeopleUsersUpsertType, PersonUserRole, mapFaces, mapPerson } from 'src/dtos/person.dto.js';
 import {
   AssetFileType,
   AssetType,
   CacheControl,
+  ImageFormat,
   JobName,
   JobStatus,
   SharingDirection,
   SourceType,
   SystemMetadataKey,
+  ViewAccess,
+  ViewPrivateAssets,
 } from 'src/enum.js';
 import { Resource } from 'src/resource-paths.js';
 import { PersonService } from 'src/services/person.service.js';
+import type { Bitmap } from 'src/types.js';
 import { ImmichFileResponse } from 'src/utils/file.js';
 import { AssetFaceFactory } from 'test/factories/asset-face.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
@@ -75,6 +80,14 @@ const wholeFace = (assetId: string, personGroupId: string, width: number, height
   sourceType: SourceType.Manual,
   isWholeAsset: true,
 });
+
+/** a person of the caller with a feature photo (and maybe one shared with them) for the hidden feature photo tests */
+const setupHiddenThumbnail = (mocks: ServiceMocks, auth: AuthDto, sharedThumbnailPath: string | null = null) => {
+  const personGroupId = 'person-group-1';
+  mocks.access.person.checkAccess.mockResolvedValue(new Set([{ personGroupId, ownerId: auth.user.id }]));
+  mocks.person.getForThumbnail.mockResolvedValue({ thumbnailPath: '/data/thumbs/person.webp', sharedThumbnailPath });
+  return personGroupId;
+};
 
 describe(PersonService.name, () => {
   let sut: PersonService;
@@ -251,15 +264,31 @@ describe(PersonService.name, () => {
       expect(mocks.access.person.checkAccess).toHaveBeenCalledWith(auth.user.id, new Set(ids), PERSON_READ_ROLES);
     });
 
-    it('should throw an error when person has no thumbnail', async () => {
+    it('should serve a placeholder when person has no thumbnail', async () => {
       const auth = AuthFactory.create();
       const person = PersonFactory.create({ thumbnailPath: '' });
       const ids = [{ personGroupId: person.personGroupId, ownerId: auth.user.id }];
 
       mocks.person.getForThumbnail.mockResolvedValue({ thumbnailPath: '', sharedThumbnailPath: null });
       mocks.access.person.checkAccess.mockResolvedValue(new Set(ids));
-      await expect(sut.getThumbnail(auth, person.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
-      expect(mocks.storage.createReadStream).not.toHaveBeenCalled();
+      const bitmap = { width: 250, height: 250, isTransparent: false, [Symbol.dispose]: () => {} } as Bitmap;
+      mocks.media.decodeImage.mockResolvedValue(bitmap);
+      const response = await sut.getThumbnail(auth, person.personGroupId);
+
+      expect(response.path).toMatch(/[/\\]\.person-placeholder[/\\]placeholder\.webp$/);
+      expect(response.contentType).toBe('image/webp');
+      expect(response.cacheControl).toBe(CacheControl.PrivateWithoutCache);
+      expect(mocks.media.decodeImage).toHaveBeenCalledWith(
+        expect.any(Buffer),
+        expect.objectContaining({ strict: true }),
+      );
+      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
+        bitmap,
+        expect.objectContaining({ format: ImageFormat.Webp, size: 250 }),
+        `${response.path}.random-uuid.tmp`,
+      );
+      expect(mocks.storage.rename).toHaveBeenCalledWith(`${response.path}.random-uuid.tmp`, response.path);
+      expect(mocks.person.getVisibleFaceForThumbnail).not.toHaveBeenCalled();
       expect(mocks.access.person.checkAccess).toHaveBeenCalledWith(auth.user.id, new Set(ids), PERSON_READ_ROLES);
     });
 
@@ -300,6 +329,312 @@ describe(PersonService.name, () => {
           cacheControl: CacheControl.PrivateWithoutCache,
         }),
       );
+    });
+
+    describe('when the feature photo is hidden', () => {
+      const visibleFace = {
+        id: 'face-1',
+        updatedAt: new Date('2026-10-01T00:00:00.000Z'),
+        x1: 100,
+        y1: 100,
+        x2: 200,
+        y2: 200,
+        oldWidth: 1000,
+        oldHeight: 1000,
+        type: AssetType.Image,
+        originalPath: '/data/library/photo.jpg',
+        previewPath: '/data/thumbs/photo-preview.jpeg',
+        exifOrientation: null,
+        frameTimestamp: null,
+        videoStream: null,
+        edits: [],
+      };
+
+      const hiddenView = {
+        id: 'view-1',
+        ownerId: 'user-1',
+        access: ViewAccess.Open,
+        includeAll: true,
+        includeUntagged: false,
+        includeTagIds: [],
+        excludeTagIds: ['tag-nsfw'],
+        privateAssets: ViewPrivateAssets.Unlocked,
+      };
+
+      const bitmap = { width: 1000, height: 1000, isTransparent: false, [Symbol.dispose]: () => {} } as Bitmap;
+
+      beforeEach(() => {
+        mocks.media.decodeImage.mockResolvedValue(bitmap);
+      });
+
+      it('should cut the best visible face outside private mode', async () => {
+        const auth = AuthFactory.from().session().build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue(visibleFace);
+        mocks.storage.readdir.mockResolvedValue(['face-1-1.webp', 'face-2-5.webp', 'face-1-1.webp.x.tmp']);
+
+        const response = await sut.getThumbnail(auth, personGroupId);
+
+        expect(response.path).toMatch(
+          new RegExp(String.raw`[/\\]\.${personGroupId}[/\\]face-1-${visibleFace.updatedAt.getTime()}\.webp$`),
+        );
+        expect(response.contentType).toBe('image/webp');
+        expect(mocks.person.getForThumbnail).toHaveBeenCalledWith({ ownerId: auth.user.id, personGroupId }, null);
+        expect(mocks.person.getVisibleFaceForThumbnail).toHaveBeenCalledWith(
+          { ownerId: auth.user.id, personGroupId },
+          { privateMode: false, userId: auth.user.id },
+        );
+        expect(mocks.media.decodeImage).toHaveBeenCalledWith(visibleFace.originalPath, expect.any(Object));
+        expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
+          bitmap,
+          expect.objectContaining({
+            format: ImageFormat.Webp,
+            size: 250,
+            edits: [{ action: AssetEditAction.Crop, parameters: { x: 95, y: 95, width: 110, height: 110 } }],
+          }),
+          `${response.path}.random-uuid.tmp`,
+        );
+        expect(mocks.storage.rename).toHaveBeenCalledWith(`${response.path}.random-uuid.tmp`, response.path);
+        // the earlier cut of the same face goes; other faces and cuts in progress stay
+        expect(mocks.storage.unlink).toHaveBeenCalledTimes(1);
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(expect.stringMatching(/face-1-1\.webp$/));
+      });
+
+      it('should cut the face from its frame for a video frame face', async () => {
+        const auth = AuthFactory.from().session().build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+        const videoStream = {
+          index: 0,
+          height: 1080,
+          width: 1920,
+          rotation: 0,
+          codecName: 'h264',
+          profile: null,
+          level: null,
+          frameCount: 100,
+          frameRate: 30,
+          timeBase: 1 / 30,
+          bitrate: 0,
+          pixelFormat: 'yuv420p',
+          colorPrimaries: null,
+          colorSpace: null,
+          colorTransfer: null,
+          dvProfile: null,
+          dvLevel: null,
+          dvBlSignalCompatibilityId: null,
+          bitsPerSample: null,
+        } as any;
+
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue({
+          ...visibleFace,
+          type: AssetType.Video,
+          frameTimestamp: 12.5,
+          videoStream,
+        });
+        mocks.media.extractVideoFrame.mockResolvedValue(Buffer.from('frame'));
+        mocks.storage.readdir.mockResolvedValue([]);
+
+        await sut.getThumbnail(auth, personGroupId);
+
+        expect(mocks.media.extractVideoFrame).toHaveBeenCalledWith(visibleFace.originalPath, expect.any(Object));
+        expect(mocks.media.decodeImage).toHaveBeenCalledWith(Buffer.from('frame'), expect.any(Object));
+      });
+
+      it('should apply the rotate and mirror edits of the asset after the crop', async () => {
+        const auth = AuthFactory.from().session().build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+        const rotate = { action: AssetEditAction.Rotate, parameters: { angle: 90 } };
+
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue({
+          ...visibleFace,
+          edits: [{ action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 10, height: 10 } }, rotate] as any,
+        });
+        mocks.storage.readdir.mockResolvedValue([]);
+
+        await sut.getThumbnail(auth, personGroupId);
+
+        expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
+          bitmap,
+          expect.objectContaining({
+            edits: [{ action: AssetEditAction.Crop, parameters: { x: 95, y: 95, width: 110, height: 110 } }, rotate],
+          }),
+          expect.any(String),
+        );
+      });
+
+      it('should cut the middle square of a whole-asset mark when the person is only marked', async () => {
+        const auth = AuthFactory.from().session().build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+        const wide = { width: 2000, height: 1000, isTransparent: false, [Symbol.dispose]: () => {} } as Bitmap;
+
+        // a mark covers its whole picture, so the cut is the biggest square in the middle (as for a mark feature photo)
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue({
+          ...visibleFace,
+          x1: 0,
+          y1: 0,
+          x2: 1000,
+          y2: 500,
+          oldWidth: 1000,
+          oldHeight: 500,
+        });
+        mocks.media.decodeImage.mockResolvedValue(wide);
+        mocks.storage.readdir.mockResolvedValue([]);
+
+        await sut.getThumbnail(auth, personGroupId);
+
+        expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
+          wide,
+          expect.objectContaining({
+            edits: [{ action: AssetEditAction.Crop, parameters: { x: 501, y: 1, width: 998, height: 998 } }],
+          }),
+          expect.any(String),
+        );
+      });
+
+      it('should use the face on the asset it is shown with', async () => {
+        const auth = AuthFactory.from().session({ view: hiddenView }).build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+
+        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(false);
+        mocks.person.isCoverAssetInView.mockResolvedValue(false);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue(visibleFace);
+        mocks.storage.readdir.mockResolvedValue([]);
+
+        const response = await sut.getThumbnail(auth, personGroupId, { assetId: 'asset-1' });
+
+        expect(response.path).toMatch(/face-1-\d+\.webp$/);
+        expect(mocks.person.getForThumbnail).toHaveBeenCalledWith({ ownerId: auth.user.id, personGroupId }, hiddenView);
+        expect(mocks.person.getVisibleFaceForThumbnail).toHaveBeenCalledTimes(1);
+        expect(mocks.person.getVisibleFaceForThumbnail).toHaveBeenCalledWith(
+          { ownerId: auth.user.id, personGroupId },
+          { privateMode: false, userId: auth.user.id, view: hiddenView },
+          'asset-1',
+        );
+      });
+
+      it('should fall back to any visible face when the person is not visible on the asset', async () => {
+        const auth = AuthFactory.from().session({ view: hiddenView }).build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+
+        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+        mocks.person.isCoverAssetInView.mockResolvedValue(false);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValueOnce(undefined).mockResolvedValueOnce(visibleFace);
+        mocks.storage.readdir.mockResolvedValue([]);
+
+        const response = await sut.getThumbnail(auth, personGroupId, { assetId: 'asset-1' });
+
+        expect(response.path).toMatch(/face-1-\d+\.webp$/);
+        expect(mocks.person.getVisibleFaceForThumbnail).toHaveBeenCalledTimes(2);
+      });
+
+      it('should ignore an asset the caller may not read', async () => {
+        const auth = AuthFactory.from().session({ view: hiddenView }).build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+
+        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+        mocks.person.isCoverAssetInView.mockResolvedValue(false);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue(visibleFace);
+        mocks.storage.readdir.mockResolvedValue([]);
+
+        const response = await sut.getThumbnail(auth, personGroupId, { assetId: 'asset-1' });
+
+        expect(response.path).toMatch(/face-1-\d+\.webp$/);
+        expect(mocks.person.getVisibleFaceForThumbnail).toHaveBeenCalledTimes(1);
+        expect(mocks.person.getVisibleFaceForThumbnail).toHaveBeenCalledWith(
+          { ownerId: auth.user.id, personGroupId },
+          { privateMode: false, userId: auth.user.id, view: hiddenView },
+        );
+      });
+
+      it('should serve a cut from the cache without cutting again', async () => {
+        const auth = AuthFactory.from().session().build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue(visibleFace);
+        mocks.storage.checkFileExists.mockResolvedValue(true);
+
+        const response = await sut.getThumbnail(auth, personGroupId);
+
+        expect(response.path).toMatch(/face-1-\d+\.webp$/);
+        expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
+        expect(mocks.storage.rename).not.toHaveBeenCalled();
+      });
+
+      it('should prefer a visible face over a shared thumbnail', async () => {
+        const auth = AuthFactory.from().session().build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth, '/data/thumbs/shared.webp');
+
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue(visibleFace);
+        mocks.storage.readdir.mockResolvedValue([]);
+
+        const response = await sut.getThumbnail(auth, personGroupId);
+
+        expect(response.path).toMatch(/face-1-\d+\.webp$/);
+      });
+
+      it('should serve the shared thumbnail when no face is visible', async () => {
+        const auth = AuthFactory.from().session({ view: hiddenView }).build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth, '/data/thumbs/shared.webp');
+
+        mocks.person.isCoverAssetInView.mockResolvedValue(false);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue(undefined);
+
+        const response = await sut.getThumbnail(auth, personGroupId);
+
+        expect(response.path).toBe('/data/thumbs/shared.webp');
+        expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
+      });
+
+      it('should serve a placeholder when no face is visible', async () => {
+        const auth = AuthFactory.from().session().build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue(undefined);
+
+        const response = await sut.getThumbnail(auth, personGroupId);
+
+        expect(response.path).toMatch(/placeholder\.webp$/);
+        expect(response.path).not.toBe('/data/thumbs/person.webp');
+      });
+
+      it('should serve the feature photo in private mode', async () => {
+        const auth = AuthFactory.from().session({ privateMode: true }).build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+
+        const response = await sut.getThumbnail(auth, personGroupId, { assetId: 'asset-1' });
+
+        expect(response.path).toBe('/data/thumbs/person.webp');
+        expect(mocks.person.getVisibleFaceForThumbnail).not.toHaveBeenCalled();
+        expect(mocks.access.asset.checkOwnerAccess).not.toHaveBeenCalled();
+      });
+
+      it('should not cut the same face twice at once', async () => {
+        const auth = AuthFactory.from().session().build();
+        const personGroupId = setupHiddenThumbnail(mocks, auth);
+
+        mocks.person.isCoverAssetPrivate.mockResolvedValue(true);
+        mocks.person.getVisibleFaceForThumbnail.mockResolvedValue(visibleFace);
+        mocks.storage.readdir.mockResolvedValue([]);
+
+        const [first, second] = await Promise.all([
+          sut.getThumbnail(auth, personGroupId),
+          sut.getThumbnail(auth, personGroupId),
+        ]);
+
+        expect(first.path).toBe(second.path);
+        expect(mocks.media.generateThumbnail).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -1709,6 +2044,10 @@ describe(PersonService.name, () => {
       expect(mocks.person.delete).toHaveBeenCalledWith([person.personGroupId], undefined);
       expect(mocks.person.deleteEmptyGroups).toHaveBeenCalledWith();
       expect(mocks.storage.unlink).toHaveBeenCalledWith(person.thumbnailPath);
+      expect(mocks.storage.unlinkDir).toHaveBeenCalledWith(
+        expect.stringMatching(new RegExp(String.raw`[/\\]\.${person.personGroupId}$`)),
+        { recursive: true, force: true },
+      );
     });
   });
 
