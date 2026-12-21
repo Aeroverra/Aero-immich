@@ -154,6 +154,7 @@
           <ActionMenuItem action={Actions.RefreshMetadataJob} />
           <ActionMenuItem action={Actions.RegenerateThumbnailJob} />
           <ActionMenuItem action={Actions.TranscodeVideoJob} />
+          <ActionMenuItem action={Actions.TranscribeVideoJob} />
         {/if}
       </ButtonContextMenu>
     {/if}
