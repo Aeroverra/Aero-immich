@@ -37,7 +37,7 @@
   const tag = $derived(tree.traverse(data.path));
 
   let timelineManager = $state<TimelineManager>() as TimelineManager;
-  const options = $derived({ deferInit: !tag, tagId: tag?.id });
+  const options = $derived({ deferInit: !tag, tagId: tag?.id, withStacked: true });
 
   const getLink = (path: string) => Route.tags({ path });
 
@@ -68,7 +68,13 @@
 
   <section class="mt-2 h-[calc(100%-(--spacing(20)))] immich-scrollbar overflow-auto">
     {#if tag.hasAssets}
-      <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager}>
+      <Timeline
+        enableRouting={true}
+        bind:timelineManager
+        {options}
+        assetInteraction={assetMultiSelectManager}
+        withStacked
+      >
         {#snippet empty()}
           <TreeItemThumbnails items={tag.children} icon={mdiTag} href={getChildLink} />
         {/snippet}

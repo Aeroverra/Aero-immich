@@ -36,13 +36,13 @@ test('lists each alternate name once', async ({ data, router, render, settle, ap
   await expect.element(app.person.altNames('Ally')).toBeVisible();
 });
 
-test('includes partner assets in the timeline', async ({ data, router, render, settle, api }) => {
+test('includes partner assets in the timeline, one tile per stack', async ({ data, router, render, settle, api }) => {
   const person = factory.person({ name: 'Alice' });
 
   await showPerson({ data, router, render, settle }, person);
 
   expect(api.getTimeBuckets).toHaveBeenCalledWith({
-    params: { visibility: 'timeline', personId: person.id, withPartners: true },
+    params: { visibility: 'timeline', personId: person.id, withPartners: true, withStacked: true },
   });
 });
 

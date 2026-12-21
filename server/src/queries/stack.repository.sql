@@ -64,6 +64,28 @@ from
 where
   "stack"."ownerId" = $2
 
+-- StackRepository.getSummaries
+select
+  "stack"."id",
+  "stack"."primaryAssetId",
+  "stack"."ownerId",
+  "stack"."source",
+  (
+    select
+      count(*)::int as "count"
+    from
+      "asset"
+    where
+      "asset"."stackId" = "stack"."id"
+      and "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $1
+  ) as "assetCount"
+from
+  "stack"
+where
+  "stack"."id" = any ($2::uuid[])
+
 -- StackRepository.delete
 delete from "stack"
 where
