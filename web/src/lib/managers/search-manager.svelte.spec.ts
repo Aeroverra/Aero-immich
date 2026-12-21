@@ -143,3 +143,21 @@ describe('SearchManager excluded tags', () => {
     expect(submittedQuery(router)).not.toHaveProperty('excludeTagIds');
   });
 });
+
+describe('SearchManager video length', () => {
+  beforeEach(() => {
+    searchManager.reset();
+  });
+
+  afterEach(() => {
+    searchManager.reset();
+  });
+
+  test('reads the length bounds from a query and submits them', async ({ router }) => {
+    searchManager.setQuery({ minDuration: 30_000, maxDuration: 300_000 });
+
+    expect(searchManager.filter.minDuration).toBe(30_000);
+    await searchManager.submit();
+    expect(submittedQuery(router)).toMatchObject({ minDuration: 30_000, maxDuration: 300_000 });
+  });
+});
