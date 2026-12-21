@@ -1,5 +1,15 @@
 import en from '#i18n/en.json';
-import { AbortError, getAssetUrl, getLinkProps, memoryLaneTitle, semverToName, uploadRequest } from '#lib/utils.ts';
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
+import { viewManager } from '#lib/managers/view-manager.svelte.ts';
+import {
+  AbortError,
+  getAssetUrl,
+  getLinkProps,
+  getPeopleThumbnailUrl,
+  memoryLaneTitle,
+  semverToName,
+  uploadRequest,
+} from '#lib/utils.ts';
 import { validThumbhash } from '#test/common/factories.ts';
 import { factory } from '#test/unit/factories.ts';
 import { AssetTypeEnum, MemoryType, type MemoryResponseDto } from '@immich/sdk';
@@ -166,6 +176,36 @@ describe('utils', () => {
       const sharedLink = factory.sharedLink({ ...link, assets: [asset] });
 
       expect(getAssetUrl({ asset, sharedLink })).toBe(expected(asset.id));
+    });
+  });
+
+  describe(getPeopleThumbnailUrl.name, () => {
+    const person = factory.person({ updatedAt: '2026-10-01T00:00:00.000Z' });
+
+    afterEach(() => {
+      viewManager.active = { viewId: null, view: null, expiresAt: null };
+      privateModeManager.enabled = false;
+    });
+
+    it('should keep the plain url without a view or private mode', () => {
+      expect(getPeopleThumbnailUrl(person)).toBe(
+        `/api/people/${person.id}/thumbnail?updatedAt=2026-10-01T00%3A00%3A00.000Z`,
+      );
+    });
+
+    it('should pass the asset the person is shown with', () => {
+      expect(getPeopleThumbnailUrl(person, 'asset-1')).toContain('assetId=asset-1');
+    });
+
+    it('should change the url with the active view and private mode', () => {
+      viewManager.active = { viewId: 'view-1', view: null, expiresAt: null };
+      expect(getPeopleThumbnailUrl(person)).toContain('c=view-1');
+
+      privateModeManager.enabled = true;
+      expect(getPeopleThumbnailUrl(person)).toContain('c=view-1-private');
+
+      viewManager.active = { viewId: null, view: null, expiresAt: null };
+      expect(getPeopleThumbnailUrl(person)).toContain('c=default-private');
     });
   });
 
