@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/data/server/face.dart';
 import 'package:immich_mobile/data/server/person.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
@@ -14,18 +15,23 @@ import '../../medium/repository_context.dart';
 
 class _MockPersonApi extends Mock implements PersonApiRepository {}
 
+class _MockFaceApi extends Mock implements FaceApiRepository {}
+
 void main() {
   late MediumRepositoryContext ctx;
   late _MockPersonApi api;
+  late _MockFaceApi faceApi;
   late ProviderContainer container;
 
   setUp(() {
     ctx = MediumRepositoryContext();
     api = _MockPersonApi();
+    faceApi = _MockFaceApi();
     container = ProviderContainer(
       overrides: [
         driftProvider.overrideWithValue(ctx.db),
         personApiRepositoryProvider.overrideWithValue(api),
+        faceApiRepositoryProvider.overrideWithValue(faceApi),
         // No stored preferences: the default minimum face count applies
         Store.userMetadata.preferences().overrideWith((ref) => Stream.value(null)),
         // No session: private assets stay hidden
@@ -140,5 +146,28 @@ void main() {
 
     verify(() => api.update(person.id, birthday: birthday)).called(1);
     expect((await byId(person.id))?.birthDate, birthday);
+  });
+
+  test('videoFrameTimestamps serves the moments each person was found in the video', () async {
+    when(() => faceApi.getVideoFrameTimestamps('asset-1')).thenAnswer(
+      (_) async => {
+        'person-a': [2000, 4000],
+      },
+    );
+
+    // listened, so the auto disposing provider stays alive until the request completes
+    final timestamps = await container.listen(Store.people.videoFrameTimestamps('asset-1').future, (_, _) {}).read();
+
+    expect(timestamps, {
+      'person-a': [2000, 4000],
+    });
+  });
+
+  test('videoFrameTimestamps is empty when the server cannot be reached', () async {
+    when(() => faceApi.getVideoFrameTimestamps('asset-1')).thenThrow(Exception('offline'));
+
+    final timestamps = await container.listen(Store.people.videoFrameTimestamps('asset-1').future, (_, _) {}).read();
+
+    expect(timestamps, isEmpty);
   });
 }

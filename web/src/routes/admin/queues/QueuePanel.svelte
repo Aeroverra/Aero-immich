@@ -79,6 +79,11 @@
       missingText: $t('missing'),
       disabled: !machineLearning.ocr.enabled,
     },
+    [QueueName.VideoFrameAnalysis]: {
+      allText: $t('all'),
+      missingText: $t('missing'),
+      disabled: !machineLearning.videoFrameAnalysis.enabled,
+    },
     [QueueName.VideoConversion]: {
       allText: $t('all'),
       missingText: $t('missing'),

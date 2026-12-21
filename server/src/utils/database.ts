@@ -112,18 +112,18 @@ export function withDefaultVisibility<O>(qb: SelectQueryBuilder<DB, 'asset', O>)
 }
 
 /**
- * Private-mode scope for the current request. `privateMode` is true only when the
- * session has been unlocked with the PIN; `userId` is the requesting user.
- */
+Private-mode scope for the current request. `privateMode` is true only when the
+session has been unlocked with the PIN; `userId` is the requesting user.
+*/
 export type PrivateScope = {
   privateMode: boolean;
   userId: string;
 };
 
 /**
- * Mixed-owner feeds (timeline with partners, search, map, memories, people, stats):
- * private assets are visible only to their owner and only while private mode is on.
- */
+Mixed-owner feeds (timeline with partners, search, map, memories, people, stats):
+private assets are visible only to their owner and only while private mode is on.
+*/
 export function withPrivateScope<O>(scope: PrivateScope) {
   return (qb: SelectQueryBuilder<DB, 'asset', O>) =>
     scope.privateMode
@@ -132,25 +132,25 @@ export function withPrivateScope<O>(scope: PrivateScope) {
 }
 
 /**
- * Album-scoped reads: a viewer with their own private mode on may see the owner's
- * private assets. With it off, private assets are hidden regardless of owner.
- */
+Album-scoped reads: a viewer with their own private mode on may see the owner's
+private assets. With it off, private assets are hidden regardless of owner.
+*/
 export function withPrivateAlbumScope<O>(scope: PrivateScope) {
   return (qb: SelectQueryBuilder<DB, 'asset', O>) => (scope.privateMode ? qb : qb.where('asset.isPrivate', '=', false));
 }
 
 /**
- * Album listings and access checks: a private album is hidden as a whole while the
- * caller's session is not in private mode, whoever owns it.
- */
+Album listings and access checks: a private album is hidden as a whole while the
+caller's session is not in private mode, whoever owns it.
+*/
 export function withPrivateAlbumVisibility<O>(scope: Pick<PrivateScope, 'privateMode'>) {
   return (qb: SelectQueryBuilder<DB, 'album', O>) => (scope.privateMode ? qb : qb.where('album.isPrivate', '=', false));
 }
 
 /**
- * Memory listings and reads: a memory that contains any private asset is private as a
- * whole and hidden while the caller's session is not in private mode, for the owner too.
- */
+Memory listings and reads: a memory that contains any private asset is private as a
+whole and hidden while the caller's session is not in private mode, for the owner too.
+*/
 export function withPrivateMemoryVisibility<O>(scope: Pick<PrivateScope, 'privateMode'>) {
   return (qb: SelectQueryBuilder<DB, 'memory', O>) =>
     scope.privateMode
@@ -1245,7 +1245,7 @@ export function vectorIndexQuery({ vectorExtension, table, indexName, lists = 1 
       return `
         CREATE INDEX IF NOT EXISTS ${indexName} ON ${table} USING vchordrq (embedding halfvec_cosine_ops) WITH (options = $$
         rerank_in_table = true
-        residual_quantization = ${indexName === VectorIndex.Clip}
+        residual_quantization = ${indexName === VectorIndex.Clip || indexName === VectorIndex.ClipFrame}
         [build.internal]
         lists = [${lists}]
         spherical_centroids = true

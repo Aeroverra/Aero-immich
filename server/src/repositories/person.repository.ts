@@ -28,6 +28,7 @@ import {
   removeUndefinedKeys,
   withEdits,
   withFilePath,
+  withVideoStream,
   type PrivateScope,
 } from 'src/utils/database.js';
 import { isLeapDayObserved } from 'src/utils/date.js';
@@ -176,9 +177,9 @@ const visibleFaces = selectFrom('asset_face')
   .where('asset_face.assetDeletedAt', 'is', null);
 
 /**
- * Drops faces on private assets that the scope may not see: private assets are visible only to their owner,
- * and only while that owner's session is in private mode (same rule as `withPrivateScope`).
- */
+Drops faces on private assets that the scope may not see: private assets are visible only to their owner,
+and only while that owner's session is in private mode (same rule as `withPrivateScope`).
+*/
 const withoutHiddenPrivateFaces =
   (scope: PrivateScope) =>
   <O>(qb: SelectQueryBuilder<DB, 'asset_face', O>) =>
@@ -581,7 +582,7 @@ export class PersonRepository {
   getFaceForFacialRecognitionJob(id: string) {
     return this.db
       .selectFrom('asset_face')
-      .select(['asset_face.id', 'asset_face.personGroupId', 'asset_face.sourceType'])
+      .select(['asset_face.id', 'asset_face.personGroupId', 'asset_face.sourceType', 'asset_face.frameTimestamp'])
       .select((eb) =>
         jsonObjectFrom(
           eb
@@ -604,6 +605,7 @@ export class PersonRepository {
       .innerJoin('asset_face', 'asset_face.id', 'person.faceAssetId')
       .innerJoin('asset', 'asset_face.assetId', 'asset.id')
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .leftJoin('asset_video', 'asset_video.assetId', 'asset.id')
       .select([
         'person.ownerId',
         'person.thumbnailPath',
@@ -616,9 +618,11 @@ export class PersonRepository {
         'asset.type',
         'asset.originalPath',
         'asset_exif.orientation as exifOrientation',
+        'asset_face.frameTimestamp',
       ])
       .select((eb) => withFilePath(eb, AssetFileType.Preview).as('previewPath'))
       .select(withEdits)
+      .select((eb) => withVideoStream(eb).as('videoStream'))
       .where('person.ownerId', '=', ownerId)
       .where('person.personGroupId', '=', personGroupId)
       .where('asset_face.deletedAt', 'is', null)
