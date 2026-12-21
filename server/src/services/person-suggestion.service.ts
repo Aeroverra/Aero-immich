@@ -728,6 +728,7 @@ export class PersonSuggestionService extends BaseService {
     // both people may have been marked on one asset, as in a merge
     await this.personRepository.deleteDuplicateWholeAssetFaces(targetPersonGroupId);
     await this.personSuggestionRepository.moveToPerson(ownerId, candidateGroupId, targetPersonGroupId);
+    await this.workflowRepository.replacePersonInSteps(ownerId, candidateGroupId, targetPersonGroupId);
     await this.removePerson(ownerId, candidateGroupId);
     if (target.faceAssetId === null) {
       await this.setFeatureFace(ownerId, targetPersonGroupId);

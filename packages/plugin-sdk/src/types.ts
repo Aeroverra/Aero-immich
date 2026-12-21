@@ -25,6 +25,7 @@ export enum WorkflowTrigger {
   AssetMetadataExtraction = 'AssetMetadataExtraction',
   AssetOcrExtraction = 'AssetOcrExtraction',
   AssetTagged = 'AssetTagged',
+  AssetPeopleChanged = 'AssetPeopleChanged',
   // PersonRecognized = 'PersonRecognized',
 }
 
@@ -134,7 +135,14 @@ export type AssetV1 = {
     } | null;
     /** visible text recognized in the asset, one entry per line, in reading order (AssetOcrExtraction trigger only) */
     ocr?: AssetOcrLineV1[];
+    /** the people of the asset owner that have a visible face or mark in the asset */
+    people?: AssetV1Person[];
   };
+};
+
+export type AssetV1Person = {
+  id: string;
+  name: string;
 };
 
 export type AssetOcrLineV1 = {
