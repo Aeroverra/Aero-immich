@@ -46,6 +46,11 @@ import { getAppriseTagsQuery, getNotificationsQuery } from '#lib/queries/notific
 import { getPartnersQuery } from '#lib/queries/partner.query.ts';
 import { searchPasskeysQuery } from '#lib/queries/passkey.query.ts';
 import {
+  getPersonSuggestionAnswersQuery,
+  getPersonSuggestionStatisticsQuery,
+  getPersonSuggestionsQuery,
+} from '#lib/queries/person-suggestion.query.ts';
+import {
   getAllPeoplePagesQuery,
   getAllPeopleQuery,
   getPersonAssetCountsQuery,
@@ -184,6 +189,9 @@ const queries: Record<string, QueryFactory> = {
   getPersonQuery: () => getPersonQuery(id),
   getPersonStatisticsQuery: () => getPersonStatisticsQuery(id),
   getPersonAssetCountsQuery: () => getPersonAssetCountsQuery([id]),
+  getPersonSuggestionsQuery: () => getPersonSuggestionsQuery({ size: 10, personId: id }),
+  getPersonSuggestionAnswersQuery: () => getPersonSuggestionAnswersQuery({ size: 10 }),
+  getPersonSuggestionStatisticsQuery: () => getPersonSuggestionStatisticsQuery({ personId: id }),
   getUsersForPeopleQuery: () => getUsersForPeopleQuery({ personId: id }),
   searchPluginMethodsQuery: () => searchPluginMethodsQuery({ trigger: WorkflowTrigger.AssetCreate }),
   searchPluginTemplatesQuery: () => searchPluginTemplatesQuery(),
