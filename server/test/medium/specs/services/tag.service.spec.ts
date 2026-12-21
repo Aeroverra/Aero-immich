@@ -3,6 +3,7 @@ import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { JobName, JobStatus } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { CustomViewRepository } from 'src/repositories/custom-view.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -21,9 +22,45 @@ let defaultDatabase: Kysely<DB>;
 const setup = (db?: Kysely<DB>) => {
   return newMediumService(TagService, {
     database: db || defaultDatabase,
-    real: [AssetRepository, TagRepository, AccessRepository],
+    real: [AssetRepository, TagRepository, AccessRepository, CustomViewRepository],
     mock: [ResourceRepository, EventRepository, JobRepository, LoggingRepository],
   });
+};
+
+/** Family, Family/Kids and Friends, one asset tagged Family/Kids */
+const newTree = async () => {
+  const { sut, ctx } = setup();
+  ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+  ctx.getMock(EventRepository).emit.mockResolvedValue();
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user });
+  const tags = ctx.get(TagRepository);
+  const [family, kids, friends] = await upsertTags(tags, {
+    userId: user.id,
+    tags: ['Family', 'Family/Kids', 'Friends'],
+  });
+  const { asset } = await ctx.newAsset({ ownerId: user.id });
+  await sut.addAssets(auth, kids.id, { ids: [asset.id] });
+  return { sut, ctx, auth, user, family, kids, friends, asset };
+};
+
+const ancestorsOf = async (ctx: ReturnType<typeof setup>['ctx'], tagId: string) => {
+  const rows = await ctx.database
+    .selectFrom('tag_closure')
+    .innerJoin('tag', 'tag.id', 'tag_closure.id_ancestor')
+    .select('tag.value')
+    .where('tag_closure.id_descendant', '=', tagId)
+    .execute();
+  return rows.map(({ value }) => value).toSorted();
+};
+
+const exifTags = async (ctx: ReturnType<typeof setup>['ctx'], assetId: string) => {
+  const { tags } = await ctx.database
+    .selectFrom('asset_exif')
+    .select('tags')
+    .where('assetId', '=', assetId)
+    .executeTakeFirstOrThrow();
+  return tags;
 };
 
 /** A tag owned by one user, plus another user's auth to attempt access with */
@@ -95,6 +132,95 @@ describe(TagService.name, () => {
           { name: JobName.SidecarWrite, data: { id: parentAsset.id } },
           { name: JobName.SidecarWrite, data: { id: childAsset.id } },
         ]),
+      );
+    });
+
+    it('should move a tag with its children under another tag', async () => {
+      const { sut, ctx, auth, family, kids, friends, asset } = await newTree();
+
+      await expect(sut.update(auth, family.id, { parentId: friends.id })).resolves.toEqual(
+        expect.objectContaining({ id: family.id, value: 'Friends/Family', parentId: friends.id }),
+      );
+
+      await expect(sut.get(auth, kids.id)).resolves.toEqual(expect.objectContaining({ value: 'Friends/Family/Kids' }));
+      expect(await ancestorsOf(ctx, kids.id)).toEqual(['Friends', 'Friends/Family', 'Friends/Family/Kids']);
+      expect(await exifTags(ctx, asset.id)).toEqual(['Friends/Family/Kids']);
+      expect(ctx.getMock(JobRepository).queueAll).toHaveBeenCalledWith([
+        { name: 'SidecarWrite', data: { id: asset.id } },
+      ]);
+    });
+
+    it('should rename and move in one update, and move back to the top level', async () => {
+      const { sut, ctx, auth, family, kids, asset } = await newTree();
+
+      await expect(sut.update(auth, kids.id, { name: 'Children', parentId: null })).resolves.toEqual(
+        expect.objectContaining({ value: 'Children' }),
+      );
+      expect(await ancestorsOf(ctx, kids.id)).toEqual(['Children']);
+      expect(await exifTags(ctx, asset.id)).toEqual(['Children']);
+
+      await sut.update(auth, kids.id, { parentId: family.id });
+      expect(await ancestorsOf(ctx, kids.id)).toEqual(['Family', 'Family/Children']);
+      expect(await exifTags(ctx, asset.id)).toEqual(['Family/Children']);
+    });
+
+    it('should not move a tag under itself or one of its children', async () => {
+      const { sut, auth, family, kids } = await newTree();
+
+      await expect(sut.update(auth, family.id, { parentId: family.id })).rejects.toThrow(
+        'A tag cannot move under itself or one of its children',
+      );
+      await expect(sut.update(auth, family.id, { parentId: kids.id })).rejects.toThrow(
+        'A tag cannot move under itself or one of its children',
+      );
+    });
+
+    it('should not move or rename a tag onto an existing path', async () => {
+      const { sut, ctx, auth, user, kids, friends } = await newTree();
+      await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['Friends/Kids'] });
+
+      await expect(sut.update(auth, kids.id, { parentId: friends.id })).rejects.toThrow(
+        'A tag with that name already exists',
+      );
+      await expect(sut.update(auth, friends.id, { name: 'Family' })).rejects.toThrow(
+        'A tag with that name already exists',
+      );
+    });
+
+    it('should keep the stored tag values of assets in step with a rename', async () => {
+      const { sut, ctx, auth, family, asset } = await newTree();
+
+      await sut.update(auth, family.id, { name: 'Relatives' });
+
+      expect(await exifTags(ctx, asset.id)).toEqual(['Relatives/Kids']);
+    });
+
+    it('should keep a tag hidden by its parent hidden when it moves out from under it', async () => {
+      const { sut, ctx, user } = await newTree();
+      const tags = ctx.get(TagRepository);
+      const [hidden, secret] = await upsertTags(tags, { userId: user.id, tags: ['Private', 'Private/Secret'] });
+      await tags.update(hidden.id, { isHidden: true });
+      const unlocked = factory.auth({ user, session: { privateMode: true } });
+
+      await expect(sut.update(unlocked, secret.id, { parentId: null })).resolves.toEqual(
+        expect.objectContaining({ value: 'Secret', parentId: undefined, isHidden: true }),
+      );
+
+      const locked = await sut.getAll(factory.auth({ user }));
+      expect(locked.map(({ value }) => value)).not.toContain('Secret');
+    });
+
+    it('should not let a locked session move a tag under or out of a hidden tag', async () => {
+      const { sut, ctx, auth, user, friends } = await newTree();
+      const tags = ctx.get(TagRepository);
+      const [hidden, secret] = await upsertTags(tags, { userId: user.id, tags: ['Private', 'Private/Secret'] });
+      await tags.update(hidden.id, { isHidden: true });
+
+      await expect(sut.update(auth, friends.id, { parentId: hidden.id })).rejects.toThrow(
+        'Not found or no tag.read access',
+      );
+      await expect(sut.update(auth, secret.id, { parentId: null })).rejects.toThrow(
+        'Not found or no tag.update access',
       );
     });
   });

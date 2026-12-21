@@ -19,7 +19,7 @@
   import { getAllTagsQuery } from '#lib/queries/tag.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
-  import { getTagActions } from '#lib/services/tag.service.ts';
+  import { getTagActions, handleMoveTag } from '#lib/services/tag.service.ts';
   import { TreeNode, joinPaths } from '#lib/utils/tree-utils.ts';
   import { ActionButton, CommandPaletteDefaultProvider, Text } from '@immich/ui';
   import { mdiDotsVertical, mdiTag, mdiTagMultiple } from '@mdi/js';
@@ -58,7 +58,13 @@
       <section>
         <Text class="mb-4 ps-4" size="small">{$t('explorer')}</Text>
         <div class="h-full">
-          <TreeItems icons={{ default: mdiTag, active: mdiTag }} {tree} active={tag.path} {getLink} />
+          <TreeItems
+            icons={{ default: mdiTag, active: mdiTag }}
+            {tree}
+            active={tag.path}
+            {getLink}
+            onMove={(node, target) => void handleMoveTag(node, target, { currentPath: tag.path })}
+          />
         </div>
       </section>
     </Sidebar>

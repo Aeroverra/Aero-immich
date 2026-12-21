@@ -59,6 +59,30 @@ test('hiding the current tag saves it with the tag', async ({ data, router, rend
   });
 });
 
+test('moving the current tag by its path opens its new path', async ({ data, router, render, settle, app, api }) => {
+  const travel = factory.tag({ name: 'Travel' });
+  const japan = factory.tag({ name: 'Japan', value: 'Travel/Japan', parentId: travel.id });
+  data.addTags([travel, japan]);
+  await router.goto(Route.tags({ path: 'Travel/Japan' }));
+  await render(Page, load);
+  await settle();
+
+  await app.tags.editButton.click();
+  await expect.element(app.tags.form.pathInput).toHaveValue('Travel/Japan');
+  await app.tags.form.pathInput.fill('Asia/Japan');
+  await app.tags.form.saveButton.click();
+  await settle();
+
+  expect(api.upsertTags).toHaveBeenCalledWith({ body: { tags: ['Asia'] } });
+  const asia = data.tagList().find(({ value }) => value === 'Asia')!;
+  expect(api.updateTag).toHaveBeenCalledWith({
+    params: { id: japan.id },
+    body: { name: 'Japan', color: null, parentId: asia.id },
+  });
+  expect(router.url.href).toBe(new URL(Route.tags({ path: 'Asia/Japan' }), router.url).href);
+  await expect.element(app.tags.explorerLink('Asia')).toBeVisible();
+});
+
 test('renaming the current tag opens its new path', async ({ data, router, render, settle, app, api }) => {
   const travel = factory.tag({ name: 'Travel' });
   data.addTags(travel);
@@ -67,13 +91,14 @@ test('renaming the current tag opens its new path', async ({ data, router, rende
   await settle();
 
   await app.tags.editButton.click();
-  await app.tags.form.nameInput.fill('Trips');
+  await app.tags.form.pathInput.fill('Trips');
   await app.tags.form.saveButton.click();
   await settle();
 
+  // isHidden only goes along when switched, so a tag hidden by its parent is not unhidden by a move
   expect(api.updateTag).toHaveBeenCalledWith({
     params: { id: travel.id },
-    body: { name: 'Trips', color: null, isHidden: false },
+    body: { name: 'Trips', color: null },
   });
   expect(router.url.href).toBe(new URL(Route.tags({ path: 'Trips' }), router.url).href);
   await expect.element(app.tags.explorerLink('Trips')).toBeVisible();
