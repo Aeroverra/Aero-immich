@@ -67,6 +67,8 @@ class SyncApiRepository {
           SyncRequestType.assetOcrV1,
           if (serverVersion.supportsSyncPendingReset) SyncRequestType.pendingResetV1,
         ],
+        // this build understands private assets; without the flag the server withholds them
+        includePrivate: const Optional.present(true),
       ).toJson(),
     );
 
