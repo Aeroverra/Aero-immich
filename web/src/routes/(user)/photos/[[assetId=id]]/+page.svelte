@@ -5,6 +5,7 @@
   import EmptyPlaceholder from '#lib/components/shared-components/EmptyPlaceholder.svelte';
   import ButtonContextMenu from '#lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
   import AssetSelectControlBar from '#lib/components/timeline/AssetSelectControlBar.svelte';
+  import GroupAutoStacksButton from '#lib/components/timeline/GroupAutoStacksButton.svelte';
   import Timeline from '#lib/components/timeline/Timeline.svelte';
   import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAction.svelte';
   import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
@@ -77,6 +78,9 @@
 </script>
 
 <UserPageLayout hideNavbar={assetMultiSelectManager.selectionActive} scrollbar={false}>
+  {#snippet navbarButtons()}
+    <GroupAutoStacksButton />
+  {/snippet}
   <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager} withStacked>
     {#if authManager.preferences.memories.enabled}
       <ImageCarousel {items}>

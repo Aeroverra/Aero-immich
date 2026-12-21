@@ -833,6 +833,10 @@ export type SharedLinksResponse = {
     /** Whether shared links appear in web sidebar */
     sidebarWeb: boolean;
 };
+export type StacksResponse = {
+    /** Whether stacks created automatically are shown grouped in the timeline, like manual stacks */
+    groupAuto: boolean;
+};
 export type TagsResponse = {
     /** Whether tags are enabled */
     enabled: boolean;
@@ -854,6 +858,7 @@ export type UserPreferencesResponseDto = {
     ratings: RatingsResponse;
     recentlyAdded: RecentlyAddedResponse;
     sharedLinks: SharedLinksResponse;
+    stacks: StacksResponse;
     tags: TagsResponse;
 };
 export type AlbumsUpdate = {
@@ -948,6 +953,10 @@ export type SharedLinksUpdate = {
     /** Whether shared links appear in web sidebar */
     sidebarWeb?: boolean;
 };
+export type StacksUpdate = {
+    /** Whether stacks created automatically are shown grouped in the timeline, like manual stacks */
+    groupAuto?: boolean;
+};
 export type TagsUpdate = {
     /** Whether tags are enabled */
     enabled?: boolean;
@@ -970,6 +979,7 @@ export type UserPreferencesUpdateDto = {
     ratings?: RatingsUpdate;
     recentlyAdded?: RecentlyAddedUpdate;
     sharedLinks?: SharedLinksUpdate;
+    stacks?: StacksUpdate;
     tags?: TagsUpdate;
 };
 export type SessionResponseDto = {
@@ -1443,6 +1453,7 @@ export type AssetStackResponseDto = {
     id: string;
     /** Primary asset ID */
     primaryAssetId: string;
+    source: StackSource;
 };
 export type TagResponseDto = {
     /** Tag color (hex) */
@@ -3100,6 +3111,8 @@ export type ServerFeaturesDto = {
     sidecar: boolean;
     /** Whether smart search is enabled */
     smartSearch: boolean;
+    /** Whether stacks know how they were created (manual or automatic): stack sync V2, automatic stack grouping and the withAutoStacked timeline option. Absent on servers without it. */
+    stackSource?: boolean;
     /** Whether trash feature is enabled */
     trash: boolean;
 };
@@ -3315,6 +3328,7 @@ export type StackResponseDto = {
     id: string;
     /** Primary asset ID */
     primaryAssetId: string;
+    source: StackSource;
 };
 export type StackCreateDto = {
     /** Asset IDs (first becomes primary, min 2) */
@@ -4136,6 +4150,19 @@ export type SyncStackV1 = {
     ownerId: string;
     /** Primary asset ID */
     primaryAssetId: string;
+    /** Updated at */
+    updatedAt: string;
+};
+export type SyncStackV2 = {
+    /** Created at */
+    createdAt: string;
+    /** Stack ID */
+    id: string;
+    /** Owner ID */
+    ownerId: string;
+    /** Primary asset ID */
+    primaryAssetId: string;
+    source: StackSource;
     /** Updated at */
     updatedAt: string;
 };
@@ -8079,7 +8106,7 @@ export function tagAssets({ id, bulkIdsDto }: {
 /**
  * Get time bucket
  */
-export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isPrivate, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isPrivate, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withAutoStacked, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
     hasCoordinates?: boolean;
@@ -8095,6 +8122,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isPri
     timeBucket: string;
     userId?: string;
     visibility?: AssetVisibility;
+    withAutoStacked?: boolean;
     withCoordinates?: boolean;
     withPartners?: boolean;
     withStacked?: boolean;
@@ -8118,6 +8146,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isPri
         timeBucket,
         userId,
         visibility,
+        withAutoStacked,
         withCoordinates,
         withPartners,
         withStacked
@@ -8128,7 +8157,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isPri
 /**
  * Get time buckets
  */
-export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isPrivate, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isPrivate, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withAutoStacked, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
     hasCoordinates?: boolean;
@@ -8143,6 +8172,7 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isPr
     tagId?: string;
     userId?: string;
     visibility?: AssetVisibility;
+    withAutoStacked?: boolean;
     withCoordinates?: boolean;
     withPartners?: boolean;
     withStacked?: boolean;
@@ -8165,6 +8195,7 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isPr
         tagId,
         userId,
         visibility,
+        withAutoStacked,
         withCoordinates,
         withPartners,
         withStacked
@@ -9106,6 +9137,10 @@ export enum PersonUserRole {
     Write = "write",
     Admin = "admin"
 }
+export enum StackSource {
+    Manual = "manual",
+    Auto = "auto"
+}
 export enum AssetTypeEnum {
     Image = "IMAGE",
     Video = "VIDEO",
@@ -9331,8 +9366,10 @@ export enum SyncEntityType {
     PartnerAssetExifV1 = "PartnerAssetExifV1",
     PartnerAssetExifBackfillV1 = "PartnerAssetExifBackfillV1",
     PartnerStackBackfillV1 = "PartnerStackBackfillV1",
+    PartnerStackBackfillV2 = "PartnerStackBackfillV2",
     PartnerStackDeleteV1 = "PartnerStackDeleteV1",
     PartnerStackV1 = "PartnerStackV1",
+    PartnerStackV2 = "PartnerStackV2",
     AlbumV1 = "AlbumV1",
     AlbumV2 = "AlbumV2",
     AlbumV3 = "AlbumV3",
@@ -9359,6 +9396,7 @@ export enum SyncEntityType {
     MemoryToAssetV2 = "MemoryToAssetV2",
     MemoryToAssetDeleteV1 = "MemoryToAssetDeleteV1",
     StackV1 = "StackV1",
+    StackV2 = "StackV2",
     StackDeleteV1 = "StackDeleteV1",
     PersonV1 = "PersonV1",
     PersonDeleteV1 = "PersonDeleteV1",
@@ -9395,7 +9433,9 @@ export enum SyncRequestType {
     PartnerAssetsV2 = "PartnerAssetsV2",
     PartnerAssetExifsV1 = "PartnerAssetExifsV1",
     PartnerStacksV1 = "PartnerStacksV1",
+    PartnerStacksV2 = "PartnerStacksV2",
     StacksV1 = "StacksV1",
+    StacksV2 = "StacksV2",
     UsersV1 = "UsersV1",
     PeopleV1 = "PeopleV1",
     AssetFacesV2 = "AssetFacesV2",

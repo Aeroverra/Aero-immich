@@ -33,6 +33,7 @@ describe('/stacks', () => {
         id: expect.any(String),
         primaryAssetId: asset1.id,
         assets: [expect.objectContaining({ id: asset1.id }), expect.objectContaining({ id: asset2.id })],
+        source: 'manual',
       });
     });
 
@@ -66,6 +67,7 @@ describe('/stacks', () => {
           expect.objectContaining({ id: asset2.id }),
           expect.objectContaining({ id: asset3.id }),
         ]),
+        source: 'manual',
       });
 
       const stacksAfter = await searchStacks({}, { headers: asBearerAuth(user1.accessToken) });
@@ -94,6 +96,7 @@ describe('/stacks', () => {
             id: expect.any(String),
             assetCount: 2,
             primaryAssetId: asset1.id,
+            source: 'manual',
           },
         }),
       );
@@ -119,6 +122,7 @@ describe('/stacks', () => {
             id: expect.any(String),
             assetCount: 2,
             primaryAssetId: asset1.id,
+            source: 'manual',
           },
         }),
       );
