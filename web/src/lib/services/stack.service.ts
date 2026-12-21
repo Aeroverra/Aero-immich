@@ -96,9 +96,9 @@ const handleAddUploadToStack = async (stack: StackResponseDto | undefined, asset
   const assetIds = [primaryAssetId, ...newAssetIds];
 
   await executeMutation(createStackMutation, [{ stackCreateDto: { assetIds } }], {
-    onSuccess: ({ id, primaryAssetId, assets }) => {
+    onSuccess: ({ id, primaryAssetId, assets, source }) => {
       toastManager.primary($t('stack_created'));
-      eventManager.emit('AssetUpdate', { ...asset, stack: { id, primaryAssetId, assetCount: assets.length } });
+      eventManager.emit('AssetUpdate', { ...asset, stack: { id, primaryAssetId, assetCount: assets.length, source } });
     },
   });
 };
@@ -170,7 +170,7 @@ const handleDeleteStack = async (stack: StackResponseDto) => {
   });
 };
 
-const handleDeleteStacks = async (assetStacks: AssetStackResponseDto[]) => {
+const handleDeleteStacks = async (assetStacks: Pick<AssetStackResponseDto, 'id'>[]) => {
   const $t = await getFormatter();
 
   try {

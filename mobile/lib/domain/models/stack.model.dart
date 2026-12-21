@@ -3,6 +3,15 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'stack.model.freezed.dart';
 
+/// How a stack was created. Do not change the order, the value is stored as its index.
+enum StackSource {
+  /// created by a user or a client such as an importer
+  manual,
+
+  /// created by the server from similar photos taken close together
+  auto,
+}
+
 @freezed
 abstract class StackResponse with _$StackResponse {
   const factory StackResponse({required String id, required String primaryAssetId, required List<String> assetIds}) =
