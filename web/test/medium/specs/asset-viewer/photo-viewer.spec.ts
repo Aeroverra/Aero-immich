@@ -38,4 +38,43 @@ test.describe('photo viewer', () => {
     await expect(app.viewer.image('original')).toHaveAttribute('src', /fullsize/);
     expect(api.viewAsset).toHaveBeenCalledWith({ params: expect.objectContaining({ id: asset.id, size: 'fullsize' }) });
   });
+
+  test('points out the face it was opened for', async ({ page, data }) => {
+    const asset = factory.asset();
+    const alice = factory.person({ name: 'Alice Johnson' });
+    const face = factory.face({ person: alice });
+    data
+      .addAssets(asset)
+      .addPeople(alice)
+      .addFaces(asset.id, [face, factory.face({ person: alice })]);
+
+    await page.goto(Route.viewAsset({ id: asset.id }, { face: face.id }));
+
+    await expect(page.getByTestId('pinned-face')).toHaveCount(1);
+    await expect(page.getByTestId('pinned-face')).toBeVisible();
+  });
+
+  test('does not point out a whole-asset mark it was opened for', async ({ page, app, data }) => {
+    const asset = factory.asset();
+    const alice = factory.person({ name: 'Alice Johnson' });
+    const mark = factory.face({
+      person: alice,
+      isWholeAsset: true,
+      boundingBoxX1: 0,
+      boundingBoxY1: 0,
+      boundingBoxX2: 4000,
+      boundingBoxY2: 3000,
+    });
+    data.addAssets(asset).addPeople(alice).addFaces(asset.id, [mark]);
+
+    await page.goto(Route.viewAsset({ id: asset.id }, { face: mark.id }));
+
+    // the boxes are drawn once the picture has loaded
+    await expect
+      .poll(() =>
+        app.viewer.image('preview').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
+      )
+      .toBe(true);
+    await expect(page.getByTestId('pinned-face')).toHaveCount(0);
+  });
 });
