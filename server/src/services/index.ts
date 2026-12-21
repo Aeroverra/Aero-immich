@@ -9,6 +9,7 @@ import { AssetService } from 'src/services/asset.service.js';
 import { AuthAdminService } from 'src/services/auth-admin.service.js';
 import { AuthService } from 'src/services/auth.service.js';
 import { AutoStackService } from 'src/services/auto-stack.service.js';
+import { CameraGroupService } from 'src/services/camera-group.service.js';
 import { CliService } from 'src/services/cli.service.js';
 import { ClusterGroupService } from 'src/services/cluster-group.service.js';
 import { CustomViewService } from 'src/services/custom-view.service.js';
@@ -74,6 +75,7 @@ export const services = [
   AssetService,
   AuthService,
   AutoStackService,
+  CameraGroupService,
   AuthAdminService,
   CliService,
   DatabaseBackupService,
