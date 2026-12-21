@@ -243,6 +243,7 @@ export const createHandlers = (data: MockData): Handlers => {
     emptyTrash: () => ({ json: { count: data.emptyTrash() } }),
     restoreTrash: () => ({ json: { count: data.restoreTrash() } }),
     getAssetOcr: ({ params }) => ({ json: data.getOcr(params.id) }),
+    getAssetMetadata: ({ params }) => ({ json: data.getAssetMetadata(params.id) }),
     runAssetJobs: () => ({ status: 204 }),
     getAssetEdits: ({ params }) => (data.getAsset(params.id) ? { json: data.getAssetEdits(params.id) } : notFound),
     editAsset: ({ params, body }) => {
