@@ -157,6 +157,25 @@ test.describe('detail panel', () => {
     expect(api.getFaces.calls).toEqual([{ params: { id: asset.id } }]);
   });
 
+  test('person thumbnails ask for the face on the asset, keyed by private mode', async ({ page, data, api, app }) => {
+    data.setAuthStatus({ privateMode: true, pinCode: true });
+    const asset = factory.asset();
+    const alice = factory.person({ name: 'Alice Johnson' });
+    data
+      .addAssets(asset)
+      .addPeople(alice)
+      .addFaces(asset.id, factory.face({ person: alice }));
+    await page.goto(Route.viewAsset({ id: asset.id }));
+    await app.viewer.waitForAsset(asset);
+
+    await app.viewer.openDetailPanel();
+
+    await expect(app.viewer.personThumbnail(alice.name)).toBeVisible();
+    await expect
+      .poll(() => api.getPersonThumbnail.calls)
+      .toContainEqual({ params: expect.objectContaining({ id: alice.id, assetId: asset.id, c: 'default-private' }) });
+  });
+
   test('a shared link never looks up people', async ({ page, context, data, api, app }) => {
     const asset = factory.asset();
     const alice = factory.person({ name: 'Alice Johnson' });
