@@ -13,8 +13,9 @@ import { queryOptions } from '@tanstack/svelte-query';
 const invalidateCustomViews = () => queryClient.invalidateQueries({ queryKey: QueryKeys.customViews() });
 
 // the server lists private views only while private mode is unlocked, and a switched view can time out or be
-// deleted on another device, so the views are always fetched again
-export const getCustomViewsQuery = (params: { tagId?: string } = {}) =>
+// deleted on another device, so the views are always fetched again. `tagId` lists the views with a rule on that tag,
+// `assetId` the views that show that asset
+export const getCustomViewsQuery = (params: { tagId?: string; assetId?: string } = {}) =>
   queryOptions({
     queryKey: QueryKeys.customViewList(params),
     queryFn: ({ signal }) => getCustomViews(params, { signal }),
