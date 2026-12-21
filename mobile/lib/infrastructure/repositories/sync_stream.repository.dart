@@ -305,6 +305,7 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
             width: Value(asset.width),
             height: Value(asset.height),
             isEdited: Value(asset.isEdited),
+            isPrivate: Value(asset.isPrivate),
           );
 
           final insert = companion.copyWith(id: Value(asset.id)).toColumns(true);
@@ -557,6 +558,7 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
             thumbnailAssetId: Value(album.thumbnailAssetId),
             createdAt: Value(album.createdAt),
             updatedAt: Value(album.updatedAt),
+            isPrivate: Value(album.isPrivate),
           );
 
           batch.insert(

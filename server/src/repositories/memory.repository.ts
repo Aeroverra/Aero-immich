@@ -17,6 +17,7 @@ import { type YearMonthDay } from 'src/repositories/asset.repository.js';
 import { DB } from 'src/schema/index.js';
 import { MemoryTable } from 'src/schema/tables/memory.table.js';
 import type { IBulkAsset } from 'src/types.js';
+import { withPrivateMemoryVisibility, withPrivateScope, type PrivateScope } from 'src/utils/database.js';
 import { asLocalTime } from 'src/utils/date.js';
 
 const asMakeDate = (eb: ExpressionBuilder<DB, 'asset'>, { year, month, day }: YearMonthDay) =>
@@ -62,23 +63,37 @@ export class MemoryRepository implements IBulkAsset {
   }
 
   @GenerateSql(
-    { params: [DummyValue.UUID, {}] },
-    { name: 'date filter', params: [DummyValue.UUID, { for: DummyValue.DATE }] },
+    { params: [DummyValue.UUID, {}, { privateMode: false, userId: DummyValue.UUID }] },
+    {
+      name: 'date filter',
+      params: [DummyValue.UUID, { for: DummyValue.DATE }, { privateMode: false, userId: DummyValue.UUID }],
+    },
   )
-  statistics(ownerId: string, dto: MemorySearchDto) {
+  statistics(ownerId: string, dto: MemorySearchDto, scope: PrivateScope) {
     return this.searchBuilder(ownerId, dto)
+      .$call(withPrivateMemoryVisibility(scope))
       .select((qb) => qb.fn.countAll<number>().as('total'))
       .executeTakeFirstOrThrow();
   }
 
   @GenerateSql(
-    { params: [DummyValue.UUID, {}] },
-    { name: 'date filter', params: [DummyValue.UUID, { for: DummyValue.DATE }] },
-    { name: 'upcoming filter', params: [DummyValue.UUID, { isUpcoming: true }] },
-    { name: 'not upcoming filter', params: [DummyValue.UUID, { isUpcoming: false }] },
+    { params: [DummyValue.UUID, {}, { privateMode: false, userId: DummyValue.UUID }] },
+    {
+      name: 'date filter',
+      params: [DummyValue.UUID, { for: DummyValue.DATE }, { privateMode: false, userId: DummyValue.UUID }],
+    },
+    {
+      name: 'upcoming filter',
+      params: [DummyValue.UUID, { isUpcoming: true }, { privateMode: false, userId: DummyValue.UUID }],
+    },
+    {
+      name: 'not upcoming filter',
+      params: [DummyValue.UUID, { isUpcoming: false }, { privateMode: false, userId: DummyValue.UUID }],
+    },
   )
-  search(ownerId: string, dto: MemorySearchDto) {
+  search(ownerId: string, dto: MemorySearchDto, scope: PrivateScope) {
     return this.searchBuilder(ownerId, dto)
+      .$call(withPrivateMemoryVisibility(scope))
       .select((eb) =>
         jsonArrayFrom(
           eb
@@ -88,6 +103,7 @@ export class MemoryRepository implements IBulkAsset {
             .whereRef('memory_asset.memoriesId', '=', 'memory.id')
             .where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline))
             .where('asset.deletedAt', 'is', null)
+            .$call(withPrivateScope(scope))
             .where((eb) =>
               eb.not(
                 eb.exists(
@@ -124,12 +140,13 @@ export class MemoryRepository implements IBulkAsset {
       .execute();
   }
 
-  private personAssets(ownerId: string, personGroupId: string) {
+  private personAssets(ownerId: string, personGroupId: string, { includePrivate }: { includePrivate: boolean }) {
     return this.db
       .selectFrom('asset')
       .where('asset.ownerId', '=', ownerId)
       .where('asset.visibility', '=', AssetVisibility.Timeline)
       .where('asset.deletedAt', 'is', null)
+      .$if(!includePrivate, (qb) => qb.where('asset.isPrivate', '=', false))
       .where((eb) =>
         eb.exists((qb) =>
           qb
@@ -151,15 +168,22 @@ export class MemoryRepository implements IBulkAsset {
   }
 
   @GenerateSql({
-    params: [DummyValue.UUID, DummyValue.UUID, { year: 2000, month: 1, day: 1 }, { year: 2025, month: 1, day: 1 }],
+    params: [
+      DummyValue.UUID,
+      DummyValue.UUID,
+      { year: 2000, month: 1, day: 1 },
+      { year: 2025, month: 1, day: 1 },
+      { includePrivate: false },
+    ],
   })
   async getPersonBirthdayYears(
     ownerId: string,
     personGroupId: string,
     birthDate: YearMonthDay,
     until: YearMonthDay,
+    options: { includePrivate: boolean },
   ): Promise<number[]> {
-    const rows = await this.personAssets(ownerId, personGroupId)
+    const rows = await this.personAssets(ownerId, personGroupId, options)
       .where(sql`date_part('month', (asset."localDateTime" at time zone 'UTC')::date)::int`, '=', birthDate.month)
       .where(sql`date_part('day', (asset."localDateTime" at time zone 'UTC')::date)::int`, '=', birthDate.day)
       .where((eb) => eb(sql`(asset."localDateTime" at time zone 'UTC')::date`, '>=', asMakeDate(eb, birthDate)))
@@ -172,9 +196,17 @@ export class MemoryRepository implements IBulkAsset {
     return rows.map(({ year }) => year);
   }
 
-  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, { year: 2000, month: 1, day: 1 }, 5] })
-  getPersonAssetsByDate(ownerId: string, personGroupId: string, date: YearMonthDay, limit: number) {
-    return this.personAssets(ownerId, personGroupId)
+  @GenerateSql({
+    params: [DummyValue.UUID, DummyValue.UUID, { year: 2000, month: 1, day: 1 }, 5, { includePrivate: false }],
+  })
+  getPersonAssetsByDate(
+    ownerId: string,
+    personGroupId: string,
+    date: YearMonthDay,
+    limit: number,
+    options: { includePrivate: boolean },
+  ) {
+    return this.personAssets(ownerId, personGroupId, options)
       .select(['asset.id'])
       .where((eb) => eb(sql`(asset."localDateTime" at time zone 'UTC')::date`, '=', asMakeDate(eb, date)))
       .orderBy('asset.localDateTime', 'desc')
@@ -182,9 +214,9 @@ export class MemoryRepository implements IBulkAsset {
       .execute();
   }
 
-  @GenerateSql({ params: [DummyValue.UUID] })
-  get(id: string) {
-    return this.getByIdBuilder(id).executeTakeFirst();
+  @GenerateSql({ params: [DummyValue.UUID, { privateMode: false, userId: DummyValue.UUID }] })
+  get(id: string, scope: PrivateScope) {
+    return this.getByIdBuilder(id, scope).$call(withPrivateMemoryVisibility(scope)).executeTakeFirst();
   }
 
   async create(memory: Insertable<MemoryTable>, assetIds: Set<string>) {
@@ -199,13 +231,20 @@ export class MemoryRepository implements IBulkAsset {
       return id;
     });
 
-    return this.getByIdBuilder(id).executeTakeFirstOrThrow();
+    // the creator supplied (and was access-checked for) every asset, so nothing needs hiding here
+    return this.getByIdBuilder(id, { privateMode: true, userId: memory.ownerId }).executeTakeFirstOrThrow();
   }
 
-  @GenerateSql({ params: [DummyValue.UUID, { ownerId: DummyValue.UUID, isSaved: true }] })
-  async update(id: string, memory: Updateable<MemoryTable>) {
+  @GenerateSql({
+    params: [
+      DummyValue.UUID,
+      { ownerId: DummyValue.UUID, isSaved: true },
+      { privateMode: false, userId: DummyValue.UUID },
+    ],
+  })
+  async update(id: string, memory: Updateable<MemoryTable>, scope: PrivateScope) {
     await this.db.updateTable('memory').set(memory).where('id', '=', id).execute();
-    return this.getByIdBuilder(id).executeTakeFirstOrThrow();
+    return this.getByIdBuilder(id, scope).executeTakeFirstOrThrow();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -252,7 +291,7 @@ export class MemoryRepository implements IBulkAsset {
     await this.db.deleteFrom('memory_asset').where('memoriesId', '=', id).where('assetId', 'in', assetIds).execute();
   }
 
-  private getByIdBuilder(id: string) {
+  private getByIdBuilder(id: string, scope: PrivateScope) {
     return this.db
       .selectFrom('memory')
       .selectAll('memory')
@@ -265,7 +304,8 @@ export class MemoryRepository implements IBulkAsset {
             .whereRef('memory_asset.memoriesId', '=', 'memory.id')
             .orderBy('asset.fileCreatedAt', 'asc')
             .where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline))
-            .where('asset.deletedAt', 'is', null),
+            .where('asset.deletedAt', 'is', null)
+            .$call(withPrivateScope(scope)),
         ).as('assets'),
       )
       .where('id', '=', id)

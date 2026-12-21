@@ -2,8 +2,10 @@ import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/dao/person.drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/people/person.drift.dart';
+import 'package:immich_mobile/data/db/util/private_mode_filter.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
+import 'package:immich_mobile/domain/models/private_mode.model.dart';
 
 @DriftAccessor()
 class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatabaseRepositoryMixin {
@@ -39,8 +41,9 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
 
   /// All known people with a known associated face and asset
   ///
-  /// If [minFaces] is provided (defaults to 3), restrict to people having at least that many unique face entries
-  Stream<List<Person>> watchAll({int minFaces = 3}) {
+  /// If [minFaces] is provided (defaults to 3), restrict to people having at least that many unique face entries.
+  /// Faces on private assets only count while [privateFilter] shows them
+  Stream<List<Person>> watchAll({int minFaces = 3, PrivateModeFilter privateFilter = PrivateModeFilter.off}) {
     final people = _db.personEntity;
     final faces = _db.assetFaceEntity;
     final assets = _db.remoteAssetEntity;
@@ -54,6 +57,7 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
             people.isHidden.equals(false) &
                 assets.deletedAt.isNull() &
                 assets.visibility.equalsValue(AssetVisibility.timeline) &
+                assets.privateFilter(privateFilter) &
                 faces.isVisible.equals(true) &
                 faces.deletedAt.isNull(),
           )
