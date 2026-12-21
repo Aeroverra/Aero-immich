@@ -204,6 +204,11 @@ begin
 set
   local vchordrq.probes = 1
 select
+  avg("embedding")::text as "vector",
+  vector_dims (avg("embedding")) as "dimension"
+from
+  "smart_search"
+select
   "asset"."id",
   "asset"."updateId",
   "asset"."createdAt",
@@ -1976,6 +1981,11 @@ begin
 set
   local vchordrq.probes = 1
 select
+  avg("embedding")::text as "vector",
+  vector_dims (avg("embedding")) as "dimension"
+from
+  "smart_search"
+select
   "asset"."id",
   "asset"."updateId",
   "asset"."createdAt",
@@ -2046,6 +2056,11 @@ commit
 begin
 set
   local vchordrq.probes = 1
+select
+  avg("embedding")::text as "vector",
+  vector_dims (avg("embedding")) as "dimension"
+from
+  "smart_search"
 select
   "asset"."id",
   "asset"."updateId",
@@ -2125,6 +2140,11 @@ commit
 begin
 set
   local vchordrq.probes = 1
+select
+  avg("embedding")::text as "vector",
+  vector_dims (avg("embedding")) as "dimension"
+from
+  "smart_search"
 select
   "asset"."id",
   "asset"."updateId",
