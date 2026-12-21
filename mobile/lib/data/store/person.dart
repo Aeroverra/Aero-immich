@@ -86,4 +86,22 @@ class PersonMutations extends StoreMutations {
     await read(personApiRepositoryProvider).update(personId, birthday: birthday);
     return read(_peopleDb).updateBirthday(personId, birthday);
   }
+
+  /// Add each of [personIds] to the videos among [assetIds]. Returns the assets that got at least one of them and the
+  /// photos that were skipped
+  ///
+  /// **NOTE:** This only hits HTTP; the new faces reach the local DB with the next sync
+  Future<({Set<String> added, Set<String> photos})> addToVideos(
+    Iterable<String> personIds,
+    List<String> assetIds,
+  ) async {
+    final added = <String>{};
+    final photos = <String>{};
+    for (final personId in personIds) {
+      final result = await read(personApiRepositoryProvider).addToAssets(personId, assetIds);
+      added.addAll(result.added);
+      photos.addAll(result.photos);
+    }
+    return (added: added, photos: photos);
+  }
 }

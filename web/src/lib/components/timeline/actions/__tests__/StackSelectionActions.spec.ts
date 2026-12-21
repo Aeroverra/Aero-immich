@@ -2,6 +2,7 @@ import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAct
 import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
 import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+import AssetAddPeopleModal from '#lib/modals/AssetAddPeopleModal.svelte';
 import AssetTagModal from '#lib/modals/AssetTagModal.svelte';
 import StackSelectionModal from '#lib/modals/StackSelectionModal.svelte';
 import { getAssetBulkActions } from '#lib/services/asset.service.ts';
@@ -10,7 +11,7 @@ import type { MockData } from '#test/common/data.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { renderWithTooltips } from '#test/unit/helpers.ts';
-import { AssetVisibility, StackActionMode, StackSource } from '@immich/sdk';
+import { AssetTypeEnum, AssetVisibility, StackActionMode, StackSource } from '@immich/sdk';
 import { modalManager, toastManager, type ActionItem } from '@immich/ui';
 import { afterEach, expect, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -91,6 +92,26 @@ test('tags the stacked items with a remembered choice without asking', async ({ 
   await run(getAssetBulkActions($t).Tag);
 
   expect(show).toHaveBeenCalledExactlyOnceWith(AssetTagModal, { assetIds: [...selectedIds, ...memberIds] });
+});
+
+test('offers adding people only when the selection has an owned video', async ({ data }) => {
+  await setup(data);
+  expect(getAssetBulkActions($t).AddPeople.$if?.()).toBe(false);
+
+  const video = factory.asset({ type: AssetTypeEnum.Video });
+  data.addAssets(video);
+  assetMultiSelectManager.selectAssets([toTimelineAsset(video)]);
+  expect(getAssetBulkActions($t).AddPeople.$if?.()).toBe(true);
+});
+
+test('adds people to the stacked items with a remembered choice without asking', async ({ data }) => {
+  const { selectedIds, memberIds } = await setup(data, StackActionMode.Stack);
+  const show = vi.spyOn(modalManager, 'show').mockResolvedValue(true as never);
+
+  await run(getAssetBulkActions($t).AddPeople);
+
+  expect(show).toHaveBeenCalledExactlyOnceWith(AssetAddPeopleModal, { assetIds: [...selectedIds, ...memberIds] });
+  expect(assetMultiSelectManager.selectionActive).toBe(false);
 });
 
 test('does not ask for a selection without stacks', async ({ data, api }) => {

@@ -16,7 +16,7 @@ import {
 import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Response } from 'express';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
-import { BulkIdResponseDto } from 'src/dtos/asset-ids.response.dto.js';
+import { BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   AssetFaceUpdateDto,
@@ -173,6 +173,22 @@ export class PersonController {
     @Param() { id }: UUIDParamDto,
   ) {
     await sendFile(res, next, () => this.service.getThumbnail(auth, id), this.logger);
+  }
+
+  @Put(':id/assets')
+  @Authenticated({ permission: Permission.FaceCreate })
+  @Endpoint({
+    summary: 'Add a person to videos',
+    description:
+      'Mark videos as having a person in them. A video has no face box to draw, so each one gets a manual face covering the whole frame. Videos the person is already on are reported as duplicate, photos as validation errors (their people are marked on the face itself).',
+    history: new HistoryBuilder().added('v3.2.2').beta('v3.2.2'),
+  })
+  addPersonToAssets(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: BulkIdsDto,
+  ): Promise<BulkIdResponseDto[]> {
+    return this.service.addToAssets(auth, id, dto);
   }
 
   @Put(':id/reassign')
