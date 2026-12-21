@@ -83,6 +83,9 @@ import {
   type UserPreferencesUpdateDto,
   type UserResponseDto,
   type UserUpdateMeDto,
+  type VideoBookmarkCreateDto,
+  type VideoBookmarkResponseDto,
+  type VideoBookmarkUpdateDto,
   type WorkflowCreateDto,
   type WorkflowLogEntryDto,
   type WorkflowResponseDto,
@@ -212,6 +215,7 @@ export class MockData {
   private readonly brokenAssetIds = new Set<string>();
   private readonly sharedLinks = new Map<string, SharedLinkResponseDto>();
   private readonly tags = new Map<string, TagResponseDto>();
+  private readonly videoBookmarks = new Map<string, VideoBookmarkResponseDto>();
   private readonly activities = new Map<string, ActivityResponseDto>();
   private readonly workflows = new Map<string, WorkflowResponseDto>();
   private readonly workflowLogs = new Map<string, WorkflowLogEntryDto[]>();
@@ -911,6 +915,45 @@ export class MockData {
       this.memories.set(memory.id, memory);
     }
     return this;
+  }
+
+  addVideoBookmarks(bookmarks: MaybeArray<VideoBookmarkResponseDto>) {
+    for (const bookmark of toList(bookmarks)) {
+      this.videoBookmarks.set(bookmark.id, bookmark);
+    }
+    return this;
+  }
+
+  /** the bookmarks of one video in time order, as the server returns them */
+  getVideoBookmarks(assetId: string) {
+    return [...this.videoBookmarks.values()]
+      .filter((bookmark) => bookmark.assetId === assetId)
+      .sort((a, b) => a.time - b.time || a.createdAt.localeCompare(b.createdAt));
+  }
+
+  createVideoBookmark({ assetId, time, label }: VideoBookmarkCreateDto) {
+    const bookmark = factory.videoBookmark({ assetId, time, label: label?.trim() ?? '' });
+    this.videoBookmarks.set(bookmark.id, bookmark);
+    return bookmark;
+  }
+
+  updateVideoBookmark(id: string, { time, label }: VideoBookmarkUpdateDto) {
+    const bookmark = this.videoBookmarks.get(id);
+    if (!bookmark) {
+      return;
+    }
+    const updated = {
+      ...bookmark,
+      ...(time !== undefined && { time }),
+      ...(label !== undefined && { label: label.trim() }),
+      updatedAt: new Date().toISOString(),
+    };
+    this.videoBookmarks.set(id, updated);
+    return updated;
+  }
+
+  deleteVideoBookmark(id: string) {
+    return this.videoBookmarks.delete(id);
   }
 
   addTags(tags: MaybeArray<TagResponseDto>) {
