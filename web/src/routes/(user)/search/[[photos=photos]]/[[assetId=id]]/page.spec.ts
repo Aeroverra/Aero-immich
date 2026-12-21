@@ -9,7 +9,14 @@ import type { App } from '#test/unit/app.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { MockRouter } from '#test/unit/mocks/router.ts';
-import { AssetTypeEnum, AssetVisibility, StackSource, type AssetResponseDto, type SmartSearchDto } from '@immich/sdk';
+import {
+  AssetTypeEnum,
+  AssetVisibility,
+  StackSource,
+  type AssetResponseDto,
+  type MetadataSearchDto,
+  type SmartSearchDto,
+} from '@immich/sdk';
 import { DateTime, Settings } from 'luxon';
 import { afterEach, beforeEach, describe, expect } from 'vitest';
 import { cleanup } from 'vitest-browser-svelte';
@@ -949,5 +956,29 @@ describe('video search matches', () => {
 
     expect(api.searchSmart).toHaveBeenCalledWith({ body: expect.objectContaining({ tagIds: [holiday.id] }) });
     expect(videoSearchMatchManager.get(video.id)).toBeUndefined();
+  });
+
+  test('remembers where a spoken words search matched, as speech', async ({ data, router, render, settle, api }) => {
+    const video = factory.asset({ type: AssetTypeEnum.Video });
+    data.addAssets([video]);
+    api.on({
+      searchAssets: ({ body }: { body: MetadataSearchDto }) => {
+        const results = data.searchAssets(body);
+        const matchedTranscripts = [
+          { assetId: video.id, startTime: 484_000, endTime: 488_000, text: 'the full moon party' },
+        ];
+        return { json: { ...results, assets: { ...results.assets, matchedTranscripts } } };
+      },
+    });
+    await router.goto(Route.search({ transcript: 'full moon party' }));
+
+    await render(Page, load);
+    await settle();
+
+    expect(api.searchAssets).toHaveBeenCalledWith({
+      body: expect.objectContaining({ transcript: 'full moon party' }),
+    });
+    expect(videoSearchMatchManager.get(video.id)).toBe(484_000);
+    expect(videoSearchMatchManager.getKind(video.id)).toBe('speech');
   });
 });
