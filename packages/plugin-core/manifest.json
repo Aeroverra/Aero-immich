@@ -249,6 +249,23 @@
       "uiHints": []
     },
     {
+      "name": "people-tags",
+      "title": "Tag people",
+      "description": "Keep a tag on the photos and videos of the people you choose: it is added when one of them is found or marked in an asset and removed when none of them is in it anymore. Pick the people and the tag in the step, then use Run on existing photos once for your library",
+      "trigger": "AssetPeopleChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetPersonTags",
+          "config": {
+            "people": [],
+            "matching": "any",
+            "tags": []
+          }
+        }
+      ],
+      "uiHints": []
+    },
+    {
       "name": "missing-timezone-smart-album",
       "title": "Missing timezone",
       "description": "Automatically create an album for assets without a time zone",
@@ -586,6 +603,79 @@
       }
     },
     {
+      "name": "assetRemoveTags",
+      "title": "Remove Tags",
+      "description": "Remove tags from an asset",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "title": "Tags",
+            "description": "Tags to remove from the asset",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "TagId"
+            }
+          }
+        },
+        "required": ["tags"]
+      }
+    },
+    {
+      "name": "assetPersonTags",
+      "title": "Tag by people",
+      "description": "Add tags while the chosen people are in the asset and remove them when they are not, for example after a face is given to someone else. Use it with the People changed trigger",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "title": "People",
+            "description": "The people to look for in the asset",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "order": 1,
+              "type": "PersonId"
+            }
+          },
+          "matching": {
+            "title": "Matching",
+            "description": "Whether any one of the people is enough or all of them must be in the asset",
+            "type": "string",
+            "enum": ["any", "all"],
+            "default": "any",
+            "uiHint": {
+              "order": 2
+            }
+          },
+          "tags": {
+            "title": "Tags",
+            "description": "Tags to keep on the assets of these people",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "order": 3,
+              "type": "TagId"
+            }
+          },
+          "tagName": {
+            "type": "string",
+            "title": "Tag name",
+            "description": "Use a tag with this name if one exists, otherwise create it (use / for nested tags, for example People/Family)",
+            "uiHint": {
+              "order": 4
+            }
+          }
+        },
+        "required": ["people", "matching", "tags"]
+      }
+    },
+    {
       "name": "assetTagFilter",
       "title": "Filter by tags",
       "description": "Filter assets by which tags they have",
@@ -620,6 +710,38 @@
             "enum": ["all", "any", "none"],
             "uiHint": {
               "order": 3
+            }
+          }
+        },
+        "required": ["matching"]
+      },
+      "uiHints": ["Filter"]
+    },
+    {
+      "name": "assetPersonFilter",
+      "title": "Filter by people",
+      "description": "Filter assets by the people in them. Without a list, any and all let through assets with at least one person and none lets through assets without people",
+      "types": ["AssetV1"],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "title": "People",
+            "description": "The people to look for in the asset",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "order": 1,
+              "type": "PersonId"
+            }
+          },
+          "matching": {
+            "title": "Matching",
+            "description": "Whether assets must have all, any, or none of the listed people",
+            "type": "string",
+            "enum": ["all", "any", "none"],
+            "uiHint": {
+              "order": 2
             }
           }
         },

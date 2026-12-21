@@ -107,6 +107,7 @@ const groupFilterNames = new Set<string>([
   'assetDateFilter',
   'assetMissingTimeZoneFilter',
   'assetTagFilter',
+  'assetPersonFilter',
   'assetTypeFilter',
   'assetFilterGroup',
 ] satisfies Array<keyof Handlers>);
@@ -128,6 +129,50 @@ const handlers: Handlers = {
     }
 
     functions.bulkTagAssets({ assetIds: [data.asset.id], tagIds: config.tags });
+    return {};
+  },
+
+  assetRemoveTags: ({ config, data, functions }) => {
+    if (config.tags.length > 0) {
+      functions.bulkUntagAssets({ assetIds: [data.asset.id], tagIds: config.tags });
+    }
+
+    return {};
+  },
+
+  assetPersonTags: ({ config, data, functions }) => {
+    // without people there is nothing to decide on, and the tags of every asset would be removed
+    if (config.people.length === 0) {
+      return {};
+    }
+
+    if (config.tags.length === 0) {
+      if (!config.tagName) {
+        return {};
+      }
+
+      // creates the tag (and its parents) the first time, then the step keeps using its id
+      const [tag] = functions.upsertTags({ tags: [config.tagName] });
+      if (!tag) {
+        return {};
+      }
+
+      config.tags.push(tag.id);
+    }
+
+    const assetPersonIds = new Set((data.asset.people ?? []).map((person) => person.id));
+    const assetTagIds = new Set(data.asset.tags.map((tag) => tag.id));
+    const matched = listMatching(config.matching === 'all' ? 'all' : 'any', config.people, (id) =>
+      assetPersonIds.has(id),
+    );
+
+    // the host is only called when the asset is not in the wanted state yet
+    if (matched && config.tags.some((id) => !assetTagIds.has(id))) {
+      functions.bulkTagAssets({ assetIds: [data.asset.id], tagIds: config.tags });
+    } else if (!matched && config.tags.some((id) => assetTagIds.has(id))) {
+      functions.bulkUntagAssets({ assetIds: [data.asset.id], tagIds: config.tags });
+    }
+
     return {};
   },
 
@@ -369,6 +414,19 @@ const handlers: Handlers = {
     return { workflow: { continue: idsMatch && valuesMatch } };
   },
 
+  assetPersonFilter: ({ config, data }) => {
+    const assetPersonIds = new Set((data.asset.people ?? []).map((person) => person.id));
+    const people = config.people ?? [];
+    const matching = config.matching ?? 'any';
+
+    // without a list the filter is about having people at all
+    if (people.length === 0) {
+      return { workflow: { continue: matching === 'none' ? assetPersonIds.size === 0 : assetPersonIds.size > 0 } };
+    }
+
+    return { workflow: { continue: listMatching(matching, people, (id) => assetPersonIds.has(id)) } };
+  },
+
   assetTypeFilter: ({ config, data }) => {
     return { workflow: { continue: config.allowedTypes.includes(data.asset.type) } };
   },
@@ -404,6 +462,8 @@ const methods = wrapper<Manifest>(handlers);
 
 const {
   assetAddTags,
+  assetRemoveTags,
+  assetPersonTags,
   assetAddToAlbums,
   assetArchive,
   assetFavorite,
@@ -417,6 +477,7 @@ const {
   assetDimensionFilter,
   assetFilterGroup,
   assetTagFilter,
+  assetPersonFilter,
   assetTypeFilter,
   assetVisibility,
   webhook,
@@ -427,6 +488,8 @@ const {
 
 export {
   assetAddTags,
+  assetRemoveTags,
+  assetPersonTags,
   assetAddToAlbums,
   assetArchive,
   assetFavorite,
@@ -440,6 +503,7 @@ export {
   assetDimensionFilter,
   assetFilterGroup,
   assetTagFilter,
+  assetPersonFilter,
   assetTypeFilter,
   assetVisibility,
   webhook,
