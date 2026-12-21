@@ -7,6 +7,7 @@ import platform
 import sys
 import threading
 import time
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
@@ -53,6 +54,8 @@ from immich_ml.models.image_quality.laplacian import LaplacianImageQuality
 from immich_ml.models.ocr.ctc import logits, probabilities
 from immich_ml.models.ocr.detection import TextDetector
 from immich_ml.models.ocr.recognition import TextRecognizer
+from immich_ml.models.speech_to_text.whisper import WhisperTranscriber
+from immich_ml.models.speech_to_text.whisper import _device as whisper_device
 from immich_ml.schemas import (
     FaceAttributesOptions,
     FaceDetectionOptions,
@@ -66,6 +69,7 @@ from immich_ml.schemas import (
     TextDetectionOptions,
     TextRecognitionOptions,
     TextualOptions,
+    TranscriptionOptions,
     VisualOptions,
 )
 from immich_ml.sessions.ann import AnnSession
@@ -2381,6 +2385,257 @@ class TestFaceAttributesEndpoint:
         assert actual["image-quality"]["exposureClipped"] == pytest.approx(1)
 
 
+def make_wav(seconds: float = 1.0, sample_rate: int = 16000) -> bytes:
+    samples = np.sin(np.linspace(0, 440 * 2 * np.pi * seconds, int(sample_rate * seconds))) * 2**14
+    buffer = BytesIO()
+    with wave.open(buffer, "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(sample_rate)
+        file.writeframes(samples.astype(np.int16).tobytes())
+    return buffer.getvalue()
+
+
+def make_transcription(segments: list[tuple[float, float, str]]) -> tuple[Any, Any]:
+    info = SimpleNamespace(language="en", language_probability=0.98, duration=1080.504)
+    return (SimpleNamespace(start=start, end=end, text=text) for start, end, text in segments), info
+
+
+@pytest.fixture
+def cpu_only(mocker: MockerFixture) -> None:
+    mocker.patch("immich_ml.models.speech_to_text.whisper._device", return_value="cpu")
+
+
+class TestSpeechToText:
+    @pytest.mark.parametrize("model_name", ["large-v3-turbo", "turbo", "tiny.en", "distil-large-v3.5", "base"])
+    def test_is_what_a_speech_to_text_request_runs(self, model_name: str) -> None:
+        [entry] = get_entries(json.dumps({"speech-to-text": {"transcription": {"modelName": model_name}}}))
+
+        assert entry.model is WhisperTranscriber
+        assert entry.options == TranscriptionOptions()
+
+    def test_reads_the_options_the_server_sends(self) -> None:
+        options = {"language": "es", "computeType": "float32", "vadFilter": False, "beamSize": 1}
+
+        [entry] = get_entries(
+            json.dumps({"speech-to-text": {"transcription": {"modelName": "small", "options": options}}})
+        )
+
+        assert entry.options == TranscriptionOptions(
+            language="es", compute_type="float32", vad_filter=False, beam_size=1
+        )
+
+    @pytest.mark.parametrize(
+        "transcription",
+        [
+            {"modelName": "large-v9"},
+            {"modelName": "buffalo_l"},
+            {"modelName": "small", "options": {"computeType": "bfloat16"}},
+            {"modelName": "small", "options": {"beamSize": 0}},
+        ],
+    )
+    def test_refuses_what_it_cannot_run(self, transcription: dict[str, Any]) -> None:
+        with pytest.raises(HTTPException) as refused:
+            get_entries(json.dumps({"speech-to-text": {"transcription": transcription}}))
+
+        assert refused.value.status_code == 422
+
+    def test_sets_default_cache_dir(self, cpu_only: None) -> None:
+        model = WhisperTranscriber("large-v3-turbo")
+
+        assert model.cache_dir == settings.cache_folder / "speech-to-text" / "large-v3-turbo" / settings.model_revision
+        assert model.model_path == model.cache_dir / "transcription" / "model.bin"
+
+    def test_uses_cuda_if_available(self, mocker: MockerFixture) -> None:
+        mocker.patch(
+            "immich_ml.models.speech_to_text.whisper.ort.get_available_providers",
+            return_value=["CUDAExecutionProvider", "CPUExecutionProvider"],
+        )
+        mocker.patch("ctranslate2.get_cuda_device_count", return_value=1)
+
+        assert whisper_device.__wrapped__() == "cuda"
+        mocker.patch("immich_ml.models.speech_to_text.whisper._device", return_value="cuda")
+        assert WhisperTranscriber("large-v3-turbo").compute_type == "int8_float16"
+
+    def test_uses_cpu_without_gpu(self, mocker: MockerFixture) -> None:
+        mocker.patch(
+            "immich_ml.models.speech_to_text.whisper.ort.get_available_providers",
+            return_value=["CUDAExecutionProvider", "CPUExecutionProvider"],
+        )
+        mocker.patch("ctranslate2.get_cuda_device_count", return_value=0)
+
+        assert whisper_device.__wrapped__() == "cpu"
+
+    def test_uses_cpu_without_cuda_onnxruntime(self, mocker: MockerFixture) -> None:
+        mocker.patch(
+            "immich_ml.models.speech_to_text.whisper.ort.get_available_providers",
+            return_value=["OpenVINOExecutionProvider", "CPUExecutionProvider"],
+        )
+        mocker.patch("ctranslate2.get_cuda_device_count", return_value=1)
+
+        assert whisper_device.__wrapped__() == "cpu"
+
+    def test_auto_is_int8_on_a_cpu(self, cpu_only: None) -> None:
+        model = WhisperTranscriber("large-v3-turbo")
+
+        assert model.device == "cpu"
+        assert model.compute_type == "int8"
+
+    def test_caps_cpu_threads_separately(self, tmp_path: Path, cpu_only: None, mocker: MockerFixture) -> None:
+        mocker.patch.object(settings, "transcription_threads", 2)
+        mocker.patch.object(settings, "model_intra_op_threads", 8)
+        whisper_model = mocker.patch("faster_whisper.WhisperModel")
+        model = WhisperTranscriber("small", cache_dir=tmp_path)
+        model.model_path.parent.mkdir(parents=True)
+        model.model_path.write_bytes(b"model")
+
+        model.load()
+
+        assert whisper_model.call_args.kwargs["cpu_threads"] == 2
+
+    @pytest.mark.parametrize("compute_type", ["int8", "int8_float16", "int8_float32", "float16", "float32"])
+    def test_creates_the_model_with_the_requested_compute_type(self, compute_type: Any, cpu_only: None) -> None:
+        model = WhisperTranscriber.create("large-v3-turbo", TranscriptionOptions(compute_type=compute_type))
+
+        assert model.compute_type == compute_type
+
+    def test_separate_instances_per_compute_type(self, cpu_only: None) -> None:
+        model_cache = ModelCache()
+
+        for compute_type in ("auto", "int8", "float32"):
+            model_cache.get(
+                InferenceEntry(WhisperTranscriber, "large-v3-turbo", TranscriptionOptions(compute_type=compute_type))
+            )
+        # auto is int8 on a CPU, so the two share a model; another precision is another model in memory
+        assert len(model_cache._models) == 2
+
+    def test_downloads_model_to_cache_dir(self, tmp_path: Path, cpu_only: None, mocker: MockerFixture) -> None:
+        snapshot_download = mocker.patch("immich_ml.models.speech_to_text.whisper.snapshot_download")
+        model = WhisperTranscriber("tiny.en", cache_dir=tmp_path)
+
+        model.download()
+
+        snapshot_download.assert_called_once_with(
+            "Systran/faster-whisper-tiny.en",
+            cache_dir=tmp_path,
+            local_dir=tmp_path / "transcription",
+            allow_patterns=["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"],
+        )
+
+    def test_does_not_download_a_cached_model(self, tmp_path: Path, cpu_only: None, mocker: MockerFixture) -> None:
+        snapshot_download = mocker.patch("immich_ml.models.speech_to_text.whisper.snapshot_download")
+        model = WhisperTranscriber("tiny.en", cache_dir=tmp_path)
+        model.model_path.parent.mkdir(parents=True)
+        model.model_path.write_bytes(b"model")
+
+        model.download()
+
+        snapshot_download.assert_not_called()
+
+    def test_loads_model_from_cache_dir(self, tmp_path: Path, cpu_only: None, mocker: MockerFixture) -> None:
+        whisper_model = mocker.patch("faster_whisper.WhisperModel")
+        model = WhisperTranscriber("large-v3-turbo", compute_type="float32", cache_dir=tmp_path)
+        model.model_path.parent.mkdir(parents=True)
+        model.model_path.write_bytes(b"model")
+
+        model.build()
+
+        whisper_model.assert_called_once_with(
+            (tmp_path / "transcription").as_posix(), device="cpu", device_index=0, compute_type="float32", cpu_threads=4
+        )
+        assert model.session is whisper_model.return_value
+
+    def test_transcribes_with_options(self, cpu_only: None) -> None:
+        session = mock.Mock()
+        session.transcribe.return_value = make_transcription(
+            [(0.111, 4.494, " I'm going to do the best I can. "), (5.0, 6.0, "  "), (6.789, 14.851, "Thank you.")]
+        )
+        model = WhisperTranscriber("large-v3-turbo", session=session)
+        audio = np.zeros(16000, dtype=np.float32)
+
+        output = model.predict(audio, options=TranscriptionOptions(language="es", vad_filter=False, beam_size=1))
+
+        session.transcribe.assert_called_once_with(audio, language="es", vad_filter=False, beam_size=1)
+        assert output == {
+            "language": "en",
+            "languageProbability": 0.98,
+            "duration": 1080.5,
+            "segments": [
+                {"start": 0.11, "end": 4.49, "text": "I'm going to do the best I can."},
+                {"start": 6.79, "end": 14.85, "text": "Thank you."},
+            ],
+        }
+
+    def test_detects_language_by_default(self, cpu_only: None) -> None:
+        session = mock.Mock()
+        session.transcribe.side_effect = lambda *args, **kwargs: make_transcription([])
+        model = WhisperTranscriber("large-v3-turbo", session=session)
+        audio = np.zeros(16000, dtype=np.float32)
+
+        model.predict(audio, options=TranscriptionOptions())
+        model.predict(audio, options=TranscriptionOptions(language=""))
+
+        assert session.transcribe.call_args_list == [
+            mock.call(audio, language=None, vad_filter=True, beam_size=5),
+            mock.call(audio, language=None, vad_filter=True, beam_size=5),
+        ]
+
+
+class TestSpeechToTextEndpoint:
+    def test_transcribes_audio(self, cpu_only: None, deployed_app: TestClient, mocker: MockerFixture) -> None:
+        mocker.patch.object(WhisperTranscriber, "download")
+        whisper_model = mocker.patch("faster_whisper.WhisperModel")
+        whisper_model.return_value.transcribe.return_value = make_transcription([(0.11, 4.49, " Hello there.")])
+        entries = {
+            "speech-to-text": {
+                "transcription": {
+                    "modelName": "small.en",
+                    "options": {"language": None, "computeType": "auto", "vadFilter": True},
+                }
+            }
+        }
+
+        response = deployed_app.post(
+            "http://localhost:3003/predict",
+            data={"entries": json.dumps(entries)},
+            files={"audio": make_wav()},
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "speech-to-text": {
+                "language": "en",
+                "languageProbability": 0.98,
+                "duration": 1080.5,
+                "segments": [{"start": 0.11, "end": 4.49, "text": "Hello there."}],
+            }
+        }
+        whisper_model.assert_called_once()
+        assert whisper_model.call_args.kwargs["compute_type"] == "int8"
+        transcribe = whisper_model.return_value.transcribe
+        audio = transcribe.call_args.args[0]
+        assert audio.dtype == np.float32
+        assert audio.shape == (16000,)
+        assert transcribe.call_args.kwargs == {"language": None, "vad_filter": True, "beam_size": 5}
+
+    @pytest.mark.parametrize("image_audio", [False, True])
+    def test_rejects_invalid_audio(self, image_audio: bool, pil_image: Image.Image, deployed_app: TestClient) -> None:
+        entries = {"speech-to-text": {"transcription": {"modelName": "small.en"}}}
+        audio = b"not audio"
+        if image_audio:
+            byte_image = BytesIO()
+            pil_image.save(byte_image, format="jpeg")
+            audio = byte_image.getvalue()
+
+        response = deployed_app.post(
+            "http://localhost:3003/predict",
+            data={"entries": json.dumps(entries)},
+            files={"audio": audio},
+        )
+
+        assert response.status_code == 400
+
+
 @pytest.mark.asyncio
 class TestCache:
     async def test_caches(self) -> None:
@@ -2534,6 +2789,20 @@ class TestCache:
             InferenceEntry(TextRecognizer, "PP-OCRv5_mobile", TextRecognitionOptions()),
         }
         get.return_value.build.assert_called()  # so that no request waits on a graph
+
+    async def test_preloads_speech_to_text_models(self, monkeypatch: MonkeyPatch, mocker: MockerFixture) -> None:
+        monkeypatch.setenv("MACHINE_LEARNING_PRELOAD__SPEECH_TO_TEXT__TRANSCRIPTION", "large-v3-turbo")
+
+        settings = Settings()
+        assert settings.preload is not None
+        assert settings.preload.speech_to_text.transcription == "large-v3-turbo"
+        get = mocker.patch("immich_ml.main.model_cache.get")
+
+        await preload_models(settings.preload)
+
+        assert InferenceEntry(WhisperTranscriber, "large-v3-turbo", TranscriptionOptions()) in {
+            call.args[0] for call in get.call_args_list
+        }
 
 
 @pytest.mark.asyncio

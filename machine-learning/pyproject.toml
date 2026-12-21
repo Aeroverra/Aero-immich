@@ -7,6 +7,7 @@ requires-python = ">=3.12,<4.0"
 readme = "README.md"
 dependencies = [
     "fastapi>=0.95.2,<1.0",
+    "faster-whisper>=1.2.1,<2",
     "gunicorn>=21.1.0",
     "huggingface-hub>=1.0,<2.0",
     "immich-model",
@@ -95,6 +96,13 @@ name = "onnxruntime-cuda-12"
 url = "https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/"
 explicit = true
 
+# faster-whisper requires onnxruntime for its voice activity detection model, which would replace the
+# onnxruntime-gpu, onnxruntime-openvino and onnxruntime-migraphx builds that provide the same module.
+# every device extra already installs an onnxruntime build, so the requirement is dropped here.
+# its decode_audio passes metadata_errors to av.open, which PyAV 19 no longer accepts, so av stays below 19.
+[[tool.uv.dependency-metadata]]
+name = "faster-whisper"
+requires-dist = ["av>=11,<19", "ctranslate2>=4.0,<5", "huggingface-hub>=0.21", "tokenizers>=0.13,<1", "tqdm"]
 
 [tool.hatch.build.targets.sdist]
 include = ["immich_ml"]
