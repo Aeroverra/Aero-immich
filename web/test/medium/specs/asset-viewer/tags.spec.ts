@@ -16,8 +16,7 @@ test.describe('detail panel tags', () => {
     await app.viewer.openDetailPanel();
 
     await app.viewer.addTagButton.click();
-    await app.viewer.tagAssets.pick('Travel');
-    await app.viewer.tagAssets.submitButton.click();
+    await app.viewer.tagPicker.pick('Travel');
 
     await expect(app.viewer.tag('Travel')).toBeVisible();
     expect(api.upsertTags).not.toHaveBeenCalled();
@@ -32,8 +31,7 @@ test.describe('detail panel tags', () => {
     await app.viewer.openDetailPanel();
 
     await app.viewer.addTagButton.click();
-    await app.viewer.tagAssets.pick('Japan');
-    await app.viewer.tagAssets.submitButton.click();
+    await app.viewer.tagPicker.pick('Japan');
 
     await expect(app.viewer.tag('Japan')).toBeVisible();
     expect(api.upsertTags).toHaveBeenCalledWith({ body: { tags: ['Japan'] } });
@@ -53,6 +51,35 @@ test.describe('detail panel tags', () => {
     await app.viewer.removeTagButton.click();
 
     await expect(app.viewer.tag('Travel')).not.toBeVisible();
-    expect(api.untagAssets).toHaveBeenCalledWith({ params: { id: travel.id }, body: { ids: [asset.id] } });
+    expect(api.bulkUntagAssets).toHaveBeenCalledWith({ body: { assetIds: [asset.id], tagIds: [travel.id] } });
+  });
+
+  test('the tag shortcut opens the picker in the detail panel, which stays open on the next asset', async ({
+    page,
+    data,
+    api,
+    app,
+  }) => {
+    const travel = factory.tag({ name: 'Travel' });
+    data.addTags(travel);
+    const assets = data.addTimeline({ years: 1 });
+    const [first, second] = [assets[40], assets[41]];
+    await page.goto(Route.viewAsset({ id: first.id }));
+    await app.viewer.waitForAsset(first);
+
+    await page.keyboard.press('t');
+
+    await expect(app.viewer.detailPanel).toBeVisible();
+    await expect(app.viewer.tagPicker.search).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(app.viewer.tagPicker.search).not.toBeFocused();
+
+    await page.keyboard.press('ArrowRight');
+    await app.viewer.waitForAsset(second);
+    await expect(app.viewer.tagPicker.search).toBeVisible();
+    await app.viewer.tagPicker.pick('Travel');
+
+    await expect(app.viewer.tag('Travel')).toBeVisible();
+    expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds: [second.id], tagIds: [travel.id] } });
   });
 });
