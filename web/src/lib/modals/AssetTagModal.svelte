@@ -1,4 +1,7 @@
 <script lang="ts">
+  import TagGroups from '#lib/components/tags/TagGroups.svelte';
+  import TagTreePicker from '#lib/components/tags/TagTreePicker.svelte';
+  import { rememberRecentTags } from '#lib/components/tags/tag-picker.svelte.ts';
   import { tagChangeConfirmationThreshold } from '#lib/constants.ts';
   import { createMutation, createQuery } from '#lib/queries/client.ts';
   import {
@@ -7,12 +10,11 @@
     updateAssetTagsMutation,
     upsertTagsMutation,
   } from '#lib/queries/tag.query.ts';
+  import type { TagResponseDto } from '@immich/sdk';
   import { FormModal, modalManager, toastManager } from '@immich/ui';
   import { mdiTag } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import { SvelteSet } from 'svelte/reactivity';
-  import Combobox, { type ComboBoxOption } from '../components/shared-components/Combobox.svelte';
-  import TagPill from '../components/shared-components/TagPill.svelte';
 
   interface Props {
     onClose: (updated?: boolean) => void;
@@ -43,6 +45,12 @@
   const fullTagIds = $derived(
     new Set(selectedTags.filter(({ count }) => count === assetIds.length).map(({ id }) => id)),
   );
+  const partialTagIds = $derived(
+    new Set(selectedTags.filter(({ count }) => count < assetIds.length).map(({ id }) => id)),
+  );
+  const selectedTagList = $derived(
+    selectedTags.map(({ id }) => tagMap.get(id)).filter((tag): tag is TagResponseDto => tag !== undefined),
+  );
   const isReady = $derived(allTagsQuery.isSuccess && assignmentsQuery.isSuccess);
   const isBusy = $derived(updateAssetTags.isPending || upsertTags.isPending);
 
@@ -69,6 +77,7 @@
 
     updateAssetTags.mutate([{ assetIds, tagIds, untagIds }], {
       onSuccess: ({ taggedCount, untaggedCount }) => {
+        rememberRecentTags(tagIds);
         if (taggedCount) {
           toastManager.primary($t('tagged_assets', { values: { count: taggedCount } }));
         }
@@ -80,17 +89,25 @@
     });
   };
 
-  const handleSelect = (option?: ComboBoxOption) => {
-    if (!option || isBusy) {
+  const onToggle = (tag: TagResponseDto, checked: boolean) => {
+    if (isBusy) {
       return;
     }
 
-    if (option.id) {
-      selectTag(option.value);
+    if (checked) {
+      selectTag(tag.id);
+    } else {
+      handleRemove(tag.id);
+    }
+  };
+
+  // the parents the new path needs are created too; the tag list is loaded again once it is done
+  const onCreate = (path: string) => {
+    if (isBusy) {
       return;
     }
 
-    upsertTags.mutate([{ tagUpsertDto: { tags: [option.label] } }], { onSuccess: ([newTag]) => selectTag(newTag.id) });
+    upsertTags.mutate([{ tagUpsertDto: { tags: [path] } }], { onSuccess: ([newTag]) => selectTag(newTag.id) });
   };
 
   const selectTag = (id: string) => {
@@ -111,7 +128,8 @@
     }
   };
 
-  const getTooltipText = (count: number) => {
+  const getTooltipText = (tag: TagResponseDto) => {
+    const count = selectedTags.find(({ id }) => id === tag.id)?.count ?? assetIds.length;
     if (count < assetIds.length) {
       return $t('tag_on_some_selected_assets', { values: { count, total: assetIds.length } });
     }
@@ -133,31 +151,24 @@
   {#if allTagsQuery.isError || assignmentsQuery.isError}
     <p role="alert">{$t('errors.failed_to_tag_assets')}</p>
   {/if}
-  <div class="my-4 flex flex-col gap-2">
-    <Combobox
-      onSelect={handleSelect}
-      label={$t('tag')}
-      allowCreate
-      disabled={isBusy}
-      defaultFirstOption
-      options={allTags
-        .filter((tag) => !fullTagIds.has(tag.id))
-        .map((tag) => ({ id: tag.id, label: tag.value, value: tag.id }))}
-      placeholder={$t('search_tags')}
-      forceFocus={isReady && assignedCounts.size === 0}
+  <div class="my-4 flex flex-col gap-4">
+    <TagTreePicker
+      tags={allTags}
+      checkedIds={fullTagIds}
+      partialIds={partialTagIds}
+      {onToggle}
+      {onCreate}
+      autofocus
+      listClass="max-h-[50vh] overflow-y-auto immich-scrollbar"
     />
+
+    {#if selectedTagList.length > 0}
+      <TagGroups
+        tags={selectedTagList}
+        partialIds={partialTagIds}
+        getTitle={getTooltipText}
+        onRemove={(tag) => handleRemove(tag.id)}
+      />
+    {/if}
   </div>
-  <section class="flex flex-wrap gap-1 pt-2">
-    {#each selectedTags as { id, count } (id)}
-      {const tag = $derived(tagMap.get(id))}
-      {#if tag}
-        <TagPill
-          label={tag.value}
-          partial={count < assetIds.length}
-          tooltipText={getTooltipText(count)}
-          onRemove={() => handleRemove(id)}
-        />
-      {/if}
-    {/each}
-  </section>
 </FormModal>
