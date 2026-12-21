@@ -48,6 +48,7 @@ class Timeline extends ConsumerStatefulWidget {
     this.readOnly = false,
     this.persistentBottomBar = false,
     this.loadingWidget,
+    this.initialScrollDate,
   });
 
   final Widget? topSliverWidget;
@@ -63,12 +64,19 @@ class Timeline extends ConsumerStatefulWidget {
   final bool persistentBottomBar;
   final Widget? loadingWidget;
 
+  /// Opens the timeline at the segment holding this date instead of at the top.
+  ///
+  /// The jump is deferred until the first non-empty segment list arrives, so a
+  /// freshly pushed timeline lands on the date even though its buckets load
+  /// asynchronously. It happens once; later scrolling is left to the user.
+  final DateTime? initialScrollDate;
+
   @override
   ConsumerState<Timeline> createState() => _TimelineState();
 }
 
 class _TimelineState extends ConsumerState<Timeline> {
-  final _scrollAnchor = _ScrollAnchorCarrier();
+  late final _scrollAnchor = _ScrollAnchorCarrier(date: widget.initialScrollDate);
 
   @override
   Widget build(BuildContext context) {
@@ -112,9 +120,13 @@ class _TimelineState extends ConsumerState<Timeline> {
 }
 
 /// Hands the scroll anchor of a timeline to the one replacing it: the timeline below [Timeline] is rebuilt from scratch
-/// whenever its service changes (private mode toggled, partners changed), see [TimelineScrollAnchor]
+/// whenever its service changes (private mode toggled, partners changed), see [TimelineScrollAnchor]. Also holds
+/// [Timeline.initialScrollDate] until a timeline has jumped to it, so the jump happens once across those rebuilds
 class _ScrollAnchorCarrier {
+  _ScrollAnchorCarrier({this.date});
+
   TimelineScrollAnchor? anchor;
+  DateTime? date;
 }
 
 class _AlwaysReadOnlyNotifier extends ReadOnlyModeNotifier {
@@ -184,6 +196,10 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
 
     _pendingAnchor = widget.scrollAnchor.anchor;
     widget.scrollAnchor.anchor = null;
+    if (widget.scrollAnchor.date != null) {
+      _pendingAnchor = null;
+      ref.listenManual(timelineSegmentProvider, _onSegmentsForPendingScroll, fireImmediately: true);
+    }
     // Read from the outgoing service while its buffer is still loaded, the new timeline restores it
     ref.listenManual(timelineServiceProvider, (previous, _) => widget.scrollAnchor.anchor = _captureAnchor(previous));
     ref.listenManual(timelineSegmentProvider, (_, next) {
@@ -265,6 +281,27 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
     // one frame after layout, so the new extents are known
     WidgetsBinding.instance.addPostFrameCallback((_) => jump());
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _onSegmentsForPendingScroll(AsyncValue<List<Segment>>? _, AsyncValue<List<Segment>> next) {
+    final date = widget.scrollAnchor.date;
+    if (date == null) {
+      return;
+    }
+
+    // An empty list is what the main timeline yields before its users resolve, not a verdict on the date
+    final segments = next.isLoading ? null : next.valueOrNull;
+    if (segments == null || segments.isEmpty) {
+      return;
+    }
+
+    widget.scrollAnchor.date = null;
+    // The scroll view is created in the same rebuild these segments trigger, so wait a frame for it to attach
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _scrollToDate(date, animate: false);
+      }
+    });
   }
 
   @override
@@ -458,7 +495,11 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
     _scrollController.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeInOut);
   }
 
-  void _scrollToDate(DateTime date) {
+  void _scrollToDate(DateTime date, {bool animate = true}) {
+    if (!_scrollController.hasClients) {
+      return;
+    }
+
     final asyncSegments = ref.read(timelineSegmentProvider);
     asyncSegments.whenData((segments) {
       // Find the segment that contains assets from the target date
@@ -485,8 +526,14 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
       if (fallbackSegment != null) {
         // Scroll to the segment with a small offset to show the header
         final targetOffset = fallbackSegment.startOffset - 50;
+        final clampedOffset = targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent);
+        if (!animate) {
+          _scrollController.jumpTo(clampedOffset);
+          return;
+        }
+
         _scrollController.animateTo(
-          targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent),
+          clampedOffset,
           duration: const Duration(milliseconds: 500),
           curve: Curves.easeInOut,
         );
