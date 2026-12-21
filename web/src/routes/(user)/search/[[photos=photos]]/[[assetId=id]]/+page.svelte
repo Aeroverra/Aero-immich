@@ -16,6 +16,7 @@
   import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import type { TimelineAsset, Viewport } from '#lib/managers/timeline-manager/types.ts';
+  import { getAlbumInfoQuery } from '#lib/queries/album.query.ts';
   import { createInfiniteQuery, createPreloadedQuery, queryClient } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { getPersonQuery } from '#lib/queries/person.query.ts';
@@ -37,6 +38,7 @@
   } from '@immich/sdk';
   import { ActionButton, CommandPaletteDefaultProvider, Icon, IconButton, LoadingSpinner } from '@immich/ui';
   import { mdiArrowLeft, mdiClose, mdiDotsVertical, mdiImageOffOutline, mdiSelectAll } from '@mdi/js';
+  import { DateTime } from 'luxon';
   import { onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { afterNavigate, goto } from '$app/navigation';
@@ -178,10 +180,19 @@
     );
   }
 
+  // upload bounds are real moments, sent as the edges of the picked local days
+  function getHumanReadableLocalDate(dateString: string) {
+    return DateTime.fromISO(dateString).toLocal().toLocaleString(DateTime.DATE_FULL, { locale: $locale });
+  }
+
   function getHumanReadableSearchKey(key: keyof SearchTerms): string {
     const keyMap: Partial<Record<keyof SearchTerms, string>> = {
       takenAfter: $t('start_date'),
       takenBefore: $t('end_date'),
+      uploadedAfter: $t('search_uploaded_after'),
+      uploadedBefore: $t('search_uploaded_before'),
+      albumIds: $t('albums'),
+      excludeAlbumIds: $t('search_exclude_albums'),
       visibility: $t('in_archive'),
       isFavorite: $t('favorite'),
       isNotInAlbum: $t('not_in_any_album'),
@@ -239,10 +250,15 @@
     return tagNames.join(', ');
   }
 
-  const onAlbumAddAssets = ({ assetIds }: { assetIds: string[] }) => {
+  async function getAlbumNames(albumIds: string[]) {
+    const albums = await Promise.all(albumIds.map((id) => queryClient.query(getAlbumInfoQuery(id))));
+    return albums.map((album) => album.albumName).join(', ');
+  }
+
+  const onAlbumAddAssets = ({ assetIds, albumIds }: { assetIds: string[]; albumIds: string[] }) => {
     assetMultiSelectManager.clear();
 
-    if (terms.isNotInAlbum) {
+    if (terms.isNotInAlbum || albumIds.some((albumId) => terms.excludeAlbumIds?.includes(albumId))) {
       removeResults(assetIds);
     }
   };
@@ -297,6 +313,12 @@
                 {value ? $t('search_private_only') : $t('search_private_exclude')}
               {:else if (searchKey === 'takenAfter' || searchKey === 'takenBefore') && typeof value === 'string'}
                 {getHumanReadableDate(value)}
+              {:else if (searchKey === 'uploadedAfter' || searchKey === 'uploadedBefore') && typeof value === 'string'}
+                {getHumanReadableLocalDate(value)}
+              {:else if (searchKey === 'albumIds' || searchKey === 'excludeAlbumIds') && Array.isArray(value)}
+                {#await getAlbumNames(value) then albumNames}
+                  {albumNames}
+                {/await}
               {:else if searchKey === 'personIds' && Array.isArray(value)}
                 {#await getPersonName(value) then personName}
                   {personName}

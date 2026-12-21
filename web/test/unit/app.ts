@@ -29,6 +29,7 @@ export const createApp = () => {
   });
   const searchFilters = page.getByRole('listbox').first();
   const tagsSection = () => page.getByTestId('search-tags-section');
+  const albumsSection = () => page.getByTestId('search-albums-section');
 
   return {
     sidebar: {
@@ -82,7 +83,10 @@ export const createApp = () => {
       },
       submit: () => searchFilters.getByRole('button', { name: 'search', exact: true }).click(),
       startDate: page.getByRole('spinbutton'),
-      customDateButton: searchFilters.getByRole('button', { name: 'search_filter_date_custom', exact: true }),
+      // the taken range; the upload range below it has the same presets
+      customDateButton: searchFilters
+        .getByTestId('search-date-taken')
+        .getByRole('button', { name: 'search_filter_date_custom', exact: true }),
       showAdvanced: () => searchFilters.getByRole('button', { name: 'advanced_filters' }).click(),
       pick: async (label: string, option: string) => {
         await searchFilters.getByRole('combobox', { name: label, exact: true }).click();
@@ -96,6 +100,12 @@ export const createApp = () => {
         section: tagsSection,
         chip: (name: string) => tagsSection().getByRole('button', { name, exact: true }),
         untaggedButton: () => tagsSection().getByRole('button', { name: 'untagged', exact: true }),
+      },
+      albums: {
+        section: albumsSection,
+        chip: (name: string) => albumsSection().getByRole('button', { name, exact: true }),
+        combobox: (label: string) => albumsSection().getByRole('combobox', { name: label, exact: true }),
+        notInAnyAlbumButton: () => albumsSection().getByRole('button', { name: 'not_in_any_album', exact: true }),
       },
     },
     explore: {
