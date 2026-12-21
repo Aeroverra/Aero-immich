@@ -65,6 +65,7 @@ import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetOcrAuditTable } from 'src/schema/tables/asset-ocr-audit.table.js';
 import { AssetOcrTable } from 'src/schema/tables/asset-ocr.table.js';
 import { AssetQualityTable } from 'src/schema/tables/asset-quality.table.js';
+import { AssetTranscriptSegmentTable, AssetTranscriptTable } from 'src/schema/tables/asset-transcript.table.js';
 import { AssetUploadTable } from 'src/schema/tables/asset-upload.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { AuthChallengeTable } from 'src/schema/tables/auth-challenge.table.js';
@@ -194,6 +195,8 @@ export class ImmichDatabase {
     SharedLinkTable,
     SmartSearchTable,
     SmartSearchFrameTable,
+    AssetTranscriptTable,
+    AssetTranscriptSegmentTable,
     StackTable,
     StackAuditTable,
     StackAutoExclusionTable,
@@ -366,6 +369,9 @@ export interface DB {
 
   smart_search: SmartSearchTable;
   smart_search_frame: SmartSearchFrameTable;
+
+  asset_transcript: AssetTranscriptTable;
+  asset_transcript_segment: AssetTranscriptSegmentTable;
 
   stack: StackTable;
   stack_audit: StackAuditTable;
