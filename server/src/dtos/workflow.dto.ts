@@ -76,6 +76,8 @@ export class WorkflowLogEntryDto extends createZodDto({
   at: isoDatetimeToDate.describe('Workflow run date/time'),
   result: WorkflowResultSchema.describe('Workflow run result'),
   triggerDataId: z.uuid().optional().describe('Workflow trigger data ID'),
+  runId: z.uuid().describe('Workflow run ID, shared by every asset of a manual run'),
+  isManual: z.boolean().describe('Whether the run was started by hand on existing assets'),
   lastStep: z
     .object({
       method: z.string().describe('Method of the step'),
@@ -89,6 +91,19 @@ export class WorkflowGetLogsDto extends createZodDto({
   result: WorkflowResultSchema.optional().describe('Filter by run result'),
   before: isoDatetimeToDate.optional().describe('Filter by runs before a date/time'),
   limit: z.coerce.number().int().positive().default(50).describe('Maximum number of logs'),
+}) {}
+
+export class WorkflowPreviewDto extends createZodDto({
+  limit: z.coerce.number().int().min(0).max(100).default(12).describe('Maximum number of matching asset IDs to return'),
+}) {}
+
+export class WorkflowPreviewResponseDto extends createZodDto({
+  total: z.int().min(0).describe('Number of assets a manual run goes through'),
+  scanned: z.int().min(0).describe('Number of assets checked, newest first'),
+  matched: z.int().min(0).describe('Number of checked assets that pass the filters'),
+  complete: z.boolean().describe('Whether every asset was checked (false when the preview ran out of time)'),
+  filters: z.int().min(0).describe('Number of leading filter steps that were checked'),
+  assetIds: z.array(z.uuid()).describe('IDs of the first matching assets'),
 }) {}
 
 type Workflow = {
