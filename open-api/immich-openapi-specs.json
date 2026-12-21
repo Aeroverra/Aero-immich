@@ -12899,6 +12899,60 @@
             "x-immich-state": "Deprecated"
           },
           {
+            "deprecated": true,
+            "description": "Only videos at most this long, in milliseconds",
+            "in": "query",
+            "name": "maxDuration",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          {
+            "deprecated": true,
+            "description": "Only videos at least this long, in milliseconds",
+            "in": "query",
+            "name": "minDuration",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          {
             "description": "Minimum file size in bytes",
             "in": "query",
             "name": "minFileSize",
@@ -28690,6 +28744,50 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "maxDuration": {
+            "deprecated": true,
+            "description": "Only videos at most this long, in milliseconds",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "minDuration": {
+            "deprecated": true,
+            "description": "Only videos at least this long, in milliseconds",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "model": {
             "deprecated": true,
             "description": "Filter by camera model",
@@ -31888,6 +31986,50 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "maxDuration": {
+            "deprecated": true,
+            "description": "Only videos at most this long, in milliseconds",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "minDuration": {
+            "deprecated": true,
+            "description": "Only videos at least this long, in milliseconds",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "model": {
             "deprecated": true,
             "description": "Filter by camera model",
@@ -34254,6 +34396,50 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "maxDuration": {
+            "deprecated": true,
+            "description": "Only videos at most this long, in milliseconds",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "minDuration": {
+            "deprecated": true,
+            "description": "Only videos at least this long, in milliseconds",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "model": {
             "deprecated": true,
             "description": "Filter by camera model",
@@ -35126,6 +35312,50 @@
               "string",
               "null"
             ],
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "maxDuration": {
+            "deprecated": true,
+            "description": "Only videos at most this long, in milliseconds",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "minDuration": {
+            "deprecated": true,
+            "description": "Only videos at least this long, in milliseconds",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
             "x-immich-history": [
               {
                 "state": "Added",
