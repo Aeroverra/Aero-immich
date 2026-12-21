@@ -35,6 +35,8 @@ export type Events = {
   FaceEditModeChange: [boolean];
   AssetLeave: [{ asset: AssetResponseDto; reason: 'trash' | 'delete' | 'archive' | 'lock' | 'unlock' | 'private' }];
   AssetReturn: [AssetResponseDto];
+  /** seek the open video to a position in milliseconds, for example where a face was found */
+  VideoSeek: [number];
 };
 
 class AssetViewerManager extends BaseEventManager<Events> {

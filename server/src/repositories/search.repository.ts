@@ -2,8 +2,10 @@ import { Injectable } from '@nestjs/common';
 import {
   expressionBuilder,
   sql,
+  type ExpressionBuilder,
   type Kysely,
   type OrderByDirection,
+  type SelectQueryBuilder,
   type Selectable,
   type ShallowDehydrateObject,
 } from 'kysely';
@@ -344,16 +346,122 @@ export class SearchRepository {
   })
   searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions) {
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
-      const items = await searchAssetBuilderLegacy(trx, options)
-        .select(columns.searchAsset)
-        .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
-        .orderBy(sql`smart_search.embedding <=> ${options.embedding}`)
-        .limit(pagination.size + 1)
-        .offset((pagination.page - 1) * pagination.size)
-        .execute();
-      return paginationHelper(items, pagination.size);
+      const skip = (pagination.page - 1) * pagination.size;
+      const items = await this.searchSmartWithFrames(() => searchAssetBuilderLegacy(trx, options), trx, {
+        embedding: options.embedding,
+        limit: skip + pagination.size + 1,
+      });
+      return paginationHelper(
+        items.slice(skip).map(({ distance: _, ...asset }) => asset),
+        pagination.size,
+      );
     });
+  }
+
+  /**
+  Ranks assets by their best match: the thumbnail embedding or, for analyzed videos, the closest sampled frame. Both
+  lookups use their vector index with the same filters, then the lists are merged so every asset appears once. The
+  result is the exact top `limit` of the merged ranking, each row with its merged distance. With `after` (the distance
+  of the last row of the previous page) only assets whose best match is farther are ranked, so an asset shown on an
+  earlier page through one of its matches does not come back through another.
+  */
+  private async searchSmartWithFrames(
+    // both search builders fit here, their result types only differ in joined tables
+    getBuilder: () => SelectQueryBuilder<any, any, any>,
+    trx: Kysely<DB>,
+    { embedding, limit, after }: { embedding: string; limit: number; after?: number },
+  ): Promise<(MapAsset & { distance: number })[]> {
+    const thumbnailDistance = sql<number>`smart_search.embedding <=> ${embedding}`;
+    const frameDistance = sql<number>`smart_search_frame.embedding <=> ${embedding}`;
+    const isAfter = after !== undefined;
+    // the asset already had a match at or before the cursor, so it was listed on an earlier page
+    const notListedThroughThumbnail = (eb: ExpressionBuilder<any, any>) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('smart_search as listed')
+            .whereRef('listed.assetId', '=', 'asset.id')
+            .where(sql<number>`listed.embedding <=> ${embedding}`, '<=', after!),
+        ),
+      );
+    const notListedThroughFrame = (eb: ExpressionBuilder<any, any>) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('smart_search_frame as listed_frame')
+            .whereRef('listed_frame.assetId', '=', 'asset.id')
+            .where(sql<number>`listed_frame.embedding <=> ${embedding}`, '<=', after!),
+        ),
+      );
+
+    await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
+    const thumbnailMatches = await getBuilder()
+      .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
+      .select(columns.searchAsset)
+      .select(thumbnailDistance.as('distance'))
+      .$if(isAfter, (qb) => qb.where(thumbnailDistance, '>', after!).where(notListedThroughFrame))
+      // no id tie-break: a secondary sort key keeps the query from using the vector index
+      .orderBy(thumbnailDistance)
+      .limit(limit)
+      .$castTo<MapAsset & { distance: number }>()
+      .execute();
+
+    await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.ClipFrame])}`.execute(trx);
+    const frameDistances = new Map<string, number>();
+    // several frames of one video can match, so fetch more rows until enough distinct assets are found
+    for (let frameLimit = limit * 4, attempt = 0; attempt < 4; frameLimit *= 4, attempt++) {
+      const frameMatches = await getBuilder()
+        .innerJoin('smart_search_frame', 'asset.id', 'smart_search_frame.assetId')
+        .select(['asset.id', frameDistance.as('distance')])
+        .$if(isAfter, (qb) =>
+          qb.where(frameDistance, '>', after!).where(notListedThroughThumbnail).where(notListedThroughFrame),
+        )
+        .orderBy(frameDistance)
+        .limit(frameLimit)
+        .$castTo<{ id: string; distance: number }>()
+        .execute();
+
+      frameDistances.clear();
+      for (const { id, distance } of frameMatches) {
+        if (!frameDistances.has(id)) {
+          frameDistances.set(id, distance);
+        }
+      }
+
+      if (frameMatches.length < frameLimit || frameDistances.size >= limit) {
+        break;
+      }
+    }
+
+    if (frameDistances.size === 0) {
+      return thumbnailMatches;
+    }
+
+    const ranked = thumbnailMatches.map(({ distance, ...asset }) => ({
+      asset,
+      distance: Math.min(distance, frameDistances.get(asset.id) ?? Infinity),
+    }));
+
+    const thumbnailIds = new Set(thumbnailMatches.map(({ id }) => id));
+    const frameOnlyIds = frameDistances
+      .keys()
+      .filter((id) => !thumbnailIds.has(id))
+      .toArray();
+    if (frameOnlyIds.length > 0) {
+      const frameOnlyAssets = await getBuilder()
+        .select(columns.searchAsset)
+        .where('asset.id', '=', anyUuid(frameOnlyIds))
+        .$castTo<MapAsset>()
+        .execute();
+      for (const asset of frameOnlyAssets) {
+        ranked.push({ asset, distance: frameDistances.get(asset.id)! });
+      }
+    }
+
+    return ranked
+      .toSorted((a, b) => a.distance - b.distance || a.asset.id.localeCompare(b.asset.id))
+      .slice(0, limit)
+      .map(({ asset, distance }) => ({ ...asset, distance }));
   }
 
   @GenerateSql({
@@ -501,6 +609,35 @@ export class SearchRepository {
       )
       .orderBy('asset_exif.city')
       .execute();
+  }
+
+  async replaceFrames(assetId: string, frames: { frameTimestamp: number; embedding: string }[]): Promise<void> {
+    await this.db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('smart_search_frame').where('assetId', '=', assetId).execute();
+      if (frames.length > 0) {
+        await trx
+          .insertInto('smart_search_frame')
+          .values(frames.map(({ frameTimestamp, embedding }) => ({ assetId, frameTimestamp, embedding })))
+          .execute();
+      }
+    });
+  }
+
+  @GenerateSql({ params: [DummyValue.VECTOR, [DummyValue.UUID]] })
+  async getMinFaceDistance(embedding: string, personGroupIds: string[]): Promise<number | null> {
+    if (personGroupIds.length === 0) {
+      return null;
+    }
+
+    const result = await this.db
+      .selectFrom('asset_face')
+      .innerJoin('face_search', 'face_search.faceId', 'asset_face.id')
+      .select(sql<number | null>`min(face_search.embedding <=> ${embedding})`.as('distance'))
+      .where('asset_face.personGroupId', '=', anyUuid(personGroupIds))
+      .where('asset_face.deletedAt', 'is', null)
+      .executeTakeFirst();
+
+    return result?.distance ?? null;
   }
 
   async upsert(assetId: string, embedding: string): Promise<void> {
@@ -663,17 +800,11 @@ export class SearchRepository {
   ) {
     const { cursor } = pagination;
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
-      const distance = sql<number>`smart_search.embedding <=> ${options.embedding}`;
-      const items = await searchAssetBuilder(trx, options, scope)
-        .select(columns.searchAsset)
-        .select(distance.as('distance'))
-        .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
-        .$if(!!cursor, (qb) => qb.where(distance, '>', cursor!.distance))
-        // no id tie-break: a secondary sort key keeps the query from using the vector index
-        .orderBy(distance)
-        .limit(pagination.take + 1)
-        .execute();
+      const items = await this.searchSmartWithFrames(() => searchAssetBuilder(trx, options, scope), trx, {
+        embedding: options.embedding,
+        limit: pagination.take + 1,
+        after: cursor?.distance,
+      });
       return paginationHelper(items, pagination.take);
     });
   }

@@ -8,7 +8,7 @@
   import { deleteFaceMutation, getFacesQuery, reassignFacesByIdMutation } from '#lib/queries/face.query.ts';
   import { createPersonMutation } from '#lib/queries/person.query.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
-  import { zoomImageToBase64 } from '#lib/utils/people-utils.ts';
+  import { formatVideoPosition, zoomImageToBase64 } from '#lib/utils/people-utils.ts';
   import { getPersonNameWithHiddenValue } from '#lib/utils/person.ts';
   import { AssetTypeEnum, type AssetFaceResponseDto, type PersonResponseDto } from '@immich/sdk';
   import { Icon, IconButton, LoadingSpinner, shortcut, toastManager } from '@immich/ui';
@@ -293,6 +293,21 @@
                       heightStyle="90px"
                     />
                   {/await}
+                {/if}
+                {#if typeof face.frameTimestamp === 'number'}
+                  {const time = $derived(formatVideoPosition(face.frameTimestamp))}
+                  <button
+                    type="button"
+                    class="absolute inset-s-1 bottom-1 rounded-full bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white hover:bg-black/90"
+                    title={$t('jump_to_time', { values: { time } })}
+                    aria-label={$t('jump_to_time', { values: { time } })}
+                    onclick={(event) => {
+                      event.stopPropagation();
+                      assetViewerManager.emit('VideoSeek', face.frameTimestamp!);
+                    }}
+                  >
+                    {time}
+                  </button>
                 {/if}
               </div>
 

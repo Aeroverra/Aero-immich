@@ -1,11 +1,15 @@
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/data/server/face.dart';
 import 'package:immich_mobile/data/server/person.dart';
 import 'package:immich_mobile/data/store/user_metadata.dart';
 import 'package:immich_mobile/data/store/util/cache.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/private_mode.provider.dart';
+import 'package:logging/logging.dart';
+
+final _log = Logger('PersonStore');
 
 /// People representing collections of faces and assets
 ///
@@ -28,6 +32,13 @@ extension type const PersonStore._(Provider<PersonMutations> _provider) implemen
   ///
   /// **NOTE:** This only hits the local DB
   AutoDisposeStreamProvider<List<Person>> all() => _allProvider;
+
+  /// Positions in milliseconds of the sampled video frames each person was detected in within the video [assetId],
+  /// keyed by person id. Empty when the server has none or cannot be reached
+  ///
+  /// **NOTE:** This is fetched over HTTP and not reactive to changes
+  AutoDisposeFutureProvider<Map<String, List<int>>> videoFrameTimestamps(String assetId) =>
+      _videoFrameTimestampsProvider(assetId);
 }
 
 final _peopleDb = driftProvider.select((db) => db.peopleDatabaseRepository);
@@ -47,6 +58,18 @@ final _allProvider = StreamProvider.autoDispose<List<Person>>((ref) async* {
       .watch(_peopleDb)
       .watchAll(minFaces: prefs?.minimumFaces ?? 3, privateFilter: ref.watch(privateModeFilterProvider))
       .distinct(const ListEquality<Person>().equals);
+});
+
+final _videoFrameTimestampsProvider = FutureProvider.autoDispose.family<Map<String, List<int>>, String>((
+  ref,
+  assetId,
+) async {
+  try {
+    return await ref.watch(faceApiRepositoryProvider).getVideoFrameTimestamps(assetId);
+  } catch (error, stack) {
+    _log.warning('Failed to load the video frame timestamps of $assetId', error, stack);
+    return const {};
+  }
 });
 
 class PersonMutations extends StoreMutations {
