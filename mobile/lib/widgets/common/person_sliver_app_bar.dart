@@ -12,6 +12,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/sliver_app_bar/item_count_text.widget.dart';
 import 'package:immich_mobile/presentation/widgets/sliver_app_bar/random_asset_background_image.widget.dart';
+import 'package:immich_mobile/presentation/widgets/timeline/custom_view_switcher_button.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 import 'package:immich_mobile/utils/image_url_builder.dart';
@@ -89,6 +90,7 @@ class _MesmerizingSliverAppBarState extends ConsumerState<PersonSliverAppBar> {
         ),
       ),
       actions: [
+        hideWhenSelecting(CustomViewSwitcherButton(color: actionIconColor, shadows: actionIconShadows)),
         hideWhenSelecting(
           IconButton(
             icon: Icon(Icons.more_vert, color: actionIconColor, shadows: actionIconShadows),
