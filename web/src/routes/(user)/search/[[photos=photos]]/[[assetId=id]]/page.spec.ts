@@ -264,6 +264,50 @@ describe('people and faces', () => {
     await app.search.submit();
     expect(submittedTerms(router)).toEqual({ hasPeople: false });
   });
+
+  test('searches without the left out people and names them in the chip', async ({
+    data,
+    router,
+    render,
+    settle,
+    api,
+  }) => {
+    const bob = factory.person({ name: 'Bob' });
+    data.addPeople([ann, bob]);
+    await router.goto(Route.search({ excludePersonIds: [bob.id] }));
+
+    await render(Page, load);
+    await settle();
+
+    expect(api.searchAssets).toHaveBeenCalledWith({ body: expect.objectContaining({ excludePersonIds: [bob.id] }) });
+    // i18n is not loaded here: the chip's label is the key
+    await expect.element(page.getByText('search_exclude_people', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('Bob', { exact: true })).toBeVisible();
+  });
+
+  test('a person picked to leave out moves out of the searched people', async ({
+    data,
+    router,
+    render,
+    settle,
+    app,
+  }) => {
+    data.addPeople(ann);
+    await router.goto(Route.search({ personIds: [ann.id] }));
+    await render(Page, load);
+    await settle();
+    await app.search.openFilter('Ann');
+
+    await peopleOption('search-people-mode', 'search_exclude_people').click();
+    // the person in the list comes after the People filter button, which is titled Ann too
+    await app.search.filters.getByRole('button').filter({ hasText: 'Ann' }).last().click();
+
+    expect([...searchManager.filter.excludePersonIds]).toEqual([ann.id]);
+    expect(searchManager.filter.personIds.size).toBe(0);
+    await expect.element(page.getByTestId('search-person-excluded')).toBeVisible();
+    await app.search.submit();
+    expect(submittedTerms(router)).toEqual({ excludePersonIds: [ann.id] });
+  });
 });
 
 test('untagged replaces the tags and toggling it off restores none', async ({ router, render, settle, app }) => {
