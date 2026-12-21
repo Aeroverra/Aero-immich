@@ -125,6 +125,8 @@ export class AssetService extends BaseService {
 
     if (rest.isPrivate !== undefined) {
       await this.assetRepository.updateAll(stackMemberIds, { isPrivate: rest.isPrivate });
+      // clients that did not opt in to private assets never received the related rows; bump them so they sync when the asset comes back
+      await this.assetRepository.touchPrivateRelations([id, ...stackMemberIds]);
       await this.eventRepository.emit('AssetPrivateUpdateAll', {
         assetIds: [id, ...stackMemberIds],
         userId: auth.user.id,
@@ -223,6 +225,8 @@ export class AssetService extends BaseService {
 
     if (isPrivate !== undefined) {
       await this.assetRepository.updateAll(stackMemberIds, { isPrivate });
+      // clients that did not opt in to private assets never received the related rows; bump them so they sync when the asset comes back
+      await this.assetRepository.touchPrivateRelations([...ids, ...stackMemberIds]);
       await this.eventRepository.emit('AssetPrivateUpdateAll', {
         assetIds: [...ids, ...stackMemberIds],
         userId: auth.user.id,
@@ -257,9 +261,9 @@ export class AssetService extends BaseService {
   }
 
   /**
-   * A stack is never half private: the private flag applies to every member of every stack the
-   * targeted assets belong to. Returns the members that still need the flag, access-checked.
-   */
+  A stack is never half private: the private flag applies to every member of every stack the
+  targeted assets belong to. Returns the members that still need the flag, access-checked.
+  */
   private async getStackMembersToFlag(auth: AuthDto, ids: string[], isPrivate: boolean) {
     const members = await this.assetRepository.getStackMembers(auth.user.id, ids);
     const memberIds = members
