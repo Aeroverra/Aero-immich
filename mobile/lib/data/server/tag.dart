@@ -35,5 +35,32 @@ class TagApiRepository extends ApiRepository {
     return response.map(_toTag).toList();
   }
 
+  /// Create the tags named [tags], returning them with their parent, color and hidden flag
+  Future<List<TagResponseDto>?> upsertTags(List<String> tags) => _api.upsertTags(TagUpsertDto(tags: tags));
+
+  Future<TagResponseDto> updateTag(String id, {bool? isHidden, String? color, String? name}) {
+    return checkNull(
+      _api.updateTag(
+        id,
+        TagUpdateDto(
+          name: name == null ? const Optional.absent() : Optional.present(name),
+          isHidden: isHidden == null ? const Optional.absent() : Optional.present(isHidden),
+          color: color == null ? const Optional.absent() : Optional.present(color),
+        ),
+      ),
+    );
+  }
+
+  Future<void> deleteTag(String id) => _api.deleteTag(id);
+
+  /// Ids of [assetIds] the tag was added to
+  Future<List<String>> tagAssets(String tagId, List<String> assetIds) async {
+    final results = await _api.tagAssets(tagId, BulkIdsDto(ids: assetIds));
+    return [
+      for (final result in results ?? const <BulkIdResponseDto>[])
+        if (result.success) result.id,
+    ];
+  }
+
   static Tag _toTag(TagResponseDto dto) => .new(id: dto.id, value: dto.value);
 }

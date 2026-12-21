@@ -3,6 +3,7 @@ import z from 'zod';
 import {
   AssetOrderSchema,
   DeletedReimportModeSchema,
+  LockTriggerSchema,
   PersonUpdateStrategySchema,
   StackActionModeSchema,
   UserAvatarColorSchema,
@@ -150,9 +151,17 @@ const PrivateModeUpdateSchema = z
     timeoutMinutes: z.int().min(1).max(1440).optional().describe('Minutes of inactivity before private mode turns off'),
     sidebarWeb: z.boolean().optional().describe('Whether the private page appears in the web sidebar'),
     includeInMemories: z.boolean().optional().describe('Whether private assets are included in generated memories'),
+    lockTrigger: LockTriggerSchema.optional(),
   })
   .optional()
   .meta({ id: 'PrivateModeUpdate' });
+
+const CustomViewsUpdateSchema = z
+  .object({
+    lockTrigger: LockTriggerSchema.optional(),
+  })
+  .optional()
+  .meta({ id: 'CustomViewsUpdate' });
 
 const AutoStackUpdateSchema = z
   .object({
@@ -285,8 +294,15 @@ const PrivateModeResponseSchema = z
     timeoutMinutes: z.int().describe('Minutes of inactivity before private mode turns off'),
     sidebarWeb: z.boolean().describe('Whether the private page appears in the web sidebar'),
     includeInMemories: z.boolean().describe('Whether private assets are included in generated memories'),
+    lockTrigger: LockTriggerSchema,
   })
   .meta({ id: 'PrivateModeResponse' });
+
+const CustomViewsResponseSchema = z
+  .object({
+    lockTrigger: LockTriggerSchema,
+  })
+  .meta({ id: 'CustomViewsResponse' });
 
 const AutoStackResponseSchema = z
   .object({
@@ -330,6 +346,7 @@ export class UserPreferencesUpdateDto extends createZodDto({
   recentlyAdded: RecentlyAddedUpdateSchema,
   stacks: StacksUpdateSchema,
   privateMode: PrivateModeUpdateSchema,
+  customViews: CustomViewsUpdateSchema,
 }) {}
 
 export class UserPreferencesResponseDto extends createZodDto({
@@ -348,6 +365,7 @@ export class UserPreferencesResponseDto extends createZodDto({
   recentlyAdded: RecentlyAddedResponseSchema,
   stacks: StacksResponseSchema,
   privateMode: PrivateModeResponseSchema,
+  customViews: CustomViewsResponseSchema,
   autoStack: AutoStackResponseSchema,
   deletedReimport: DeletedReimportResponseSchema,
   stackActions: StackActionsResponseSchema,

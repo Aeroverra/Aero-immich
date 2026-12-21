@@ -31,6 +31,7 @@ import {
 } from '#lib/queries/config-admin.query.ts';
 import { getPublicConfigQuery } from '#lib/queries/config-public.query.ts';
 import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
+import { getActiveCustomViewQuery, getCustomViewsQuery } from '#lib/queries/custom-view.query.ts';
 import { getDatabaseBackupsQuery } from '#lib/queries/database-backup.query.ts';
 import { getAssetDuplicatesQuery } from '#lib/queries/duplicate.query.ts';
 import { getFacesQuery } from '#lib/queries/face.query.ts';
@@ -155,6 +156,8 @@ const queries: Record<string, QueryFactory> = {
   getStorageTemplatePreviewQuery: () => getStorageTemplatePreviewQuery('{{y}}/{{filename}}'),
   getPublicConfigQuery: () => getPublicConfigQuery(),
   getUserConfigQuery: () => getUserConfigQuery(),
+  getCustomViewsQuery: () => getCustomViewsQuery({ tagId: id }),
+  getActiveCustomViewQuery: () => getActiveCustomViewQuery(),
   getDatabaseBackupsQuery: () => getDatabaseBackupsQuery(),
   getAssetDuplicatesQuery: () => getAssetDuplicatesQuery(),
   getFacesQuery: () => getFacesQuery('asset-id'),

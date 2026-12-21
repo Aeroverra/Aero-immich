@@ -184,6 +184,11 @@ export const QueryKeys = {
   myDeletedChecksumStatistics: () => [...QueryKeys.myUser(), 'deleted-checksums', 'statistics'],
   user: ({ id }: IdParams) => [...QueryKeys.users(), id],
 
+  // custom views
+  customViews: () => ['views'],
+  customViewList: (params: { tagId?: string }) => [...QueryKeys.customViews(), params],
+  activeCustomView: () => [...QueryKeys.customViews(), 'active'],
+
   // folders
   folderAssets: (params: { path?: string }) => ['view', 'folder', params],
   folderPaths: () => ['view', 'folder', 'unique-paths'],
