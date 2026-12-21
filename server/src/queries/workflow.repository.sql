@@ -251,6 +251,29 @@ select
     from
       (
         select
+          "person"."personGroupId" as "id",
+          "person"."name"
+        from
+          "asset_face"
+          inner join "person" on "person"."personGroupId" = "asset_face"."personGroupId"
+          and "person"."ownerId" = "asset_face"."ownerId"
+        where
+          "asset_face"."assetId" = "asset"."id"
+          and "asset_face"."deletedAt" is null
+          and "asset_face"."isVisible" is true
+        group by
+          "person"."personGroupId",
+          "person"."name"
+        order by
+          "person"."personGroupId" asc
+      ) as agg
+  ) as "people",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
           "asset_ocr"."text",
           "asset_ocr"."textScore",
           "asset_ocr"."boxScore",
@@ -381,6 +404,29 @@ select
     from
       (
         select
+          "person"."personGroupId" as "id",
+          "person"."name"
+        from
+          "asset_face"
+          inner join "person" on "person"."personGroupId" = "asset_face"."personGroupId"
+          and "person"."ownerId" = "asset_face"."ownerId"
+        where
+          "asset_face"."assetId" = "asset"."id"
+          and "asset_face"."deletedAt" is null
+          and "asset_face"."isVisible" is true
+        group by
+          "person"."personGroupId",
+          "person"."name"
+        order by
+          "person"."personGroupId" asc
+      ) as agg
+  ) as "people",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
           "asset_ocr"."text",
           "asset_ocr"."textScore",
           "asset_ocr"."boxScore",
@@ -406,6 +452,93 @@ from
   "asset"
 where
   "asset"."id" in ($3)
+
+-- WorkflowRepository.getEnabledByTrigger
+select
+  "workflow"."id",
+  "workflow"."ownerId"
+from
+  "workflow"
+where
+  "workflow"."trigger" = $1
+  and "workflow"."enabled" = $2
+
+-- WorkflowRepository.getPeopleChangeCheckpoint
+select
+  immich_uuid_v7 (now() - interval '5 seconds') as "id"
+
+-- WorkflowRepository.getAssetsWithPeopleChanges
+select
+  "change"."assetId",
+  "change"."ownerId",
+  max("change"."changeId"::text) as "lastChangeId",
+  count(*) as "changes"
+from
+  (
+    select
+      "asset_face"."assetId",
+      "asset_face"."ownerId",
+      "asset_face"."updateId" as "changeId"
+    from
+      "asset_face"
+    where
+      "asset_face"."updateId" > $1
+      and "asset_face"."updateId" <= $2
+      and "asset_face"."ownerId" in ($3)
+      and "asset_face"."assetDeletedAt" is null
+      and "asset_face"."assetVisibility" != $4
+    union all
+    select
+      "asset"."id" as "assetId",
+      "asset"."ownerId",
+      "asset_face_audit"."id" as "changeId"
+    from
+      "asset_face_audit"
+      inner join "asset" on "asset"."id" = "asset_face_audit"."assetId"
+    where
+      "asset_face_audit"."id" > $5
+      and "asset_face_audit"."id" <= $6
+      and "asset"."ownerId" in ($7)
+      and "asset"."deletedAt" is null
+      and "asset"."visibility" != $8
+    union all
+    select
+      "asset_face"."assetId",
+      "asset_face"."ownerId",
+      "person_audit"."id" as "changeId"
+    from
+      "person_audit"
+      inner join "asset_face" on "asset_face"."personGroupId" = "person_audit"."personGroupId"
+      and "asset_face"."ownerId" = "person_audit"."ownerId"
+    where
+      "person_audit"."id" > $9
+      and "person_audit"."id" <= $10
+      and "person_audit"."ownerId" in ($11)
+      and "asset_face"."assetDeletedAt" is null
+      and "asset_face"."assetVisibility" != $12
+  ) as "change"
+group by
+  "change"."assetId",
+  "change"."ownerId"
+
+-- WorkflowRepository.replacePersonInSteps
+update "workflow_step"
+set
+  "config" = replace(
+    "workflow_step"."config"::text,
+    $1::text,
+    $2::text
+  )::jsonb
+where
+  "workflow_step"."workflowId" in (
+    select
+      "workflow"."id"
+    from
+      "workflow"
+    where
+      "workflow"."ownerId" = $3
+  )
+  and "workflow_step"."config"::text like $4
 
 -- WorkflowRepository.streamForRun
 select

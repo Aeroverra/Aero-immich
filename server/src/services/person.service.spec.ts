@@ -95,6 +95,7 @@ describe(PersonService.name, () => {
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(PersonService));
+    mocks.workflow.replacePersonInSteps.mockResolvedValue();
   });
 
   it('should be defined', () => {

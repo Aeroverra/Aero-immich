@@ -39,6 +39,7 @@ describe(PersonSuggestionService.name, () => {
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(PersonSuggestionService));
+    mocks.workflow.replacePersonInSteps.mockResolvedValue();
     mocks.personSuggestion.getShownFaces.mockResolvedValue([]);
     mocks.personSuggestion.getShownFacesByIds.mockResolvedValue([]);
     mocks.personSuggestion.getMostSimilarFaces.mockResolvedValue([]);

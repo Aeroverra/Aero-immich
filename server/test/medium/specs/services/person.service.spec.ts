@@ -24,6 +24,7 @@ import { ResourceRepository } from 'src/repositories/resource.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
 import { DB } from 'src/schema/index.js';
 import { PersonService } from 'src/services/person.service.js';
 import { newMediumService } from 'test/medium.factory.js';
@@ -50,6 +51,7 @@ const setup = (db?: Kysely<DB>) => {
       UserRepository,
       ClusterGroupRepository,
       PartnerRepository,
+      WorkflowRepository,
     ],
     mock: [ResourceRepository, JobRepository, LoggingRepository, StorageRepository, MachineLearningRepository],
   });

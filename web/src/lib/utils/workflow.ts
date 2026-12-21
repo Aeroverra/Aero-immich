@@ -19,6 +19,9 @@ export const getTriggerName = ($t: MessageFormatter, type: WorkflowTrigger) => {
     case WorkflowTrigger.AssetTagged: {
       return $t('trigger_asset_tagged');
     }
+    case WorkflowTrigger.AssetPeopleChanged: {
+      return $t('trigger_asset_people_changed');
+    }
     default: {
       return type;
     }
@@ -41,6 +44,9 @@ export const getTriggerDescription = ($t: MessageFormatter, type: WorkflowTrigge
     }
     case WorkflowTrigger.AssetTagged: {
       return $t('trigger_asset_tagged_description');
+    }
+    case WorkflowTrigger.AssetPeopleChanged: {
+      return $t('trigger_asset_people_changed_description');
     }
     default: {
       return type;
