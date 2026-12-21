@@ -1,6 +1,11 @@
 import { createZodDto } from '@immich/nestjs-standard-schema/zod';
 import z from 'zod';
-import { AssetOrderSchema, PersonUpdateStrategySchema, UserAvatarColorSchema } from 'src/enum.js';
+import {
+  AssetOrderSchema,
+  DeletedReimportModeSchema,
+  PersonUpdateStrategySchema,
+  UserAvatarColorSchema,
+} from 'src/enum.js';
 import type { UserPreferences } from 'src/types.js';
 
 const AlbumsUpdateSchema = z
@@ -138,6 +143,13 @@ const PrivateModeUpdateSchema = z
   .optional()
   .meta({ id: 'PrivateModeUpdate' });
 
+const DeletedReimportUpdateSchema = z
+  .object({
+    mode: DeletedReimportModeSchema.optional(),
+  })
+  .optional()
+  .meta({ id: 'DeletedReimportUpdate' });
+
 const AlbumsResponseSchema = z
   .object({
     defaultAssetOrder: AssetOrderSchema,
@@ -243,10 +255,21 @@ const PrivateModeResponseSchema = z
   })
   .meta({ id: 'PrivateModeResponse' });
 
+const DeletedReimportResponseSchema = z
+  .object({
+    mode: DeletedReimportModeSchema,
+    albumId: z
+      .uuidv4()
+      .nullable()
+      .describe('The "Previously deleted" album re-uploads are added to in album mode, once it exists'),
+  })
+  .meta({ id: 'DeletedReimportResponse' });
+
 export class UserPreferencesUpdateDto extends createZodDto({
   albums: AlbumsUpdateSchema,
   avatar: AvatarUpdateSchema,
   cast: CastUpdateSchema,
+  deletedReimport: DeletedReimportUpdateSchema,
   download: DownloadUpdateSchema,
   emailNotifications: EmailNotificationsUpdateSchema,
   appriseNotifications: AppriseNotificationsUpdateSchema,
@@ -276,6 +299,11 @@ export class UserPreferencesResponseDto extends createZodDto({
   cast: CastResponseSchema,
   recentlyAdded: RecentlyAddedResponseSchema,
   privateMode: PrivateModeResponseSchema,
+  deletedReimport: DeletedReimportResponseSchema,
+}) {}
+
+export class DeletedChecksumStatisticsResponseDto extends createZodDto({
+  count: z.int().describe('Number of remembered checksums of permanently deleted files'),
 }) {}
 
 export const mapPreferences = (preferences: UserPreferences): UserPreferencesResponseDto => {
