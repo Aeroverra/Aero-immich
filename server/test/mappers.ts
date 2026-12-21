@@ -201,6 +201,7 @@ export const getForSidecarWrite = (asset: ReturnType<AssetFactory['build']>) => 
   originalPath: asset.originalPath,
   files: asset.files.map((file) => getDehydrated(file)),
   exifInfo: getDehydrated(asset.exifInfo),
+  exifUpdateId: asset.exifInfo.updateId,
 });
 
 export const getForAssetDeletion = (asset: ReturnType<AssetFactory['build']>) => ({
