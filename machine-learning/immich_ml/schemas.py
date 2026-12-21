@@ -22,12 +22,16 @@ class BoundingBox(TypedDict):
 
 class ModelTask(StrEnum):
     FACIAL_RECOGNITION = "facial-recognition"
+    FACE_ATTRIBUTES = "face-attributes"
+    IMAGE_QUALITY = "image-quality"
     SEARCH = "clip"
     OCR = "ocr"
 
 
 class ModelType(StrEnum):
     DETECTION = "detection"
+    LANDMARKS = "landmarks"
+    QUALITY = "quality"
     RECOGNITION = "recognition"
     TEXTUAL = "textual"
     VISUAL = "visual"
@@ -42,7 +46,9 @@ class ModelFormat(StrEnum):
 class ModelSource(StrEnum):
     INSIGHTFACE = "insightface"
     MCLIP = "mclip"
+    MEDIAPIPE = "mediapipe"
     OPENCLIP = "openclip"
+    OPENCV = "opencv"
     PADDLE = "paddle"
 
 
@@ -122,6 +128,37 @@ class DetectedFace(TypedDict):
 FacialRecognitionOutput = list[DetectedFace]
 
 
+class FaceAttributesBox(TypedDict):
+    """A face box in the coordinates of the image size it was stored with."""
+
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    imageWidth: int
+    imageHeight: int
+
+
+class FaceAttributes(TypedDict):
+    detected: bool
+    eyeBlinkLeft: float | None
+    eyeBlinkRight: float | None
+    smile: float | None
+    yaw: float | None
+    pitch: float | None
+    roll: float | None
+    sharpness: float | None
+
+
+FaceAttributesOutput = list[FaceAttributes]
+
+
+class ImageQualityOutput(TypedDict):
+    sharpness: float
+    exposureClipped: float
+    brightness: float
+
+
 class Options:
     __pydantic_config__ = ConfigDict(extra="ignore")  # so that an older service ignores an option a newer server adds
 
@@ -155,6 +192,17 @@ class TextDetectionOptions(Options):
 @dataclass(frozen=True)
 class TextRecognitionOptions(Options):
     min_score: Annotated[float, Field(alias="minScore")] = 0.9
+
+
+@dataclass(frozen=True)
+class FaceAttributesOptions(Options):
+    # the faces to describe, in the order their attributes are returned; they are never detected again
+    faces: tuple[FaceAttributesBox, ...] = ()
+
+
+@dataclass(frozen=True)
+class ImageQualityOptions(Options):
+    pass
 
 
 InferenceResponse = dict[str, Any]

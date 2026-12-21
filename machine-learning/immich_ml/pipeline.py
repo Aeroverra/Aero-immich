@@ -8,13 +8,17 @@ from .models.base import InferenceEntry, InferenceModel
 from .models.clip.textual import BaseCLIPTextualEncoder, MClipTextualEncoder, OpenClipTextualEncoder
 from .models.clip.visual import OpenClipVisualEncoder
 from .models.constants import get_model_source
+from .models.face_attributes.landmarks import FaceLandmarker
 from .models.facial_recognition.detection import FaceDetector
 from .models.facial_recognition.recognition import FaceRecognizer
+from .models.image_quality.laplacian import LaplacianImageQuality
 from .models.ocr.detection import TextDetector
 from .models.ocr.recognition import TextRecognizer
 from .schemas import (
+    FaceAttributesOptions,
     FaceDetectionOptions,
     FaceRecognitionOptions,
+    ImageQualityOptions,
     ModelSource,
     Options,
     TextDetectionOptions,
@@ -63,12 +67,26 @@ class Ocr:
 
 @with_config(STRICT)
 @dataclass(frozen=True)
+class FaceAttributes:
+    landmarks: Slot[FaceAttributesOptions] | None = None
+
+
+@with_config(STRICT)
+@dataclass(frozen=True)
+class ImageQuality:
+    quality: Slot[ImageQualityOptions] | None = None
+
+
+@with_config(STRICT)
+@dataclass(frozen=True)
 class PipelineRequest:
     clip: Clip = field(default_factory=Clip)
     facial_recognition: Annotated[FacialRecognition, Field(alias="facial-recognition")] = field(
         default_factory=FacialRecognition
     )
     ocr: Ocr = field(default_factory=Ocr)
+    face_attributes: Annotated[FaceAttributes, Field(alias="face-attributes")] = field(default_factory=FaceAttributes)
+    image_quality: Annotated[ImageQuality, Field(alias="image-quality")] = field(default_factory=ImageQuality)
 
     def entries(self) -> Iterator[InferenceEntry[Any]]:
         if (visual := self.clip.visual) is not None:
@@ -83,3 +101,7 @@ class PipelineRequest:
             yield boxes.entry(TextDetector)
         if (reading := self.ocr.recognition) is not None:
             yield reading.entry(TextRecognizer)
+        if (landmarks := self.face_attributes.landmarks) is not None:
+            yield landmarks.entry(FaceLandmarker)
+        if (quality := self.image_quality.quality) is not None:
+            yield quality.entry(LaplacianImageQuality)
