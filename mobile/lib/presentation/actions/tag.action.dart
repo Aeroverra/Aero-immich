@@ -4,7 +4,10 @@ import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
+import 'package:immich_mobile/presentation/widgets/tags/tag_assets_sheet.widget.dart';
+import 'package:immich_mobile/providers/custom_view.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
+import 'package:immich_mobile/providers/tagging.provider.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/utils/stack_selection.dart';
 import 'package:immich_mobile/widgets/common/tag_picker.dart';
@@ -51,6 +54,14 @@ class TagAction extends AssetActionBuilder {
       }
 
       final assetIds = [...selectedIds, ...stacked.map((asset) => asset.id)];
+
+      // servers with custom views sync the tags, so the sheet can show and change what the assets carry
+      if (ref.read(customViewsSupportedProvider)) {
+        await showTagAssetsSheet(context, assetIds);
+        clearSelection();
+        return;
+      }
+
       final results = await showTagPickerModal(context: context);
       if (results == null || !context.mounted) {
         return;
@@ -108,9 +119,18 @@ class UntagAction extends AssetActionBuilder {
   }
 
   Future<void> _untag(BuildContext context, WidgetRef ref, List<String> assetIds, String tagId) async {
+    final clearSelection = ref.read(clearSelectionProvider(source));
     try {
-      final count = await ref.read(Store.tags).removeFromAssets(tagId, assetIds);
+      final int count;
+      // servers with custom views sync the tags: remove the local link too, so views follow before the next sync
+      if (ref.read(customViewsSupportedProvider)) {
+        await ref.read(taggingServiceProvider).removeTag(tagId, assetIds);
+        count = assetIds.length;
+      } else {
+        count = await ref.read(Store.tags).removeFromAssets(tagId, assetIds);
+      }
       ref.invalidate(Store.tags.forAsset);
+      clearSelection();
       if (context.mounted) {
         ref.read(toastServiceProvider).success(context.t.removed_tagged_assets(count: count));
       }

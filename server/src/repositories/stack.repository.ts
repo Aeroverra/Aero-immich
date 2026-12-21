@@ -6,7 +6,13 @@ import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
-import { asUuid, withDefaultVisibility, withPrivateScope, type PrivateScope } from 'src/utils/database.js';
+import {
+  asUuid,
+  withDefaultVisibility,
+  withEffectiveTagColumns,
+  withPrivateScope,
+  type PrivateScope,
+} from 'src/utils/database.js';
 
 export interface StackSearch {
   ownerId: string;
@@ -32,7 +38,7 @@ const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, scope: PrivateScope, wit
           jsonArrayFrom(
             eb
               .selectFrom('tag')
-              .select(columns.tag)
+              .select(withEffectiveTagColumns)
               .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
               .whereRef('tag_asset.assetId', '=', 'asset.id'),
           ).as('tags'),

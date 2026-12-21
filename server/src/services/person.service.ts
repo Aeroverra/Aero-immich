@@ -51,8 +51,9 @@ import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { PersonUserTable } from 'src/schema/tables/person-user.table.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobItem, JobOf } from 'src/types.js';
-import { isPrivateMode, toPrivateScope } from 'src/utils/access.js';
+import { getActiveView, isPrivateMode, toPrivateScope } from 'src/utils/access.js';
 import { getDimensions, getMyPartnerIds } from 'src/utils/asset.util.js';
+import { isViewUnrestricted } from 'src/utils/database.js';
 import { ImmichFileResponse } from 'src/utils/file.js';
 import { isHttpException } from 'src/utils/logger.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -258,6 +259,15 @@ export class PersonService extends BaseService {
     const thumbnailPath =
       (isOwnThumbnailHidden ? undefined : personGroup?.thumbnailPath) || personGroup?.sharedThumbnailPath;
     if (!thumbnailPath) {
+      throw new NotFoundException();
+    }
+
+    // the same goes for a feature photo cut from an asset the active view hides
+    const view = getActiveView(auth);
+    if (
+      !isViewUnrestricted(view) &&
+      !(await this.personRepository.isCoverAssetInView({ ownerId: auth.user.id, personGroupId }, view!))
+    ) {
       throw new NotFoundException();
     }
 

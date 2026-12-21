@@ -1,7 +1,15 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { Kysely } from 'kysely';
 import { SearchSuggestionType } from 'src/dtos/search.dto.js';
-import { AlbumUserRole, AssetOrder, AssetType, AssetVisibility, SearchOrderField } from 'src/enum.js';
+import {
+  AlbumUserRole,
+  AssetOrder,
+  AssetType,
+  AssetVisibility,
+  SearchOrderField,
+  ViewAccess,
+  ViewPrivateAssets,
+} from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -682,6 +690,36 @@ describe(SearchService.name, () => {
       const scope = { userIds: [user.id], lockedOwnerId: user.id, privateOwnerId: null };
       const result = await searchRepository.searchSmartV3({ take: 10 }, options, scope);
       expect(result.items.map(({ id }) => id)).toEqual([photo.id, other.id]);
+    });
+
+    it('should leave out frame matches of assets the view hides', async () => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const searchRepository = ctx.get(SearchRepository);
+      const { video, photo, other } = await newRankedAssets(ctx, user.id);
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'hidden-by-view' });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [video.id] });
+      const view = {
+        id: factory.uuid(),
+        ownerId: user.id,
+        access: ViewAccess.Open,
+        includeAll: true,
+        includeUntagged: false,
+        includeTagIds: [],
+        excludeTagIds: [tag.id],
+        privateAssets: ViewPrivateAssets.Unlocked,
+      };
+
+      const options = { filter: {}, embedding: unitVector(0) };
+      const scope = { userIds: [user.id], lockedOwnerId: user.id, privateOwnerId: null, view };
+      const result = await searchRepository.searchSmartV3({ take: 10 }, options, scope);
+      expect(result.items.map(({ id }) => id)).toEqual([photo.id, other.id]);
+
+      const legacy = await searchRepository.searchSmart(
+        { page: 1, size: 10 },
+        { embedding: unitVector(0), userIds: [user.id], privateScope: { privateMode: false, userId: user.id, view } },
+      );
+      expect(legacy.items.map(({ id }) => id)).toEqual([photo.id, other.id]);
     });
 
     it('should not return frames of another user', async () => {

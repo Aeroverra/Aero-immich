@@ -27,10 +27,17 @@ import {
   partner_delete_audit,
   person_delete_audit,
   person_group_delete_audit,
+  preserve_updated_at,
   stack_delete_audit,
+  tag_asset_after_delete,
+  tag_asset_after_insert,
+  tag_asset_delete_audit,
+  tag_delete_audit,
   updated_at,
   user_delete_audit,
   user_metadata_audit,
+  view_delete_audit,
+  view_tag_delete_audit,
 } from 'src/schema/functions.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
 import { AlbumAssetAuditTable } from 'src/schema/tables/album-asset-audit.table.js';
@@ -38,6 +45,8 @@ import { AlbumAssetTable } from 'src/schema/tables/album-asset.table.js';
 import { AlbumAuditTable } from 'src/schema/tables/album-audit.table.js';
 import { AlbumUserAuditTable } from 'src/schema/tables/album-user-audit.table.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
+import { AlbumViewStateCheckpointTable } from 'src/schema/tables/album-view-state-checkpoint.table.js';
+import { AlbumViewStateTable } from 'src/schema/tables/album-view-state.table.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { ApiKeyTable } from 'src/schema/tables/api-key.table.js';
 import { AssetAuditTable } from 'src/schema/tables/asset-audit.table.js';
@@ -93,7 +102,9 @@ import { StackAutoExclusionTable } from 'src/schema/tables/stack-auto-exclusion.
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.table.js';
 import { SystemMetadataTable } from 'src/schema/tables/system-metadata.table.js';
+import { TagAssetAuditTable } from 'src/schema/tables/tag-asset-audit.table.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
+import { TagAuditTable } from 'src/schema/tables/tag-audit.table.js';
 import { TagClosureTable } from 'src/schema/tables/tag-closure.table.js';
 import { TagTable } from 'src/schema/tables/tag.table.js';
 import { UserAuditTable } from 'src/schema/tables/user-audit.table.js';
@@ -106,6 +117,10 @@ import {
   VideoStreamSessionTable,
   VideoStreamVariantTable,
 } from 'src/schema/tables/video-stream.table.js';
+import { ViewAuditTable } from 'src/schema/tables/view-audit.table.js';
+import { ViewTagAuditTable } from 'src/schema/tables/view-tag-audit.table.js';
+import { ViewTagTable } from 'src/schema/tables/view-tag.table.js';
+import { ViewTable } from 'src/schema/tables/view.table.js';
 import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
@@ -173,7 +188,9 @@ export class ImmichDatabase {
     SessionSyncCheckpointTable,
     SystemMetadataTable,
     TagTable,
+    TagAuditTable,
     TagAssetTable,
+    TagAssetAuditTable,
     TagClosureTable,
     UserAuditTable,
     UserMetadataTable,
@@ -183,6 +200,12 @@ export class ImmichDatabase {
     VideoStreamSessionTable,
     VideoStreamVariantTable,
     VideoStreamSegmentTable,
+    ViewTable,
+    ViewAuditTable,
+    ViewTagTable,
+    ViewTagAuditTable,
+    AlbumViewStateTable,
+    AlbumViewStateCheckpointTable,
     PluginTable,
     PluginMethodTable,
     WorkflowTable,
@@ -214,6 +237,13 @@ export class ImmichDatabase {
     asset_ocr_delete_audit,
     asset_ocr_set_is_pending_reset,
     album_user_delete,
+    tag_delete_audit,
+    tag_asset_delete_audit,
+    tag_asset_after_insert,
+    tag_asset_after_delete,
+    view_delete_audit,
+    view_tag_delete_audit,
+    preserve_updated_at,
   ];
 
   enum = [
@@ -242,6 +272,8 @@ export interface DB {
   album_asset_audit: AlbumAssetAuditTable;
   album_user: AlbumUserTable;
   album_user_audit: AlbumUserAuditTable;
+  album_view_state: AlbumViewStateTable;
+  album_view_state_checkpoint: AlbumViewStateCheckpointTable;
 
   api_key: ApiKeyTable;
 
@@ -319,7 +351,9 @@ export interface DB {
   system_metadata: SystemMetadataTable;
 
   tag: TagTable;
+  tag_audit: TagAuditTable;
   tag_asset: TagAssetTable;
+  tag_asset_audit: TagAssetAuditTable;
   tag_closure: TagClosureTable;
 
   user: UserTable;
@@ -332,6 +366,11 @@ export interface DB {
   video_stream_session: VideoStreamSessionTable;
   video_stream_variant: VideoStreamVariantTable;
   video_stream_segment: VideoStreamSegmentTable;
+
+  view: ViewTable;
+  view_audit: ViewAuditTable;
+  view_tag: ViewTagTable;
+  view_tag_audit: ViewTagAuditTable;
 
   plugin: PluginTable;
   plugin_method: PluginMethodTable;
