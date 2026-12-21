@@ -5,12 +5,14 @@ import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
 import 'package:immich_mobile/presentation/actions/tag.action.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/repositories/download.repository.dart';
+import 'package:immich_mobile/utils/asset_filter.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import '../../../repository.mocks.dart';
@@ -176,6 +178,50 @@ void main() {
 
       final message = verify(() => context.service.toast.success(captureAny())).captured.single as String;
       expect(message, StaticTranslations.instance.removed_tagged_assets(count: 1));
+    });
+
+    testWidgets('removes the tag from the whole manual stack of the asset in the viewer', (tester) async {
+      // a Video Boost pair, stacked by hand: the user handles it as one item
+      final video = RemoteAssetFactory.create(ownerId: context.currentUser.id, stackId: 'stack-1');
+      final boosted = RemoteAssetFactory.create(ownerId: context.currentUser.id, stackId: 'stack-1');
+      final remoteAssets = context.repository.remoteAsset.repo;
+      when(() => remoteAssets.getAutoStackIds(any())).thenAnswer((_) async => const {});
+      when(
+        () => remoteAssets.getStackAssets(any(), includeAutoStacks: any(named: 'includeAutoStacks')),
+      ).thenAnswer((_) async => [video, boosted]);
+      when(context.service.tag.untagAssets).thenAnswer((_) async => 2);
+
+      await tester.pumpTestAction(
+        context,
+        const UntagAction(source: .viewer, tagId: 'tag'),
+        overrides: [
+          ...untagOverrides(const {}),
+          assetsActionProvider(.viewer).overrideWithValue(AssetFilter({video})),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      verify(() => tagApi.untagAssets('tag', [video.id, boosted.id])).called(1);
+    });
+
+    testWidgets('removes the tag from the selection alone, not from what its stacks hide', (tester) async {
+      final asset = RemoteAssetFactory.create(ownerId: context.currentUser.id, stackId: 'stack-1');
+      when(context.service.tag.untagAssets).thenAnswer((_) async => 1);
+
+      await tester.pumpTestAction(
+        context,
+        const UntagAction(source: .timeline, tagId: 'tag'),
+        overrides: untagOverrides({asset}),
+      );
+      await tester.pumpAndSettle();
+
+      verify(() => tagApi.untagAssets('tag', [asset.id])).called(1);
+      verifyNever(
+        () => context.repository.remoteAsset.repo.getStackAssets(
+          any(),
+          includeAutoStacks: any(named: 'includeAutoStacks'),
+        ),
+      );
     });
 
     testWidgets('is hidden for assets owned by someone else', (tester) async {
