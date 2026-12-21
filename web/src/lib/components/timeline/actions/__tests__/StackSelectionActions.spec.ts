@@ -2,10 +2,13 @@ import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAct
 import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
 import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+import { eventManager } from '#lib/managers/event-manager.svelte.ts';
+import AssetDeleteConfirmModal from '#lib/modals/AssetDeleteConfirmModal.svelte';
 import AssetPeopleModal from '#lib/modals/AssetPeopleModal.svelte';
 import AssetTagModal from '#lib/modals/AssetTagModal.svelte';
 import StackSelectionModal from '#lib/modals/StackSelectionModal.svelte';
 import { getAssetBulkActions } from '#lib/services/asset.service.ts';
+import { UNDO_TOAST_TIMEOUT } from '#lib/utils/actions.ts';
 import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
 import type { MockData } from '#test/common/data.ts';
 import { factory } from '#test/unit/factories.ts';
@@ -13,7 +16,7 @@ import { test } from '#test/unit/fixtures.ts';
 import { renderWithTooltips } from '#test/unit/helpers.ts';
 import { AssetVisibility, StackActionMode, StackSource } from '@immich/sdk';
 import { modalManager, toastManager, type ActionItem } from '@immich/ui';
-import { afterEach, expect, vi } from 'vitest';
+import { afterEach, expect, vi, type MockInstance } from 'vitest';
 import { page } from 'vitest/browser';
 
 afterEach(() => {
@@ -162,25 +165,94 @@ test('downloads a single stack with its stacked items as an archive', async ({ d
   expect(api.getAssetInfo).not.toHaveBeenCalled();
 });
 
+type TrashToast = { description: string; button?: (close: () => void) => { label: string; onclick: () => void } };
+
+/** the trash toast, its options, and a click on its undo button the way @immich/ui does it */
+const lastTrashToast = (primary: MockInstance<typeof toastManager.primary>) => {
+  const [item, options] = primary.mock.calls.at(-1)!;
+  const { description, button } = item as TrashToast;
+  const clickUndo = () => {
+    const close = vi.fn();
+    const undo = button?.(close);
+    expect(undo?.label).toBe('undo');
+    undo?.onclick();
+    return close;
+  };
+  return { description, options, hasUndo: button !== undefined, clickUndo };
+};
+
+const restoredToast = (primary: MockInstance<typeof toastManager.primary>) =>
+  vi.waitFor(() => expect(primary).toHaveBeenLastCalledWith('assets_restored_count'));
+
 test('trashes and restores the stacked items along with the selection', async ({ data, api, settle }) => {
   const { selection, selectedIds, memberIds } = await setup(data);
-  chooseInDialog(true);
+  const show = chooseInDialog(true);
   const primary = vi.spyOn(toastManager, 'primary');
   const onAssetDelete = vi.fn();
   const onUndoDelete = vi.fn();
+  const onRestore = vi.fn();
+  const unsubscribe = eventManager.on({ AssetsRestore: onRestore });
   const ids = [...selectedIds, ...memberIds];
 
   await renderWithTooltips(DeleteAssetsAction, { onAssetDelete, onUndoDelete });
   await page.getByRole('button', { name: 'delete', exact: true }).click();
   await settle();
 
+  expect(show).toHaveBeenCalledExactlyOnceWith(StackSelectionModal, { stackCount: 1 });
   expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids, force: false } });
   expect(onAssetDelete).toHaveBeenCalledWith(ids);
+  expect(assetMultiSelectManager.selectionActive).toBe(false);
 
-  const { button } = primary.mock.calls[0][0] as { button: { onclick: () => void } };
-  button.onclick();
+  const toast = lastTrashToast(primary);
+  expect(toast.description).toBe('assets_trashed_count');
+  expect(toast.options).toEqual({ timeout: UNDO_TOAST_TIMEOUT });
+  const close = toast.clickUndo();
+  await settle();
+  await restoredToast(primary);
+  unsubscribe();
+
+  expect(close).toHaveBeenCalledOnce();
+  expect(api.restoreAssets).toHaveBeenCalledWith({ body: { ids } });
+  // the views get back what they showed: the selection, with the stack still on its primary asset
+  const restored = selection.map((asset) => ({ ...asset, isTrashed: false }));
+  expect(onRestore).toHaveBeenCalledExactlyOnceWith(restored);
+  expect(onUndoDelete).toHaveBeenCalledExactlyOnceWith(restored);
+});
+
+test('undoes a trash of only the top items, also in a view without an undo handler', async ({ data, api, settle }) => {
+  const { selectedIds } = await setup(data);
+  chooseInDialog(false);
+  const primary = vi.spyOn(toastManager, 'primary');
+
+  await renderWithTooltips(DeleteAssetsAction, { onAssetDelete: vi.fn() });
+  await page.getByRole('button', { name: 'delete', exact: true }).click();
   await settle();
 
-  expect(api.restoreAssets).toHaveBeenCalledWith({ body: { ids } });
-  expect(onUndoDelete).toHaveBeenCalledWith(selection);
+  expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: selectedIds, force: false } });
+
+  lastTrashToast(primary).clickUndo();
+  await settle();
+  await restoredToast(primary);
+
+  expect(api.restoreAssets).toHaveBeenCalledWith({ body: { ids: selectedIds } });
+});
+
+test('permanently deletes the stacked items too, without an undo', async ({ data, api, settle }) => {
+  const { selectedIds, memberIds } = await setup(data);
+  const show = chooseInDialog(true);
+  const primary = vi.spyOn(toastManager, 'primary');
+  const onAssetDelete = vi.fn();
+  const ids = [...selectedIds, ...memberIds];
+
+  await renderWithTooltips(DeleteAssetsAction, { onAssetDelete, onUndoDelete: vi.fn(), force: true });
+  await page.getByRole('button', { name: 'permanently_delete', exact: true }).click();
+  await settle();
+
+  expect(show).toHaveBeenCalledWith(AssetDeleteConfirmModal, { size: ids.length });
+  expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids, force: true } });
+  expect(onAssetDelete).toHaveBeenCalledWith(ids);
+
+  const toast = lastTrashToast(primary);
+  expect(toast.description).toBe('assets_permanently_deleted_count');
+  expect(toast.hasUndo).toBe(false);
 });

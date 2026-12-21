@@ -84,6 +84,40 @@ test.describe('search gallery viewer', () => {
     expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [deleted.id], force: false } });
   });
 
+  test('undoing a trash from the viewer reopens the result and lists it again', async ({ page, data, api, app }) => {
+    const [deleted, next] = setup();
+    data.addAssets([deleted, next]);
+    await page.goto(searchAssetUrl(deleted));
+    await app.viewer.waitForAsset(deleted);
+    await app.viewer.deleteButton.click();
+    await app.viewer.waitForAsset(next);
+
+    await app.undoButton.click();
+
+    await app.viewer.waitForAsset(deleted);
+    await app.viewer.backButton.click();
+    await expect(app.timeline.thumbnail(deleted)).toBeVisible();
+    await expect(app.timeline.thumbnail(next)).toBeVisible();
+    expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [deleted.id], force: false } });
+    expect(api.restoreAssets).toHaveBeenCalledWith({ body: { ids: [deleted.id] } });
+  });
+
+  test('undoing the delete key trash puts the results back', async ({ page, data, api, app }) => {
+    const [asset, other] = setup();
+    data.addAssets([asset, other]);
+    await page.goto(Route.search({ originalFileName: 'test' }));
+    await app.timeline.select(asset);
+    await page.keyboard.press('Delete');
+    await expect(app.timeline.thumbnail(asset)).toHaveCount(0);
+
+    await app.undoButton.click();
+
+    await expect(app.timeline.thumbnail(asset)).toBeVisible();
+    await expect(app.timeline.thumbnail(other)).toBeVisible();
+    expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [asset.id], force: false } });
+    expect(api.restoreAssets).toHaveBeenCalledWith({ body: { ids: [asset.id] } });
+  });
+
   test('editing in the viewer refreshes the result thumbnail', async ({ page, data, api, app }) => {
     const [asset] = setup();
     data.addAssets(asset);
