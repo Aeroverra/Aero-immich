@@ -103,6 +103,7 @@
       realtimeTranscoding: publicConfig.ffmpeg.realtime.enabled,
       playOriginalVideo,
       hasEncodedVideo: asset.hasEncodedVideo,
+      isEdited: asset.isEdited,
     }),
   );
   const playbackSourceText = $derived.by(() => {
