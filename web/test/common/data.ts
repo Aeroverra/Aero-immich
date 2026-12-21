@@ -9,6 +9,8 @@ import {
   MaintenanceAction,
   PartnerDirection,
   PeopleUsersUpsertType,
+  PersonSuggestionAnswer,
+  PersonSuggestionStatus,
   PersonUserRole,
   QueueCommand,
   ReactionLevel,
@@ -54,6 +56,8 @@ import {
   type PeopleUsersUpsertDto,
   type PersonCreateDto,
   type PersonResponseDto,
+  type PersonSuggestionAnswerDto,
+  type PersonSuggestionResponseDto,
   type PersonUpdateDto,
   type PersonUsersDeleteDto,
   type PlacesResponseDto,
@@ -111,6 +115,12 @@ export type TimelineFilter = {
 // with `withStacked`, `withAutoStacked: false` lists the assets of automatic stacks on their own
 const isExpandedAutoStack = (asset: AssetResponseDto, filter: TimelineFilter) =>
   !!filter.withStacked && filter.withAutoStacked === false && asset.stack?.source === StackSource.Auto;
+
+const answerStatus: Record<PersonSuggestionAnswer, PersonSuggestionStatus> = {
+  [PersonSuggestionAnswer.Same]: PersonSuggestionStatus.Same,
+  [PersonSuggestionAnswer.Different]: PersonSuggestionStatus.Different,
+  [PersonSuggestionAnswer.Skipped]: PersonSuggestionStatus.Skipped,
+};
 
 type PersonUser = { personId: string; sharedById: string; sharedWithId: string; role: PersonUserRole };
 
@@ -209,6 +219,7 @@ export class MockData {
   private readonly memories = new Map<string, MemoryResponseDto>();
   private readonly people = new Map<string, PersonResponseDto>();
   private personUsers: PersonUser[] = [];
+  private readonly personSuggestions = new Map<string, PersonSuggestionResponseDto>();
   private readonly places: PlacesResponseDto[] = [];
   private readonly stacks = new Map<string, StackResponseDto>();
   private readonly ocr = new Map<string, AssetOcrResponseDto[]>();
@@ -446,6 +457,47 @@ export class MockData {
 
   mergePeople([id, ...mergeIds]: string[]) {
     return mergeIds.map((mergeId) => ({ id: mergeId, success: this.people.has(id) && this.people.delete(mergeId) }));
+  }
+
+  personSuggestionPage({ personId, size = 10 }: { personId?: string; size?: number }) {
+    const pending = [...this.personSuggestions.values()].filter(
+      ({ status, candidate, target }) =>
+        status === PersonSuggestionStatus.Pending &&
+        (personId === undefined || candidate.person?.id === personId || target.person?.id === personId),
+    );
+    return { suggestions: pending.slice(0, size), total: pending.length, hasNextPage: pending.length > size };
+  }
+
+  personSuggestionAnswers({ size = 10 }: { size?: number }) {
+    return [...this.personSuggestions.values()]
+      .filter(({ status }) => status !== PersonSuggestionStatus.Pending)
+      .toSorted((a, b) => (b.answeredAt ?? '').localeCompare(a.answeredAt ?? ''))
+      .slice(0, size);
+  }
+
+  personSuggestionStatistics({ personId }: { personId?: string }) {
+    return { pending: this.personSuggestionPage({ personId, size: 0 }).total };
+  }
+
+  answerPersonSuggestion(id: string, { answer }: PersonSuggestionAnswerDto) {
+    return this.setPersonSuggestion(id, {
+      status: answerStatus[answer],
+      answeredAt: new Date().toISOString(),
+    });
+  }
+
+  undoPersonSuggestionAnswer(id: string) {
+    return this.setPersonSuggestion(id, { status: PersonSuggestionStatus.Pending, answeredAt: null });
+  }
+
+  private setPersonSuggestion(id: string, update: Partial<PersonSuggestionResponseDto>) {
+    const suggestion = this.personSuggestions.get(id);
+    if (!suggestion) {
+      return;
+    }
+    const updated = { ...suggestion, ...update };
+    this.personSuggestions.set(id, updated);
+    return updated;
   }
 
   reassignFaces(id: string) {
@@ -1372,6 +1424,13 @@ export class MockData {
   addPeople(people: MaybeArray<PersonResponseDto>) {
     for (const person of toList(people)) {
       this.people.set(person.id, person);
+    }
+    return this;
+  }
+
+  addPersonSuggestions(suggestions: MaybeArray<PersonSuggestionResponseDto>) {
+    for (const suggestion of toList(suggestions)) {
+      this.personSuggestions.set(suggestion.id, suggestion);
     }
     return this;
   }
