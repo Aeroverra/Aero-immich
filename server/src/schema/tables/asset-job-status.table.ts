@@ -9,6 +9,10 @@ export class AssetJobStatusTable {
   @Column({ type: 'timestamp with time zone', nullable: true })
   facesRecognizedAt!: Timestamp | null;
 
+  /** When face detection last ran with the retry for faces that are not upright */
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  facesRotationCheckedAt!: Timestamp | null;
+
   @Column({ type: 'timestamp with time zone', nullable: true })
   metadataExtractedAt!: Timestamp | null;
 

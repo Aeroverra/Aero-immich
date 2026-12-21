@@ -1,5 +1,8 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { IncomingMessage, Server, createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defaults } from 'src/dtos/config.dto.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
@@ -18,26 +21,37 @@ describe(MachineLearningRepository.name, () => {
   let logger: LoggingRepository;
   let server: Server;
   let status: number;
+  let refused: string | undefined;
+  let requests: string[];
   let received: string;
+  let reply: unknown;
+  let folder: string;
 
   beforeAll(async () => {
     server = createServer((request, response) => {
       void readBody(request).then((body) => {
         received = body;
-        response.writeHead(status, { 'content-type': 'application/json' });
-        response.end(JSON.stringify({ 'speech-to-text': { language: 'en', segments: [] } }));
+        requests.push(body);
+        response.writeHead(refused && body.includes(refused) ? 500 : status, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(reply));
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    folder = await mkdtemp(join(tmpdir(), 'immich-ml-'));
+    await writeFile(join(folder, 'preview.jpeg'), 'preview image');
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     server.close();
+    await rm(folder, { recursive: true });
   });
 
   beforeEach(() => {
     status = 200;
+    refused = undefined;
+    requests = [];
     received = '';
+    reply = { 'speech-to-text': { language: 'en', segments: [] } };
     logger = automock(LoggingRepository, { args: [undefined, { getEnv: () => ({}) }], strict: false });
     sut = new MachineLearningRepository(logger);
     const { port } = server.address() as AddressInfo;
@@ -50,6 +64,7 @@ describe(MachineLearningRepository.name, () => {
 
   afterEach(() => {
     sut.teardown();
+    vi.restoreAllMocks();
   });
 
   describe('transcribe', () => {
@@ -70,6 +85,115 @@ describe(MachineLearningRepository.name, () => {
       ).rejects.toThrow('failed for all URLs');
 
       expect(logger.log).not.toHaveBeenCalledWith(expect.stringContaining('unhealthy'));
+    });
+  });
+
+  describe('detectFaces', () => {
+    const face = { boundingBox: { x1: 1, y1: 2, x2: 3, y2: 4 }, embedding: '[1, 2, 3]', score: 0.9 };
+    const candidate = {
+      boundingBox: { x1: 5, y1: 6, x2: 7, y2: 8 },
+      score: 0.5,
+      landmarks: [
+        [1, 1],
+        [2, 1],
+        [1.5, 2],
+        [1, 3],
+        [2, 3],
+      ],
+      angle: 90,
+    };
+    const rotationRetry = { enabled: true, minScore: 0.6, minCandidateScore: 0.2 };
+    const detect = () =>
+      sut.detectFaces(join(folder, 'preview.jpeg'), { modelName: 'buffalo_l', minScore: 0.7, rotationRetry });
+
+    it('should ask for turned faces and return the candidates of a service that looked for them', async () => {
+      reply = { 'facial-recognition': { faces: [face], candidates: [candidate] }, imageHeight: 100, imageWidth: 200 };
+
+      await expect(
+        sut.detectFaces(join(folder, 'preview.jpeg'), { modelName: 'buffalo_l', minScore: 0.7, rotationRetry }),
+      ).resolves.toEqual({ imageHeight: 100, imageWidth: 200, faces: [face], candidates: [candidate] });
+
+      expect(received).toContain('preview image');
+      expect(received).toContain('"options":{"minScore":0.7,"rotationRetry":{"minScore":0.6,"minCandidateScore":0.2}}');
+    });
+
+    it('should return no candidates for an older service that answers the faces alone', async () => {
+      reply = { 'facial-recognition': [face], imageHeight: 100, imageWidth: 200 };
+
+      await expect(
+        sut.detectFaces(join(folder, 'preview.jpeg'), { modelName: 'buffalo_l', minScore: 0.7, rotationRetry }),
+      ).resolves.toEqual({ imageHeight: 100, imageWidth: 200, faces: [face] });
+    });
+
+    it('should not ask for turned faces when that is off', async () => {
+      reply = { 'facial-recognition': [face], imageHeight: 100, imageWidth: 200 };
+
+      await sut.detectFaces(join(folder, 'preview.jpeg'), {
+        modelName: 'buffalo_l',
+        minScore: 0.7,
+        rotationRetry: { ...rotationRetry, enabled: false },
+      });
+
+      expect(received).toContain('"options":{"minScore":0.7}');
+      expect(received).not.toContain('rotationRetry');
+    });
+
+    it('should ask a service that refuses to look for turned faces again without that', async () => {
+      refused = 'rotationRetry';
+      reply = { 'facial-recognition': [face], imageHeight: 100, imageWidth: 200 };
+
+      await expect(
+        sut.detectFaces(join(folder, 'preview.jpeg'), { modelName: 'buffalo_l', minScore: 0.7, rotationRetry }),
+      ).resolves.toEqual({ imageHeight: 100, imageWidth: 200, faces: [face] });
+
+      expect(requests).toHaveLength(2);
+      expect(requests[0]).toContain('rotationRetry');
+      expect(requests[1]).toContain('preview image');
+      expect(requests[1]).toContain('"options":{"minScore":0.7}');
+      expect(logger.log).not.toHaveBeenCalledWith(expect.stringContaining('unhealthy'));
+    });
+
+    it('should leave a service that refused to look for turned faces alone with that for a while', async () => {
+      const now = vi.spyOn(Date, 'now');
+      const start = Date.now();
+      refused = 'rotationRetry';
+      reply = { 'facial-recognition': [face], imageHeight: 100, imageWidth: 200 };
+
+      await detect();
+      await detect();
+
+      expect(requests).toHaveLength(3);
+      expect(requests[2]).not.toContain('rotationRetry');
+
+      // the service was replaced by one that looks for turned faces
+      refused = undefined;
+      reply = { 'facial-recognition': { faces: [face], candidates: [] }, imageHeight: 100, imageWidth: 200 };
+      now.mockReturnValue(start + 9 * 60 * 1000);
+      await expect(detect()).resolves.toEqual({ imageHeight: 100, imageWidth: 200, faces: [face], candidates: [] });
+      expect(requests[3]).not.toContain('rotationRetry');
+
+      now.mockReturnValue(start + 11 * 60 * 1000);
+      await expect(detect()).resolves.toEqual({ imageHeight: 100, imageWidth: 200, faces: [face], candidates: [] });
+      expect(requests).toHaveLength(5);
+      expect(requests[4]).toContain('rotationRetry');
+    });
+
+    it('should mark a service unhealthy that fails with and without looking for turned faces', async () => {
+      status = 500;
+
+      await expect(
+        sut.detectFaces(join(folder, 'preview.jpeg'), { modelName: 'buffalo_l', minScore: 0.7, rotationRetry }),
+      ).rejects.toThrow('failed for all URLs');
+
+      expect(requests).toHaveLength(2);
+      expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('unhealthy'));
+
+      status = 200;
+      reply = { 'facial-recognition': { faces: [face], candidates: [] }, imageHeight: 100, imageWidth: 200 };
+      await sut.detectFaces(join(folder, 'preview.jpeg'), { modelName: 'buffalo_l', minScore: 0.7, rotationRetry });
+
+      expect(requests).toHaveLength(3);
+      expect(requests[2]).toContain('rotationRetry');
     });
   });
 
