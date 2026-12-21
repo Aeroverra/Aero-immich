@@ -18,6 +18,8 @@ export class TrashService extends BaseService {
     }
 
     await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
+    // a restored file is kept: forget its checksum so a later upload of it is not treated as previously deleted
+    await this.assetDeletedChecksumRepository.forgetAssets(ids);
     const count = await this.trashRepository.restoreAll(ids);
     if (count > 0) {
       this.resourceRepository.send({
@@ -34,6 +36,7 @@ export class TrashService extends BaseService {
   }
 
   async restore(auth: AuthDto): Promise<TrashResponseDto> {
+    await this.assetDeletedChecksumRepository.forgetTrashed(auth.user.id);
     const count = await this.trashRepository.restore(auth.user.id);
     if (count > 0) {
       this.resourceRepository.send({

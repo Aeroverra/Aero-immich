@@ -55,6 +55,8 @@ type EventMap = {
   AssetDelete: [{ assetId: string; userId: string }];
   AssetMetadataExtracted: [{ assetId: string; userId: string; source?: JobSource }];
   AssetOcrExtracted: [{ assetId: string; userId: string }];
+  /** an upload of a previously deleted file was handled according to the owner's preference */
+  AssetDeletedReimport: [{ userId: string }];
 
   // asset bulk events
   AssetTrashAll: [{ assetIds: string[]; userId: string }];

@@ -359,6 +359,15 @@ export class AlbumService extends BaseService {
       const userIds = getUserIds(album);
       this.resourceRepository.send({ userIds, changed: [Resource.album({ id })] });
       await this.eventRepository.emit('AlbumUpdate', { id, userIds, recipientIds: [] });
+
+      // removing a file from the owner's "Previously deleted" album keeps it: forget its checksum
+      const owner = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner);
+      if (owner) {
+        const { deletedReimport } = getPreferences(await this.userRepository.getMetadata(owner.user.id));
+        if (deletedReimport.albumId === id) {
+          await this.assetDeletedChecksumRepository.forgetAssets(removedIds);
+        }
+      }
     }
 
     return results;

@@ -1,10 +1,16 @@
 import { UnauthorizedException } from '@nestjs/common';
+import { ASSET_VISIBILITY_DEPENDENT_PATHS } from 'src/constants.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
-import { JobName, JobStatus } from 'src/enum.js';
+import { AssetStatus, AssetVisibility, DeletedReimportMode, JobName, JobStatus, UserMetadataKey } from 'src/enum.js';
+import { Resource } from 'src/resource-paths.js';
 import { AssetUploadService } from 'src/services/asset-upload.service.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
 import { factory } from 'test/small.factory.js';
-import { ServiceMocks, makeStream, newTestService } from 'test/utils.js';
+import { ServiceMocks, expectResourceEvents, makeStream, newTestService } from 'test/utils.js';
+
+const deletedReimportPreferences = (mode: DeletedReimportMode) => [
+  { key: UserMetadataKey.Preferences, value: { deletedReimport: { mode } } },
+];
 
 describe(AssetUploadService.name, () => {
   let sut: AssetUploadService;
@@ -19,6 +25,40 @@ describe(AssetUploadService.name, () => {
       const auth = AuthFactory.from().sharedLink({ allowUpload: false }).build();
 
       await expect(sut.startUpload(auth, {} as any, {} as any, {} as any)).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('should answer a previously deleted file with a duplicate before it is sent in skip mode', async () => {
+      const auth = AuthFactory.create();
+      const checksum = Buffer.from('checksum');
+      const res = { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+      const dto = {
+        isResumable: true,
+        isComplete: true,
+        checksum,
+        assetData: { originalFileName: 'test.jpg' },
+        uploadLength: 1024,
+        contentLength: 1024,
+      };
+      mocks.systemMetadata.get.mockResolvedValue({});
+      mocks.asset.getUploadAssetIdByChecksum.mockResolvedValue(undefined);
+      mocks.assetDeletedChecksum.get.mockResolvedValue({
+        assetId: 'deleted-asset-id',
+        originalFileName: 'test.jpg',
+        deletedAt: new Date(),
+      });
+      mocks.user.getMetadata.mockResolvedValue(deletedReimportPreferences(DeletedReimportMode.Skip));
+
+      await sut.startUpload(auth, {} as any, res as any, dto as any);
+
+      expect(res.send).toHaveBeenCalledWith({ id: 'deleted-asset-id', status: AssetMediaStatus.DUPLICATE });
+      expect(res.setHeader).toHaveBeenCalledWith('Upload-Complete', '?1');
+      expect(mocks.assetUpload.create).not.toHaveBeenCalled();
+      expect(mocks.assetDeletedChecksum.markReimported).toHaveBeenCalledWith(
+        auth.user.id,
+        checksum,
+        DeletedReimportMode.Skip,
+      );
+      expect(mocks.event.emit).toHaveBeenCalledWith('AssetDeletedReimport', { userId: auth.user.id });
     });
   });
 
@@ -106,6 +146,88 @@ describe(AssetUploadService.name, () => {
       ).rejects.toThrow('EPERM');
 
       expect(mocks.assetUpload.complete).not.toHaveBeenCalled();
+    });
+
+    describe('of a previously deleted file', () => {
+      const remembered = { assetId: 'deleted-asset-id', originalFileName: 'test.jpg', deletedAt: new Date() };
+
+      beforeEach(() => {
+        mocks.storage.utimes.mockResolvedValue();
+        mocks.event.emit.mockResolvedValue();
+        mocks.job.queue.mockResolvedValue();
+        mocks.assetDeletedChecksum.get.mockResolvedValue(remembered);
+      });
+
+      it('should not keep the file and answer with a duplicate in skip mode', async () => {
+        const assetId = factory.uuid();
+        const checksum = Buffer.from('checksum');
+        const auth = AuthFactory.create();
+        const path = `/upload/${assetId}.jpg`;
+        mocks.user.getMetadata.mockResolvedValue(deletedReimportPreferences(DeletedReimportMode.Skip));
+        mocks.assetUpload.getSidecarPath.mockResolvedValue(undefined);
+        mocks.assetUpload.delete.mockResolvedValue();
+
+        await expect(sut.onComplete(auth, assetId, path, checksum, checksum, new Date())).resolves.toEqual({
+          id: remembered.assetId,
+          status: AssetMediaStatus.DUPLICATE,
+        });
+
+        expect(mocks.assetUpload.complete).not.toHaveBeenCalled();
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(path);
+        expect(mocks.assetUpload.delete).toHaveBeenCalledWith(assetId);
+        expect(mocks.assetDeletedChecksum.markReimported).toHaveBeenCalledWith(
+          auth.user.id,
+          checksum,
+          DeletedReimportMode.Skip,
+        );
+        expect(mocks.event.emit).toHaveBeenCalledWith('AssetDeletedReimport', { userId: auth.user.id });
+      });
+
+      it('should keep the file and move it to the trash in trash mode', async () => {
+        const assetId = factory.uuid();
+        const checksum = Buffer.from('checksum');
+        const auth = AuthFactory.create();
+        mocks.user.getMetadata.mockResolvedValue(deletedReimportPreferences(DeletedReimportMode.Trash));
+        mocks.assetUpload.complete.mockResolvedValue({ duplicateId: null, motionId: null });
+
+        await expect(
+          sut.onComplete(auth, assetId, `/upload/${assetId}.jpg`, checksum, checksum, new Date()),
+        ).resolves.toEqual({ id: assetId, status: AssetMediaStatus.CREATED });
+
+        expect(mocks.asset.updateAll).toHaveBeenCalledWith([assetId], {
+          deletedAt: expect.any(Date),
+          status: AssetStatus.Trashed,
+        });
+        expect(mocks.event.emit).toHaveBeenCalledWith('AssetTrashAll', { assetIds: [assetId], userId: auth.user.id });
+        expect(mocks.assetDeletedChecksum.markReimported).toHaveBeenCalledWith(
+          auth.user.id,
+          checksum,
+          DeletedReimportMode.Trash,
+        );
+        expectResourceEvents(mocks, {
+          userIds: [auth.user.id],
+          changed: [Resource.assets(), ...ASSET_VISIBILITY_DEPENDENT_PATHS],
+        });
+      });
+
+      it('should never check the motion part of a live photo', async () => {
+        const assetId = factory.uuid();
+        const checksum = Buffer.from('checksum');
+        mocks.assetUpload.complete.mockResolvedValue({ duplicateId: null, motionId: null });
+
+        await sut.onComplete(
+          AuthFactory.create(),
+          assetId,
+          `/upload/${assetId}.jpg`,
+          checksum,
+          checksum,
+          new Date(),
+          AssetVisibility.Hidden,
+        );
+
+        expect(mocks.assetDeletedChecksum.get).not.toHaveBeenCalled();
+        expect(mocks.asset.updateAll).not.toHaveBeenCalled();
+      });
     });
   });
 
