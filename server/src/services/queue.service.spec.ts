@@ -105,9 +105,25 @@ describe(QueueService.name, () => {
         { name: JobName.AssetUploadCleanupQueueAll },
         { name: JobName.AssetGenerateThumbnailsQueueAll, data: { force: false } },
         { name: JobName.AutoStackQueueAll, data: { force: false } },
+        { name: JobName.AssetAnalyzeVideoFramesQueueAll, data: { force: false, nightly: true } },
         { name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } },
-        { name: JobName.PersonSuggestionsQueueAll, data: { force: true } },
       ]);
+    });
+
+    it('should leave the person suggestions to the facial recognition run, which skips while a job waits behind it', async () => {
+      await sut.handleNightlyJobs();
+
+      const [jobs] = mocks.job.queueAll.mock.calls[0];
+      expect(jobs.map(({ name }) => name)).not.toContain(JobName.PersonSuggestionsQueueAll);
+    });
+
+    it('should not analyze missed videos when that nightly task is off', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ nightlyTasks: { missingVideoFrames: false } });
+
+      await sut.handleNightlyJobs();
+
+      const [jobs] = mocks.job.queueAll.mock.calls[0];
+      expect(jobs.map(({ name }) => name)).not.toContain(JobName.AssetAnalyzeVideoFramesQueueAll);
     });
   });
 

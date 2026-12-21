@@ -475,12 +475,20 @@ export class AssetJobRepository {
       .stream();
   }
 
-  @GenerateSql({ params: [], stream: true })
-  streamForVideoFrameAnalysis(force?: boolean) {
+  @GenerateSql({ params: [], stream: true }, { name: 'missing with frame faces', params: [false, true], stream: true })
+  streamForVideoFrameAnalysis(force?: boolean, detectFaces?: boolean) {
     return this.assetsWithPreviews()
       .where('asset.type', '=', sql.lit(AssetType.Video))
-      .$if(!force, (qb) => qb.where('job_status.videoFramesAnalyzedAt', 'is', null))
-      .select(['asset.id'])
+      .$if(!force && !detectFaces, (qb) => qb.where('job_status.videoFramesAnalyzedAt', 'is', null))
+      .$if(!force && !!detectFaces, (qb) =>
+        qb.where((eb) =>
+          eb.or([
+            eb('job_status.videoFramesAnalyzedAt', 'is', null),
+            eb('job_status.videoFrameFacesDetectedAt', 'is', null),
+          ]),
+        ),
+      )
+      .select(['asset.id', 'job_status.videoFramesAnalyzedAt'])
       .orderBy('asset.fileCreatedAt', 'desc')
       .stream();
   }
@@ -490,6 +498,7 @@ export class AssetJobRepository {
     return this.db
       .selectFrom('asset')
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .innerJoin('user', 'user.id', 'asset.ownerId')
       .leftJoin('asset_video', 'asset_video.assetId', 'asset.id')
       .leftJoin('smart_search', 'smart_search.assetId', 'asset.id')
       .select([
@@ -497,8 +506,11 @@ export class AssetJobRepository {
         'asset.type',
         'asset.visibility',
         'asset.deletedAt',
+        'asset.isOffline',
         'asset.originalPath',
         'asset.duration',
+        'asset.fileCreatedAt',
+        'user.clusterGroupId',
         'smart_search.embedding as thumbnailEmbedding',
       ])
       .select((eb) => withVideoStream(eb).as('videoStream'))
@@ -507,9 +519,8 @@ export class AssetJobRepository {
           eb
             .selectFrom('asset_face')
             .leftJoin('face_search', 'face_search.faceId', 'asset_face.id')
-            .select(['asset_face.id', 'asset_face.personGroupId', 'face_search.embedding'])
-            .whereRef('asset_face.assetId', '=', 'asset.id')
-            .where('asset_face.deletedAt', 'is', null),
+            .select(['asset_face.id', 'asset_face.personGroupId', 'asset_face.deletedAt', 'face_search.embedding'])
+            .whereRef('asset_face.assetId', '=', 'asset.id'),
         ).as('faces'),
       )
       .where('asset.id', '=', id)

@@ -53,6 +53,12 @@
           bind:checked={configToEdit.nightlyTasks.autoStack}
         />
         <SettingSwitch
+          title={$t('admin.nightly_tasks_missing_video_frames_setting')}
+          subtitle={$t('admin.nightly_tasks_missing_video_frames_setting_description')}
+          key="nightlyTasks.missingVideoFrames"
+          bind:checked={configToEdit.nightlyTasks.missingVideoFrames}
+        />
+        <SettingSwitch
           title={$t('admin.nightly_tasks_generate_memories_setting')}
           subtitle={$t('admin.nightly_tasks_generate_memories_setting_description')}
           key="nightlyTasks.generateMemories"

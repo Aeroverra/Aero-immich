@@ -106,6 +106,15 @@ const getFaceQuality = ({ score, boundingBox }: VideoFrameFace) =>
 export const getFaceSize = ({ boundingBox }: Pick<VideoFrameFace, 'boundingBox'>) =>
   Math.min(boundingBox.x2 - boundingBox.x1, boundingBox.y2 - boundingBox.y1);
 
+/** The frames with a person seen in no other frame and not clearly enough to be kept, clearest person first. */
+export const getUnconfirmedFrameTimestamps = (groups: VideoFrameFaceGroup[], minScore: number): number[] => [
+  ...new Set(
+    groups
+      .filter(({ face, frameCount }) => frameCount === 1 && face.score < minScore)
+      .map(({ face }) => face.frameTimestamp),
+  ),
+];
+
 /**
 Groups the faces detected across the frames of one video so that every person is kept once.
 Faces are visited from best to worst quality and join the first group whose best face is

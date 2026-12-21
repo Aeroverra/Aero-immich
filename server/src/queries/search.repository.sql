@@ -293,6 +293,7 @@ with
   "cte" as (
     select
       "asset_face"."id",
+      "asset_face"."assetId",
       "asset_face"."personGroupId",
       face_search.embedding <=> $1 as "distance"
     from

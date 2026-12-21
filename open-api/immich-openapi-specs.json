@@ -24567,6 +24567,10 @@
             "description": "Missing thumbnails",
             "type": "boolean"
           },
+          "missingVideoFrames": {
+            "description": "Enhanced video analysis for videos that were not analyzed yet",
+            "type": "boolean"
+          },
           "removeStaleUploads": {
             "description": "Remove stale uploads",
             "type": "boolean"
@@ -24587,6 +24591,7 @@
           "databaseCleanup",
           "generateMemories",
           "missingThumbnails",
+          "missingVideoFrames",
           "removeStaleUploads",
           "startTime",
           "syncQuotaUsage"

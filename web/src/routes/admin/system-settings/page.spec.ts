@@ -375,6 +375,26 @@ describe('facial recognition settings', () => {
   });
 });
 
+describe('nightly tasks settings', () => {
+  test('the task for missed videos is on and can be turned off', async ({ router, render, settle, api, app }) => {
+    const { nightlyTasks } = app.admin.settings;
+    await router.goto(Route.systemSettings());
+    await render(Page, load);
+    await app.admin.settings.open('admin.nightly_tasks_settings');
+    await expect.element(nightlyTasks.missingVideoFramesSwitch).toBeChecked();
+
+    await nightlyTasks.missingVideoFramesSwitch.click();
+    await app.admin.settings.saveButton.click();
+    await settle();
+
+    expect(api.updateAdminConfig).toHaveBeenCalledWith({
+      body: expect.objectContaining({
+        nightlyTasks: expect.objectContaining({ missingVideoFrames: false }),
+      }),
+    });
+  });
+});
+
 describe('email notification settings', () => {
   const smtp = {
     enabled: true,

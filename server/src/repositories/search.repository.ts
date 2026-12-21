@@ -218,6 +218,8 @@ export type LargeAssetSearchOptions = AssetSearchOptions & { minFileSize?: numbe
 export interface FaceEmbeddingSearch extends Omit<SearchEmbeddingOptions, 'userIds'> {
   clusterGroupId: string;
   hasPerson?: boolean;
+  /** faces of these people are left out */
+  excludePersonGroupIds?: string[];
   numResults: number;
   maxDistance: number;
   minBirthDate?: Date | null;
@@ -226,6 +228,7 @@ export interface FaceEmbeddingSearch extends Omit<SearchEmbeddingOptions, 'userI
 export interface FaceSearchResult {
   distance: number;
   id: string;
+  assetId: string;
   personGroupId: string | null;
 }
 
@@ -671,7 +674,15 @@ export class SearchRepository {
       },
     ],
   })
-  searchFaces({ clusterGroupId, embedding, numResults, maxDistance, hasPerson, minBirthDate }: FaceEmbeddingSearch) {
+  searchFaces({
+    clusterGroupId,
+    embedding,
+    numResults,
+    maxDistance,
+    hasPerson,
+    excludePersonGroupIds,
+    minBirthDate,
+  }: FaceEmbeddingSearch) {
     return this.db.transaction().execute(async (trx) => {
       await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Face])}`.execute(trx);
       return await trx
@@ -682,6 +693,7 @@ export class SearchRepository {
             .innerJoin('face_search', 'face_search.faceId', 'asset_face.id')
             .select([
               'asset_face.id',
+              'asset_face.assetId',
               'asset_face.personGroupId',
               sql<number>`face_search.embedding <=> ${embedding}`.as('distance'),
             ])
@@ -690,6 +702,14 @@ export class SearchRepository {
             )
             .where('asset.deletedAt', 'is', null)
             .$if(!!hasPerson, (qb) => qb.where('asset_face.personGroupId', 'is not', null))
+            .$if(!!excludePersonGroupIds?.length, (qb) =>
+              qb.where((eb) =>
+                eb.or([
+                  eb('asset_face.personGroupId', 'is', null),
+                  eb.not(eb('asset_face.personGroupId', '=', anyUuid(excludePersonGroupIds!))),
+                ]),
+              ),
+            )
             .$if(!!minBirthDate, (qb) =>
               qb.where((eb) =>
                 eb.not(
