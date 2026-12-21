@@ -224,6 +224,12 @@ export const QueryKeys = {
     params,
   ],
   workflowShare: ({ id }: IdParams) => [...QueryKeys.workflows(), id, 'share'],
+  workflowPreview: ({ id, ...params }: IdParams & { limit: number }) => [
+    ...QueryKeys.workflows(),
+    id,
+    'preview',
+    params,
+  ],
 
   // client only
   queueSnapshots: () => ['queue-snapshots'],
