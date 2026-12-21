@@ -87,21 +87,22 @@ class PersonMutations extends StoreMutations {
     return read(_peopleDb).updateBirthday(personId, birthday);
   }
 
-  /// Add each of [personIds] to the videos among [assetIds]. Returns the assets that got at least one of them and the
-  /// photos that were skipped
+  /// Add the person to [assetIds] without a face box. Returns the assets that got the person
   ///
   /// **NOTE:** This only hits HTTP; the new faces reach the local DB with the next sync
-  Future<({Set<String> added, Set<String> photos})> addToVideos(
-    Iterable<String> personIds,
-    List<String> assetIds,
-  ) async {
-    final added = <String>{};
-    final photos = <String>{};
-    for (final personId in personIds) {
-      final result = await read(personApiRepositoryProvider).addToAssets(personId, assetIds);
-      added.addAll(result.added);
-      photos.addAll(result.photos);
-    }
-    return (added: added, photos: photos);
+  Future<List<String>> addToAssets(String personId, List<String> assetIds) {
+    return read(personApiRepositoryProvider).addToAssets(personId, assetIds);
+  }
+
+  /// Take the person off [assetIds]; a face of theirs found in the picture stays (reported as kept)
+  ///
+  /// **NOTE:** This only hits HTTP; the removed faces leave the local DB with the next sync
+  Future<({List<String> removed, List<String> kept})> removeFromAssets(String personId, List<String> assetIds) {
+    return read(personApiRepositoryProvider).removeFromAssets(personId, assetIds);
+  }
+
+  /// For every person on any of [assetIds]: how many of them they are on, and on how many a removal takes them off
+  Future<Map<String, ({int count, int removable})>> countOnAssets(List<String> assetIds) {
+    return read(personApiRepositoryProvider).getAssetCounts(assetIds);
   }
 }
