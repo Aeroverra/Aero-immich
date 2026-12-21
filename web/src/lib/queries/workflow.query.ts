@@ -8,8 +8,12 @@ import {
   getWorkflowForShare,
   getWorkflowLogs,
   getWorkflowTriggers,
+  previewWorkflow,
+  runWorkflow,
   searchWorkflows,
   updateWorkflow,
+  type WorkflowCreateDto,
+  type WorkflowResponseDto,
   type WorkflowResult,
 } from '@immich/sdk';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/svelte-query';
@@ -50,6 +54,16 @@ export const getWorkflowLogsQuery = (id: string, result?: WorkflowResult) =>
     refetchOnWindowFocus: false,
   });
 
+export const previewWorkflowQuery = (id: string, limit: number) =>
+  queryOptions({
+    queryKey: QueryKeys.workflowPreview({ id, limit }),
+    queryFn: ({ signal }) => previewWorkflow({ id, limit }, { signal }),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    meta: { error: { toast: 'errors.unable_to_preview_workflow' } },
+  });
+
 export const createWorkflowMutation = () =>
   asMutation(createWorkflow, {
     onSuccess: (workflow) =>
@@ -57,6 +71,28 @@ export const createWorkflowMutation = () =>
         workflows ? [...workflows, workflow] : workflows,
       ),
     meta: { success: { toast: true }, error: { toast: 'errors.unable_to_create' } },
+  });
+
+/** creates several workflows one after the other, for example every template of a pack */
+export const createWorkflowsMutation = () =>
+  asMutation(
+    async (dtos: WorkflowCreateDto[]) => {
+      const workflows: WorkflowResponseDto[] = [];
+      for (const workflowCreateDto of dtos) {
+        workflows.push(await createWorkflow({ workflowCreateDto }));
+      }
+      return workflows;
+    },
+    {
+      // also after an error, since the workflows before it were created
+      onSettled: () => queryClient.invalidateQueries({ queryKey: searchWorkflowsQuery().queryKey, exact: true }),
+      meta: { error: { toast: 'errors.unable_to_create' } },
+    },
+  );
+
+export const runWorkflowMutation = () =>
+  asMutation(runWorkflow, {
+    meta: { success: { toast: 'workflow_run_started' }, error: { toast: 'errors.unable_to_run_workflow' } },
   });
 
 export const updateWorkflowMutation = () =>

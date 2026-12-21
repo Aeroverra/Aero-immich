@@ -6,6 +6,7 @@ type MatchValueConfig = {
   pattern?: string;
   matchType?: 'contains' | 'exact' | 'regex' | 'startsWith' | 'missing' | 'present';
   caseSensitive?: boolean;
+  inverse?: boolean;
 };
 
 type ListMatching = 'all' | 'any' | 'none';
@@ -26,11 +27,17 @@ const listMatching = <T>(matching: ListMatching, items: T[], isMatch: (item: T) 
   }
 };
 
-const matchValueResult = (value: string | null, config: MatchValueConfig) => {
+/** whether the value matches, or undefined for an unknown match type */
+const matchValue = (value: string | null, config: MatchValueConfig): boolean | undefined => {
   const { pattern = '', matchType = 'contains', caseSensitive = false } = config;
 
   if (value === null) {
-    return { workflow: { continue: matchType === 'missing' } };
+    return matchType === 'missing';
+  }
+
+  if (matchType === 'regex') {
+    // the pattern is not lowercased: that would turn escapes like \D, \S or \W into \d, \s and \w
+    return new RegExp(pattern, caseSensitive ? '' : 'i').test(value);
   }
 
   const searchName = caseSensitive ? value : value.toLowerCase();
@@ -38,40 +45,68 @@ const matchValueResult = (value: string | null, config: MatchValueConfig) => {
 
   switch (matchType) {
     case 'contains': {
-      return { workflow: { continue: searchName.includes(searchPattern) } };
+      return searchName.includes(searchPattern);
     }
 
     case 'exact': {
-      return { workflow: { continue: searchName === searchPattern } };
+      return searchName === searchPattern;
     }
 
     case 'startsWith': {
-      return { workflow: { continue: searchName.startsWith(searchPattern) } };
-    }
-
-    case 'regex': {
-      const flags = caseSensitive ? '' : 'i';
-      const regex = new RegExp(searchPattern, flags);
-      return { workflow: { continue: regex.test(value) } };
+      return searchName.startsWith(searchPattern);
     }
 
     case 'present': {
-      return { workflow: { continue: true } };
+      return true;
     }
 
     case 'missing': {
       // value is not null at this point
-      return { workflow: { continue: false } };
+      return false;
     }
 
     default: {
-      return {};
+      return undefined;
     }
   }
 };
 
+const matchValueResult = (value: string | null, config: MatchValueConfig) => {
+  const matched = matchValue(value, config);
+  if (matched === undefined) {
+    return {};
+  }
+
+  return { workflow: { continue: matched !== !!config.inverse } };
+};
+
+const parseAspectRatio = (value: string | undefined) => {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)\s*$/i.exec(value ?? '');
+  if (!match) {
+    return;
+  }
+
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return width > 0 && height > 0 ? width / height : undefined;
+};
+
 const methods = wrapper<Manifest>({
   assetAddTags: ({ config, data, functions }) => {
+    if (config.tags.length === 0) {
+      if (!config.tagName) {
+        return {};
+      }
+
+      // creates the tag (and its parents) the first time, then the step keeps using its id
+      const [tag] = functions.upsertTags({ tags: [config.tagName] });
+      if (!tag) {
+        return {};
+      }
+
+      config.tags.push(tag.id);
+    }
+
     functions.bulkTagAssets({ assetIds: [data.asset.id], tagIds: config.tags });
     return {};
   },
@@ -213,11 +248,51 @@ const methods = wrapper<Manifest>({
   },
 
   assetOcrFilter: ({ config, data }) => {
-    const entries = (data.asset.ocr ?? []).filter((ocr) => ocr.textScore >= (config.minScore ?? 0));
-    const texts =
-      config.matchScope === 'full' ? [entries.map((ocr) => ocr.text).join(' ')] : entries.map((ocr) => ocr.text);
-    const matched = texts.some((t) => matchValueResult(t, config).workflow?.continue);
-    return { workflow: { continue: matched } };
+    const minY = config.minY ?? 0;
+    const maxY = config.maxY ?? 1;
+    const entries = (data.asset.ocr ?? []).filter((ocr) => {
+      // where the top edge of the text is, from 0 (top of the image) to 1 (bottom)
+      const top = Math.min(ocr.y1, ocr.y2, ocr.y3, ocr.y4);
+      return ocr.textScore >= (config.minScore ?? 0) && top >= minY && top <= maxY;
+    });
+
+    let matched: boolean;
+    if (config.matchType === 'present') {
+      matched = entries.length > 0;
+    } else if (config.matchType === 'missing') {
+      matched = entries.length === 0;
+    } else {
+      const texts =
+        config.matchScope === 'full' ? [entries.map((ocr) => ocr.text).join(' ')] : entries.map((ocr) => ocr.text);
+      matched = texts.some((text) => matchValue(text, config));
+    }
+
+    return { workflow: { continue: matched !== !!config.inverse } };
+  },
+
+  assetDimensionFilter: ({ config, data }) => {
+    const width = data.asset.width ?? data.asset.exifInfo?.exifImageWidth;
+    const height = data.asset.height ?? data.asset.exifInfo?.exifImageHeight;
+
+    let matched = !!width && !!height;
+    if (matched && width && height) {
+      const orientation = config.orientation ?? 'any';
+      if (orientation === 'portrait') {
+        matched = height > width;
+      } else if (orientation === 'landscape') {
+        matched = width > height;
+      } else if (orientation === 'square') {
+        matched = width === height;
+      }
+
+      const ratio = parseAspectRatio(config.aspectRatio);
+      if (matched && ratio) {
+        const tolerance = (config.tolerance ?? 1) / 100;
+        matched = Math.abs(width / height / ratio - 1) <= tolerance;
+      }
+    }
+
+    return { workflow: { continue: matched !== !!config.inverse } };
   },
 
   assetTagFilter: ({ config, data }) => {
@@ -279,6 +354,7 @@ const {
   assetLock,
   assetMissingTimeZoneFilter,
   assetOcrFilter,
+  assetDimensionFilter,
   assetTagFilter,
   assetTypeFilter,
   assetVisibility,
@@ -300,6 +376,7 @@ export {
   assetLock,
   assetMissingTimeZoneFilter,
   assetOcrFilter,
+  assetDimensionFilter,
   assetTagFilter,
   assetTypeFilter,
   assetVisibility,
