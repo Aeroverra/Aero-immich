@@ -299,3 +299,32 @@ describe('SearchManager people and faces', () => {
     expect(submittedQuery(router)).toEqual({ hasPeople: true });
   });
 });
+
+describe('SearchManager spoken words', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    searchManager.reset();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    searchManager.reset();
+  });
+
+  test('submits the query as the words said in videos', async ({ router }) => {
+    searchManager.setQueryType('transcript');
+    searchManager.filter.query = 'full moon party';
+
+    await searchManager.submit();
+
+    expect(submittedQuery(router)).toMatchObject({ transcript: 'full moon party' });
+    expect(submittedQuery(router)).not.toHaveProperty('query');
+  });
+
+  test('reads a spoken words search back from a query', () => {
+    searchManager.setQuery({ transcript: 'full moon party' });
+
+    expect(searchManager.filter.queryType).toBe('transcript');
+    expect(searchManager.filter.query).toBe('full moon party');
+  });
+});

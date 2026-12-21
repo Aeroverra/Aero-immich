@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import { createPreloadedQuery } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
@@ -12,7 +13,7 @@
 
   let queryType = $derived(searchManager.filter.queryType);
 
-  const setType = (type: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr') => {
+  const setType = (type: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr' | 'transcript') => {
     searchManager.setQueryType(type);
   };
 </script>
@@ -38,6 +39,11 @@
       {#if config.machineLearning.ocr.enabled}
         <SearchButton checked active={queryType === 'ocr'} onclick={() => setType('ocr')}>
           {getSearchTypeTitle('ocr')}
+        </SearchButton>
+      {/if}
+      {#if featureFlagsManager.value.videoTranscription}
+        <SearchButton checked active={queryType === 'transcript'} onclick={() => setType('transcript')}>
+          {getSearchTypeTitle('transcript')}
         </SearchButton>
       {/if}
     </div>

@@ -96,6 +96,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
   'AdminConfigJobDto': {
     'faceAttributes': AdminConfigJobSettingsDto(concurrency: 2).toJson(),
     'videoFrameAnalysis': AdminConfigJobSettingsDto(concurrency: 1).toJson(),
+    'videoTranscription': AdminConfigJobSettingsDto(concurrency: 1).toJson(),
   },
   'AdminConfigMachineLearningDto': {
     'faceAttributes': AdminConfigFaceAttributesDto(enabled: false, modelName: 'face_landmarker').toJson(),
@@ -118,6 +119,12 @@ final Map<String, Map<String, Object?>> openApiPatches = {
       maxFrames: 30,
       minFrameInterval: 2,
     ).toJson(),
+    'videoTranscription': AdminConfigVideoTranscriptionDto(
+      computeType: TranscriptionComputeType.auto,
+      enabled: false,
+      language: '',
+      modelName: 'large-v3-turbo',
+    ).toJson(),
   },
   'UserConfigMachineLearningDto': {
     'faceAttributes': UserConfigFaceAttributesDto(enabled: false).toJson(),
@@ -129,6 +136,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'autoStack': _emptyQueue,
     'videoFrameAnalysis': _emptyQueue,
     'takeout': _emptyQueue,
+    'videoTranscription': _emptyQueue,
   },
   'WorkflowResponseDto': {'logging': false},
   'AdminConfigDto': {
