@@ -20,15 +20,15 @@ void main() {
 
   group('evictAssets', () {
     test('drops every cached provider of the given assets and keeps the rest', () {
-      final thumbA = RemoteImageProvider(url: 'http://server/assets/a/thumbnail', assetId: 'a');
-      final fullA = RemoteFullImageProvider(
+      const thumbA = RemoteImageProvider(url: 'http://server/assets/a/thumbnail', assetId: 'a');
+      const fullA = RemoteFullImageProvider(
         assetId: 'a',
         thumbhash: 'ha',
         assetType: AssetType.image,
         isAnimated: false,
       );
-      final thumbB = RemoteImageProvider(url: 'http://server/assets/b/thumbnail', assetId: 'b');
-      final avatar = RemoteImageProvider(url: 'http://server/users/profile-image');
+      const thumbB = RemoteImageProvider(url: 'http://server/assets/b/thumbnail', assetId: 'b');
+      const avatar = RemoteImageProvider(url: 'http://server/users/profile-image');
 
       for (final key in [thumbA, fullA, thumbB, avatar]) {
         cache.putIfAbsent(key, pending);
@@ -47,7 +47,7 @@ void main() {
     });
 
     test('clear forgets the tracked assets as well', () {
-      cache.putIfAbsent(RemoteImageProvider(url: 'http://server/assets/a/thumbnail', assetId: 'a'), pending);
+      cache.putIfAbsent(const RemoteImageProvider(url: 'http://server/assets/a/thumbnail', assetId: 'a'), pending);
       expect(cache.trackedAssetCount, 1);
 
       cache.clear();
