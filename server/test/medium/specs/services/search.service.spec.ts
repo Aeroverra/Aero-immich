@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { Kysely } from 'kysely';
+import { vi } from 'vitest';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { MetadataSearchDto, SearchSuggestionType } from 'src/dtos/search.dto.js';
 import {
@@ -36,6 +37,17 @@ const vector = (values: Record<number, number>) =>
   JSON.stringify(Array.from({ length: 512 }, (_, i) => values[i] ?? 0));
 
 // unit vectors at increasing angles from unitVector(0), so every asset has a distinct distance to it
+// image embeddings share a component that text embeddings do not have (index 100 here)
+const frameImage = (values: Record<number, number>) => {
+  const norm = Math.hypot(...Object.values(values));
+  return vector({
+    100: 0.7,
+    ...Object.fromEntries(Object.entries(values).map(([index, value]) => [index, (0.71 * value) / norm])),
+  });
+};
+
+const userScope = (userId: string) => ({ userIds: [userId], lockedOwnerId: userId, privateOwnerId: null });
+
 const angledVector = (step: number) =>
   JSON.stringify(
     Array.from({ length: 512 }, (_, i) => (i === 0 ? Math.cos(step * 0.3) : i === 1 ? Math.sin(step * 0.3) : 0)),
@@ -245,6 +257,31 @@ const newRankedAssets = async (ctx: ReturnType<typeof setup>['ctx'], ownerId: st
   const { asset: other } = await ctx.newAsset({ ownerId });
   await searchRepository.upsert(other.id, unitVector(1));
   return { video, photo, other };
+};
+
+/** a video showing a cake at one moment and a truck at another, and a photo of a cake */
+const newCombinedFramesLibrary = async (ctx: ReturnType<typeof setup>['ctx'], ownerId: string) => {
+  const searchRepository = ctx.get(SearchRepository);
+  // the average image of such a library and the typical distance of an image from it
+  vi.spyOn(searchRepository as any, 'getImageCentroid').mockReturnValue({
+    vector: vector({ 100: 0.7 }),
+    spread: 0.71,
+    dimension: 512,
+    expiresAt: Infinity,
+  });
+
+  // a cake at one moment, a truck at another
+  const { asset: video } = await ctx.newAsset({ ownerId, type: AssetType.Video });
+  await searchRepository.upsert(video.id, frameImage({ 3: 1 }));
+  await searchRepository.replaceFrames(video.id, [
+    { frameTimestamp: 1000, embedding: frameImage({ 0: 1 }) },
+    { frameTimestamp: 5000, embedding: frameImage({ 1: 1 }) },
+    { frameTimestamp: 9000, embedding: frameImage({ 2: 1 }) },
+  ]);
+  // a photo of a cake with a bit of truck
+  const { asset: photo } = await ctx.newAsset({ ownerId });
+  await searchRepository.upsert(photo.id, frameImage({ 0: 1, 1: 0.2 }));
+  return { searchRepository, video, photo };
 };
 
 describe(SearchService.name, () => {
@@ -1620,6 +1657,122 @@ describe(SearchService.name, () => {
       const scope = { userIds: [user.id], lockedOwnerId: user.id, privateOwnerId: null };
       const result = await searchRepository.searchSmartV3({ take: 10 }, options, scope);
       expect(result.items).toEqual([]);
+    });
+
+    describe('frames combined', () => {
+      it('should rank a video by its frames together when they show different parts of the query', async () => {
+        const { ctx } = setup();
+        const { user } = await ctx.newUser();
+        const { searchRepository, video, photo } = await newCombinedFramesLibrary(ctx, user.id);
+
+        const cakeAndTruck = vector({ 0: Math.SQRT1_2, 1: Math.SQRT1_2 });
+        const result = await searchRepository.searchSmartV3(
+          { take: 10 },
+          { filter: {}, embedding: cakeAndTruck },
+          userScope(user.id),
+        );
+
+        expect(result.items.map(({ id }) => id)).toEqual([video.id, photo.id]);
+        expect([1000, 5000]).toContain(result.frameTimestamps.get(video.id));
+      });
+
+      it('should not lift a video above a better photo for a query about one thing', async () => {
+        const { ctx } = setup();
+        const { user } = await ctx.newUser();
+        const { searchRepository, video, photo } = await newCombinedFramesLibrary(ctx, user.id);
+        // a truck photo that matches a truck query better than any frame of the video
+        const { asset: truck } = await ctx.newAsset({ ownerId: user.id });
+        await searchRepository.upsert(truck.id, vector({ 100: 0.5, 1: 0.86 }));
+
+        const result = await searchRepository.searchSmartV3(
+          { take: 10 },
+          { filter: {}, embedding: unitVector(1) },
+          userScope(user.id),
+        );
+
+        expect(result.items.map(({ id }) => id)).toEqual([truck.id, video.id, photo.id]);
+        expect(result.frameTimestamps.get(video.id)).toBe(5000);
+      });
+
+      it('should rank a video by its frames together when some of its values are tiny', async () => {
+        const { ctx } = setup();
+        const { user } = await ctx.newUser();
+        const { searchRepository, video, photo } = await newCombinedFramesLibrary(ctx, user.id);
+        const { asset: faint } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+        await searchRepository.upsert(faint.id, vector({ 100: 0.7, 5: 0.71, 7: 0.0005 }));
+        await searchRepository.replaceFrames(faint.id, [{ frameTimestamp: 1000, embedding: frameImage({ 0: 1 }) }]);
+
+        const cakeAndTruck = vector({ 0: Math.SQRT1_2, 1: Math.SQRT1_2 });
+        const result = await searchRepository.searchSmartV3(
+          { take: 10 },
+          { filter: {}, embedding: cakeAndTruck },
+          userScope(user.id),
+        );
+
+        expect(result.items.map(({ id }) => id)).toEqual(expect.arrayContaining([video.id, faint.id, photo.id]));
+        expect(result.items[0].id).toBe(video.id);
+      });
+
+      it('should compute the library centroid in the background', async () => {
+        const { ctx } = setup();
+        const { user } = await ctx.newUser();
+        const searchRepository = ctx.get(SearchRepository);
+        const { asset } = await ctx.newAsset({ ownerId: user.id });
+        await searchRepository.upsert(asset.id, frameImage({ 0: 1 }));
+        const repository = searchRepository as any;
+
+        expect(repository.getImageCentroid(unitVector(0))).toBeUndefined();
+        await repository.imageCentroidRefresh;
+
+        expect(repository.getImageCentroid(unitVector(0))).toEqual(
+          expect.objectContaining({ dimension: 512, spread: expect.any(Number), vector: expect.any(String) }),
+        );
+      });
+
+      it('should leave the ranking alone without a library centroid', async () => {
+        const { ctx } = setup();
+        const { user } = await ctx.newUser();
+        const { searchRepository, video, photo } = await newCombinedFramesLibrary(ctx, user.id);
+        vi.spyOn(searchRepository as any, 'getImageCentroid').mockReturnValue(undefined);
+
+        const cakeAndTruck = vector({ 0: Math.SQRT1_2, 1: Math.SQRT1_2 });
+        const result = await searchRepository.searchSmartV3(
+          { take: 10 },
+          { filter: {}, embedding: cakeAndTruck },
+          userScope(user.id),
+        );
+
+        expect(result.items.map(({ id }) => id)).toEqual([photo.id, video.id]);
+      });
+
+      it('should page a video ranked by its frames together once, where it ranks on one long page', async () => {
+        const { ctx } = setup();
+        const { user } = await ctx.newUser();
+        const { searchRepository, video, photo } = await newCombinedFramesLibrary(ctx, user.id);
+        // a photo that ranks between the video's own best match and its frames combined
+        const { asset: between } = await ctx.newAsset({ ownerId: user.id });
+        await searchRepository.upsert(between.id, frameImage({ 0: 1, 1: 0.6 }));
+
+        const cakeAndTruck = vector({ 0: Math.SQRT1_2, 1: Math.SQRT1_2 });
+        const options = { filter: {}, embedding: cakeAndTruck };
+        const onePage = await searchRepository.searchSmartV3({ take: 10 }, options, userScope(user.id));
+        expect(onePage.items.map(({ id }) => id)).toEqual([video.id, between.id, photo.id]);
+
+        const ids = await collectSmartPages((cursor) =>
+          searchRepository.searchSmartV3({ take: 1, cursor }, options, userScope(user.id)),
+        );
+        expect(ids).toEqual([video.id, between.id, photo.id]);
+
+        const legacy = await Promise.all(
+          [1, 2, 3].map((page) =>
+            searchRepository.searchSmart(
+              { page, size: 1 },
+              { embedding: cakeAndTruck, userIds: [user.id], privateScope: { privateMode: false, userId: user.id } },
+            ),
+          ),
+        );
+        expect(legacy.map(({ items }) => items.map(({ id }) => id))).toEqual([[video.id], [between.id], [photo.id]]);
+      });
     });
 
     it('should replace the frames of a video', async () => {
