@@ -68,6 +68,7 @@ import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
 @Index({ name: 'asset_owner_private_idx', columns: ['ownerId'], where: '"isPrivate" = true' })
 @Index({ columns: ['id', 'stackId'] })
 @Index({ columns: ['ownerId', 'updateId'] })
+@Index({ columns: ['ownerId', 'fileCreatedAt'] })
 @Index({
   name: 'asset_originalFilename_trigram_idx',
   using: 'gin',

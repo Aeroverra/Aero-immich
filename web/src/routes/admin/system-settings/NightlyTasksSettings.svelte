@@ -47,6 +47,12 @@
           bind:checked={configToEdit.nightlyTasks.clusterNewFaces}
         />
         <SettingSwitch
+          title={$t('admin.nightly_tasks_auto_stack_setting')}
+          subtitle={$t('admin.nightly_tasks_auto_stack_setting_description')}
+          key="nightlyTasks.autoStack"
+          bind:checked={configToEdit.nightlyTasks.autoStack}
+        />
+        <SettingSwitch
           title={$t('admin.nightly_tasks_generate_memories_setting')}
           subtitle={$t('admin.nightly_tasks_generate_memories_setting_description')}
           key="nightlyTasks.generateMemories"

@@ -180,6 +180,7 @@ export type ConcurrentQueueName = Exclude<
   | QueueName.StorageTemplateMigration
   | QueueName.FacialRecognition
   | QueueName.DuplicateDetection
+  | QueueName.AutoStack
   | QueueName.BackupDatabase
 >;
 
@@ -260,6 +261,11 @@ export interface INotifyAlbumInviteJob extends IEntityJob {
 
 export interface INotifyAlbumUpdateJob extends IEntityJob, IDelayedJob {
   recipientId: string;
+}
+
+export interface IAutoStackJob extends IEntityJob, IDelayedJob {
+  /** evaluate again when the asset is in an automatic stack, even though it was evaluated before */
+  refresh?: boolean;
 }
 
 export interface INotifyDeletedReimportJob extends IDelayedJob {
@@ -374,6 +380,10 @@ export type JobItem =
   // Duplicate Detection
   | { name: JobName.AssetDetectDuplicatesQueueAll; data: IBaseJob }
   | { name: JobName.AssetDetectDuplicates; data: IEntityJob }
+
+  // Automatic stacks
+  | { name: JobName.AutoStackQueueAll; data: IBaseJob }
+  | { name: JobName.AutoStack; data: IAutoStackJob }
 
   // Memories
   | { name: JobName.MemoryCleanup; data?: IBaseJob }
@@ -604,6 +614,9 @@ export type UserPreferences = {
     timeoutMinutes: number;
     sidebarWeb: boolean;
     includeInMemories: boolean;
+  };
+  autoStack: {
+    enabled: boolean;
   };
   deletedReimport: {
     mode: DeletedReimportMode;

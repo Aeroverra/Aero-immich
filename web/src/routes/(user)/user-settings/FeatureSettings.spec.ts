@@ -74,3 +74,24 @@ test('saves the automatic stacks grouping preference', async ({ data, router, se
   });
   expect(authManager.preferences.stacks.groupAuto).toBe(false);
 });
+
+test('saves the automatic stacks preference', async ({ data, router, settle, api }) => {
+  data.setPreferences(factory.preferences({ autoStack: { enabled: false } }));
+  await router.goto('/user-settings?isOpen=stacks');
+  await authManager.load();
+  await queryClient.query(getUserConfigQuery());
+  await render(FeatureSettings);
+
+  const toggle = page.getByRole('switch', { name: 'stack_similar_photos_automatically', exact: true });
+  await expect.element(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute('aria-checked', 'true');
+
+  await page.getByRole('button', { name: 'save', exact: true }).click();
+  await settle();
+
+  expect(api.updateMyPreferences).toHaveBeenCalledWith({
+    body: expect.objectContaining({ autoStack: { enabled: true } }),
+  });
+  expect(authManager.preferences.autoStack.enabled).toBe(true);
+});
