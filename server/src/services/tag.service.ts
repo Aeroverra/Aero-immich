@@ -67,24 +67,75 @@ export class TagService extends BaseService {
   async update(auth: AuthDto, id: string, dto: TagUpdateDto): Promise<TagResponseDto> {
     await this.requireAccess({ auth, permission: Permission.TagUpdate, ids: [id] });
 
-    const { name, color, isHidden } = dto;
+    const { name, color, isHidden, parentId } = dto;
     const existing = await this.findOrFail(id);
 
-    let value;
-    if (name) {
-      const parts = existing.value.split('/');
-      parts[parts.length - 1] = name;
-      value = parts.join('/');
-    } else {
-      value = existing.value;
+    const parts = existing.value.split('/');
+    const leaf = name || parts.at(-1)!;
+    const moved = parentId !== undefined && parentId !== existing.parentId;
+    const parentValue = moved ? await this.getNewParentValue(auth, id, parentId) : parts.slice(0, -1).join('/');
+    const value = parentValue ? `${parentValue}/${leaf}` : leaf;
+
+    if (value !== existing.value) {
+      const duplicate = await this.tagRepository.getByValue(auth.user.id, value);
+      if (duplicate) {
+        throw new BadRequestException('A tag with that name already exists');
+      }
     }
 
     const assetIds = value === existing.value ? [] : await this.tagRepository.getAssetIdsByTagId(id);
-    const tag = await this.tagRepository.update(id, { value, color, isHidden }, assetIds);
+    const tag = await this.tagRepository.update(
+      id,
+      {
+        value,
+        color,
+        isHidden: moved ? await this.keepHidden(id, parentId, existing.isHidden, isHidden) : isHidden,
+        ...(moved && { parentId }),
+      },
+      assetIds,
+    );
     await this.writeSidecars(assetIds);
-    this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tag({ id })] });
+    if (moved && assetIds.length > 0) {
+      // a rule on a parent tag covers its children, so the moved assets can enter or leave views: they sync again for
+      // clients that only receive the default view
+      await this.customViewRepository.touchAssets(assetIds);
+    }
+    // a move changes the tree (both parents and every path below the tag)
+    this.resourceRepository.send({
+      userIds: [auth.user.id],
+      changed: [moved ? Resource.tags() : Resource.tag({ id })],
+    });
 
     return mapTag(tag);
+  }
+
+  /** The path of the tag a tag moves under, which must not be the tag itself or one of its children */
+  private async getNewParentValue(auth: AuthDto, id: string, parentId: string | null) {
+    if (!parentId) {
+      return '';
+    }
+
+    await this.requireAccess({ auth, permission: Permission.TagRead, ids: [parentId] });
+    if (await this.tagRepository.isInSubtree(id, parentId)) {
+      throw new BadRequestException('A tag cannot move under itself or one of its children');
+    }
+
+    const parent = await this.findOrFail(parentId);
+    return parent.value;
+  }
+
+  /**
+  The isHidden flag of a moved tag. A tag hidden through a hidden parent stays hidden when it moves out from under
+  it (it becomes hidden itself, so its children stay hidden too), unless the same update unhides it.
+  */
+  private async keepHidden(id: string, parentId: string | null, wasHiddenItself: boolean, isHidden?: boolean) {
+    if (isHidden !== undefined || wasHiddenItself) {
+      return isHidden;
+    }
+
+    const wasHidden = await this.tagRepository.isHidden(id);
+    const parentHidden = parentId ? await this.tagRepository.isHidden(parentId) : false;
+    return wasHidden && !parentHidden ? true : undefined;
   }
 
   async upsert(auth: AuthDto, dto: TagUpsertDto) {
