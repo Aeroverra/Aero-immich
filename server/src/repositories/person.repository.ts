@@ -11,7 +11,7 @@ import {
 } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
-import { AssetFace, PersonUser, columns } from 'src/database.js';
+import { AssetFace, PersonUser, columns, type ViewFilter } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
 import { AssetFileType, AssetVisibility, SourceType, UserMetadataKey } from 'src/enum.js';
@@ -24,8 +24,11 @@ import { PersonTable } from 'src/schema/tables/person.table.js';
 import {
   anyUuid,
   dummy,
+  dummyViewFilter,
   inSharedAlbum,
+  isViewUnrestricted,
   removeUndefinedKeys,
+  viewAssetPredicate,
   withEdits,
   withFilePath,
   withVideoStream,
@@ -178,23 +181,36 @@ const visibleFaces = selectFrom('asset_face')
 
 /**
 Drops faces on private assets that the scope may not see: private assets are visible only to their owner,
-and only while that owner's session is in private mode (same rule as `withPrivateScope`).
+and only while that owner's session is in private mode (same rule as `withPrivateScope`). Faces on assets the
+active view hides are dropped too, as `withPrivateScope` does for assets.
 */
 const withoutHiddenPrivateFaces =
   (scope: PrivateScope) =>
   <O>(qb: SelectQueryBuilder<DB, 'asset_face', O>) =>
-    qb.where((eb) =>
-      eb.not(
-        eb.exists(
-          eb
-            .selectFrom('asset')
-            .select(sql.lit(1).as('one'))
-            .whereRef('asset.id', '=', 'asset_face.assetId')
-            .where('asset.isPrivate', '=', true)
-            .$if(scope.privateMode, (qb) => qb.where('asset.ownerId', '!=', scope.userId)),
+    qb
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('asset')
+              .select(sql.lit(1).as('one'))
+              .whereRef('asset.id', '=', 'asset_face.assetId')
+              .where('asset.isPrivate', '=', true)
+              .$if(scope.privateMode, (qb) => qb.where('asset.ownerId', '!=', scope.userId)),
+          ),
         ),
-      ),
-    );
+      )
+      .$if(!isViewUnrestricted(scope.view), (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('asset')
+              .select(sql.lit(1).as('one'))
+              .whereRef('asset.id', '=', 'asset_face.assetId')
+              .where((eb) => viewAssetPredicate(eb, scope.view!)),
+          ),
+        ),
+      );
 
 const withPerson = ({ viewingUserId }: WithPersonOptions) => {
   return (eb: ExpressionBuilder<DB, 'asset_face'>) =>
@@ -1028,6 +1044,21 @@ export class PersonRepository {
       .where('person.personGroupId', '=', personGroupId)
       .executeTakeFirst()
       .then((row) => row?.isPrivate ?? false);
+  }
+
+  /** Whether the person's current feature photo belongs to an asset that passes the view. */
+  @GenerateSql({ params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }, dummyViewFilter] })
+  isCoverAssetInView({ ownerId, personGroupId }: PersonId, view: ViewFilter) {
+    return this.db
+      .selectFrom('person')
+      .innerJoin('asset_face', 'asset_face.id', 'person.faceAssetId')
+      .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .select('asset.id')
+      .where('person.ownerId', '=', ownerId)
+      .where('person.personGroupId', '=', personGroupId)
+      .where((eb) => viewAssetPredicate(eb, view))
+      .executeTakeFirst()
+      .then((row) => !!row);
   }
 
   @GenerateSql()

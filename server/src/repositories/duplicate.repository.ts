@@ -2,14 +2,20 @@ import { Injectable } from '@nestjs/common';
 import { sql, type Kysely, type NotNull, type Selectable, type ShallowDehydrateObject } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
-import { columns } from 'src/database.js';
 import { Chunked, DummyValue, GenerateSql } from 'src/decorators.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
 import { AssetType, VectorIndex } from 'src/enum.js';
 import { probes } from 'src/repositories/database.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
-import { anyUuid, asUuid, withDefaultVisibility, withPrivateScope, type PrivateScope } from 'src/utils/database.js';
+import {
+  anyUuid,
+  asUuid,
+  withDefaultVisibility,
+  withEffectiveTagColumns,
+  withPrivateScope,
+  type PrivateScope,
+} from 'src/utils/database.js';
 
 // Maximum number of candidate duplicates to return from vector search
 const DUPLICATE_SEARCH_LIMIT = 64;
@@ -61,7 +67,7 @@ export class DuplicateRepository {
                     jsonArrayFrom(
                       eb
                         .selectFrom('tag')
-                        .select(columns.tag)
+                        .select(withEffectiveTagColumns)
                         .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
                         .whereRef('tag_asset.assetId', '=', 'asset.id'),
                     ).as('tags'),
@@ -136,7 +142,7 @@ export class DuplicateRepository {
               jsonArrayFrom(
                 eb
                   .selectFrom('tag')
-                  .select(columns.tag)
+                  .select(withEffectiveTagColumns)
                   .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
                   .whereRef('tag_asset.assetId', '=', 'asset.id'),
               ).as('tags'),

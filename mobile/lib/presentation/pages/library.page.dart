@@ -10,6 +10,7 @@ import 'package:immich_mobile/presentation/widgets/images/local_album_thumbnail.
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/presentation/widgets/people/partner_user_avatar.widget.dart';
+import 'package:immich_mobile/providers/custom_view.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/user.provider.dart';
@@ -437,6 +438,9 @@ class _QuickAccessButtonList extends ConsumerWidget {
     final partnerSharedWithAsync = ref.watch(sharedWithPartnerProvider);
     final partners = partnerSharedWithAsync.valueOrNull ?? [];
     final isPrivateMode = ref.watch(isPrivateModeProvider);
+    final canReviewTags =
+        ref.watch(customViewsSupportedProvider) &&
+        ref.watch(Store.userMetadata.preferences().select((value) => value.valueOrNull?.tagsEnabled ?? false));
 
     final items = [
       _QuickAccessItem(
@@ -454,6 +458,12 @@ class _QuickAccessButtonList extends ConsumerWidget {
           leading: const Icon(Icons.lock_person_outlined, size: 26),
           title: context.t.private_photos,
           onTap: () => context.pushRoute(const PrivateFolderRoute()),
+        ),
+      if (canReviewTags)
+        _QuickAccessItem(
+          leading: const Icon(Icons.fact_check_outlined, size: 26),
+          title: context.t.tag_review,
+          onTap: () => context.pushRoute(TagReviewRoute()),
         ),
       _QuickAccessItem(
         leading: const Icon(Icons.group_outlined, size: 26),
