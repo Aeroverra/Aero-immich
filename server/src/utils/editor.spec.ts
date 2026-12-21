@@ -74,6 +74,7 @@ const createFace = (params: Partial<AssetFace> = {}): AssetFace => ({
   assetVisibility: AssetVisibility.Timeline,
   assetDeletedAt: null,
   frameTimestamp: null,
+  isWholeAsset: false,
   ...params,
 });
 
@@ -156,6 +157,19 @@ describe('checkFaceVisibility', () => {
 
     expect(result.visible).toHaveLength(0);
     expect(result.hidden).toHaveLength(1);
+  });
+
+  it('should keep a whole-asset mark visible under a small crop', () => {
+    // the mark's box is the whole picture, so a crop of a quarter of it overlaps only 25%
+    const faces = [
+      createFace({ isWholeAsset: true, boundingBoxX1: 0, boundingBoxY1: 0, boundingBoxX2: 1000, boundingBoxY2: 1000 }),
+    ];
+    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
+
+    const result = checkFaceVisibility(faces, assetDimensions, crop);
+
+    expect(result.visible).toHaveLength(1);
+    expect(result.hidden).toHaveLength(0);
   });
 
   it('should correctly categorize multiple faces', () => {

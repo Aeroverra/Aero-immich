@@ -2,7 +2,7 @@ import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAct
 import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
 import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
-import AssetAddPeopleModal from '#lib/modals/AssetAddPeopleModal.svelte';
+import AssetPeopleModal from '#lib/modals/AssetPeopleModal.svelte';
 import AssetTagModal from '#lib/modals/AssetTagModal.svelte';
 import StackSelectionModal from '#lib/modals/StackSelectionModal.svelte';
 import { getAssetBulkActions } from '#lib/services/asset.service.ts';
@@ -11,7 +11,7 @@ import type { MockData } from '#test/common/data.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { renderWithTooltips } from '#test/unit/helpers.ts';
-import { AssetTypeEnum, AssetVisibility, StackActionMode, StackSource } from '@immich/sdk';
+import { AssetVisibility, StackActionMode, StackSource } from '@immich/sdk';
 import { modalManager, toastManager, type ActionItem } from '@immich/ui';
 import { afterEach, expect, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -94,14 +94,12 @@ test('tags the stacked items with a remembered choice without asking', async ({ 
   expect(show).toHaveBeenCalledExactlyOnceWith(AssetTagModal, { assetIds: [...selectedIds, ...memberIds] });
 });
 
-test('offers adding people only when the selection has an owned video', async ({ data }) => {
+test('offers editing people on owned assets while people are turned on', async ({ data }) => {
   await setup(data);
-  expect(getAssetBulkActions($t).AddPeople.$if?.()).toBe(false);
-
-  const video = factory.asset({ type: AssetTypeEnum.Video });
-  data.addAssets(video);
-  assetMultiSelectManager.selectAssets([toTimelineAsset(video)]);
   expect(getAssetBulkActions($t).AddPeople.$if?.()).toBe(true);
+
+  authManager.setPreferences(factory.preferences({ people: { ...factory.preferences().people, enabled: false } }));
+  expect(getAssetBulkActions($t).AddPeople.$if?.()).toBe(false);
 });
 
 test('adds people to the stacked items with a remembered choice without asking', async ({ data }) => {
@@ -110,7 +108,7 @@ test('adds people to the stacked items with a remembered choice without asking',
 
   await run(getAssetBulkActions($t).AddPeople);
 
-  expect(show).toHaveBeenCalledExactlyOnceWith(AssetAddPeopleModal, { assetIds: [...selectedIds, ...memberIds] });
+  expect(show).toHaveBeenCalledExactlyOnceWith(AssetPeopleModal, { assetIds: [...selectedIds, ...memberIds] });
   expect(assetMultiSelectManager.selectionActive).toBe(false);
 });
 
