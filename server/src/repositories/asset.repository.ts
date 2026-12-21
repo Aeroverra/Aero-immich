@@ -568,6 +568,7 @@ export class AssetRepository {
             {
               duplicatesDetectedAt: eb.ref('excluded.duplicatesDetectedAt'),
               facesRecognizedAt: eb.ref('excluded.facesRecognizedAt'),
+              facesRotationCheckedAt: eb.ref('excluded.facesRotationCheckedAt'),
               metadataExtractedAt: eb.ref('excluded.metadataExtractedAt'),
               ocrAt: eb.ref('excluded.ocrAt'),
               autoStackedAt: eb.ref('excluded.autoStackedAt'),

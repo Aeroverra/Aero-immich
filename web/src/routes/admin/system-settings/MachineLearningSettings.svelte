@@ -391,6 +391,48 @@
             isEdited={configToEdit.machineLearning.facialRecognition.minFaces !==
               config.machineLearning.facialRecognition.minFaces}
           />
+
+          <hr />
+
+          <SettingSwitch
+            title={$t('admin.machine_learning_face_rotation_retry')}
+            subtitle={$t('admin.machine_learning_face_rotation_retry_description')}
+            key="machineLearning.facialRecognition.rotationRetry.enabled"
+            bind:checked={configToEdit.machineLearning.facialRecognition.rotationRetry.enabled}
+            disabled={!configToEdit.machineLearning.enabled || !configToEdit.machineLearning.facialRecognition.enabled}
+          />
+
+          <SettingInputField
+            inputType={SettingInputFieldType.NUMBER}
+            label={$t('admin.machine_learning_face_rotation_retry_min_score')}
+            description={$t('admin.machine_learning_face_rotation_retry_min_score_description')}
+            key="machineLearning.facialRecognition.rotationRetry.minScore"
+            bind:value={configToEdit.machineLearning.facialRecognition.rotationRetry.minScore}
+            step="0.01"
+            min={0.1}
+            max={1}
+            disabled={!configToEdit.machineLearning.enabled ||
+              !configToEdit.machineLearning.facialRecognition.enabled ||
+              !configToEdit.machineLearning.facialRecognition.rotationRetry.enabled}
+            isEdited={configToEdit.machineLearning.facialRecognition.rotationRetry.minScore !==
+              config.machineLearning.facialRecognition.rotationRetry.minScore}
+          />
+
+          <SettingInputField
+            inputType={SettingInputFieldType.NUMBER}
+            label={$t('admin.machine_learning_face_rotation_retry_min_candidate_score')}
+            description={$t('admin.machine_learning_face_rotation_retry_min_candidate_score_description')}
+            key="machineLearning.facialRecognition.rotationRetry.minCandidateScore"
+            bind:value={configToEdit.machineLearning.facialRecognition.rotationRetry.minCandidateScore}
+            step="0.01"
+            min={0.05}
+            max={1}
+            disabled={!configToEdit.machineLearning.enabled ||
+              !configToEdit.machineLearning.facialRecognition.enabled ||
+              !configToEdit.machineLearning.facialRecognition.rotationRetry.enabled}
+            isEdited={configToEdit.machineLearning.facialRecognition.rotationRetry.minCandidateScore !==
+              config.machineLearning.facialRecognition.rotationRetry.minCandidateScore}
+          />
         </div>
       </SettingAccordion>
 

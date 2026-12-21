@@ -85,6 +85,17 @@ This setting affects whether a result from the face detection model is filtered 
 
 After changing this setting, it will only apply to new face detection jobs. To apply the new setting to all assets, you need to re-run face detection for all assets.
 
+### Retry faces that are not upright
+
+The detection model is trained on upright faces, so a face that is sideways or upside down in the image often gets a low score and is filtered out. With this setting enabled (the default), such a face is not dropped right away. Its eyes and mouth tell how far it is turned, the image is turned by that angle to bring the face upright, and detection runs again on the turned image. Faces that are turned about the same way share one extra pass, and a face that was already detected is never added twice.
+
+- **Minimum score to retry** is the score a face that is not upright needs in the first pass for the image to be turned for it. Lower values retry more faces at the cost of more detection passes.
+- **Minimum score after turning** is the score the face needs once it is upright. It is never higher than the minimum detection score.
+
+Faces that still score too low are kept as candidates (their box, landmarks, score and the angle the image was turned by), so these limits can be tuned later without detecting again. They never show up as faces.
+
+To check the assets that were processed before this setting existed, run the Face Detection job with "Missing": it also queues assets without a detected face that were never checked this way. The machine learning service has to support the retry. An older service detects faces as before, and assets it processes are checked once a newer service handles them.
+
 ### Maximum recognition distance
 
 The distance threshold described in How Facial Recognition Works. The default works well for most people, but it may be worth lowering it if the library has twins or otherwise very similar looking people. A threshold that's too low just means needing to merge duplicate people after facial recognition, whereas a threshold too high can produce unsalvageable results. It is strongly recommended not to go below 0.3 or above 0.7.

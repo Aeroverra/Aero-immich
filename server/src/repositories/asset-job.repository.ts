@@ -4,7 +4,7 @@ import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { AssetFileType, AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetFileType, AssetStatus, AssetType, AssetVisibility, SourceType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import {
   asUuid,
@@ -439,10 +439,36 @@ export class AssetJobRepository {
       .stream();
   }
 
-  @GenerateSql({ params: [], stream: true })
-  streamForDetectFacesJob(force?: boolean) {
+  /**
+  With `rotationRetry`, the assets that are missing face detection include those it found no face in before it turned
+  the image for faces that are not upright.
+  */
+  @GenerateSql(
+    { params: [], stream: true },
+    { name: 'missing with rotation retry', params: [false, true], stream: true },
+  )
+  streamForDetectFacesJob(force?: boolean, rotationRetry?: boolean) {
     return this.assetsWithPreviews()
-      .$if(force === false, (qb) => qb.where('job_status.facesRecognizedAt', 'is', null))
+      .$if(force === false && !rotationRetry, (qb) => qb.where('job_status.facesRecognizedAt', 'is', null))
+      .$if(force === false && !!rotationRetry, (qb) =>
+        qb.where((eb) =>
+          eb.or([
+            eb('job_status.facesRecognizedAt', 'is', null),
+            eb.and([
+              eb('job_status.facesRotationCheckedAt', 'is', null),
+              eb.not(
+                eb.exists(
+                  eb
+                    .selectFrom('asset_face')
+                    .whereRef('asset_face.assetId', '=', 'asset.id')
+                    .where('asset_face.sourceType', '=', SourceType.MachineLearning)
+                    .where('asset_face.frameTimestamp', 'is', null),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+      )
       .select(['asset.id'])
       .orderBy('asset.fileCreatedAt', 'desc')
       .stream();

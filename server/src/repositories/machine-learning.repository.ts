@@ -77,7 +77,11 @@ export type ModelPayload = { imagePath: string } | { image: Buffer } | { text: s
 
 type ModelOptions = { modelName: string };
 
-export type FaceDetectionOptions = ModelOptions & { minScore: number };
+export type FaceRotationRetryOptions = { minScore: number; minCandidateScore: number };
+export type FaceDetectionOptions = ModelOptions & {
+  minScore: number;
+  rotationRetry?: FaceRotationRetryOptions & { enabled: boolean };
+};
 export type OcrOptions = ModelOptions & {
   minDetectionScore: number;
   minRecognitionScore: number;
@@ -107,7 +111,7 @@ export type OcrResponse = { [ModelTask.OCR]: OCR } & VisualResponse;
 
 export type FacialRecognitionRequest = {
   [ModelTask.FACIAL_RECOGNITION]: {
-    [ModelType.DETECTION]: ModelOptions & { options: { minScore: number } };
+    [ModelType.DETECTION]: ModelOptions & { options: { minScore: number; rotationRetry?: FaceRotationRetryOptions } };
     [ModelType.RECOGNITION]: ModelOptions;
   };
 };
@@ -118,7 +122,20 @@ export interface Face {
   score: number;
 }
 
-export type FacialRecognitionResponse = { [ModelTask.FACIAL_RECOGNITION]: Face[] } & VisualResponse;
+/** A face the detector saw without accepting it, as it was last seen and how far the image was turned for it. */
+export interface FaceCandidate {
+  boundingBox: BoundingBox;
+  score: number;
+  landmarks: [number, number][];
+  angle: number;
+}
+
+/** A service that turns the image for faces that are not upright answers the candidates beside the faces. */
+export type FacesWithCandidates = { faces: Face[]; candidates: FaceCandidate[] };
+
+export type FacialRecognitionResponse = {
+  [ModelTask.FACIAL_RECOGNITION]: Face[] | FacesWithCandidates;
+} & VisualResponse;
 
 /** The image quality measures have no model file, the name identifies how they were computed. */
 export const IMAGE_QUALITY_MODEL_NAME = 'laplacian';
@@ -199,9 +216,13 @@ export type MachineLearningRequest =
   | ImageAnalysisRequest;
 export type TextEncodingOptions = ModelOptions & { language?: string };
 
+// how long a server that refused the options of a request is asked without them before they are tried again
+const OLDER_SERVER_MINUTES = 10;
+
 @Injectable()
 export class MachineLearningRepository {
   private healthyMap: Record<string, boolean> = {};
+  private olderUntil: Record<string, number> = {};
   private interval?: ReturnType<typeof setInterval>;
   private _config?: MachineLearningConfig;
 
@@ -227,6 +248,7 @@ export class MachineLearningRepository {
         delete this.healthyMap[url];
       }
     }
+    this.olderUntil = {};
 
     if (!config.enabled || !config.availabilityChecks.enabled) {
       return;
@@ -286,33 +308,48 @@ export class MachineLearningRepository {
   /**
   `long` requests take about as long as their input (speech to text on a CPU can take an hour), so they are sent
   without the 300 s header timeout of fetch and a failure does not mark the server unhealthy.
+
+  `older` is the same request without the options an older service does not know. A server that refuses the request
+  is asked again with it, and is asked with it alone for the next minutes.
   */
   private async predict<T>(
     payload: ModelPayload,
     config: MachineLearningRequest,
-    { long = false }: { long?: boolean } = {},
+    { long = false, older }: { long?: boolean; older?: MachineLearningRequest } = {},
   ): Promise<T> {
     const formData = await this.getFormData(payload, config);
+    const olderFormData = older && this.withEntries(formData, older);
 
     for (const url of [
       // try healthy servers first
       ...this.config.urls.filter((url) => this.isHealthy(url)),
       ...this.config.urls.filter((url) => !this.isHealthy(url)),
     ]) {
-      try {
-        const response = long
-          ? await postWithoutTimeout(new URL('predict', url), formData, LONG_REQUEST_TIMEOUT)
-          : await fetch(new URL('predict', url), { method: 'POST', body: formData });
-        if (response.ok) {
-          this.setHealthy(url, true);
-          return response.json();
-        }
+      const bodies = olderFormData ? [formData, olderFormData] : [formData];
+      const asked = Date.now() < (this.olderUntil[url] ?? 0) ? bodies.slice(-1) : bodies;
+      for (const body of asked) {
+        try {
+          const response = long
+            ? await postWithoutTimeout(new URL('predict', url), body, LONG_REQUEST_TIMEOUT)
+            : await fetch(new URL('predict', url), { method: 'POST', body });
+          if (response.ok) {
+            this.setHealthy(url, true);
+            if (body !== asked[0]) {
+              this.logger.warn(
+                `Machine learning server "${url}" refused the request with its newer options and answered without them. It is asked without them for the next ${OLDER_SERVER_MINUTES} minutes.`,
+              );
+              this.olderUntil[url] = Date.now() + Duration.fromObject({ minutes: OLDER_SERVER_MINUTES }).toMillis();
+            }
+            return response.json();
+          }
 
-        this.logger.warn(
-          `Machine learning request to "${url}" failed with status ${response.status}: ${response.statusText}`,
-        );
-      } catch (error: Error | unknown) {
-        this.logger.warn(`Machine learning request to "${url}" failed`, error);
+          this.logger.warn(
+            `Machine learning request to "${url}" failed with status ${response.status}: ${response.statusText}`,
+          );
+        } catch (error: Error | unknown) {
+          this.logger.warn(`Machine learning request to "${url}" failed`, error);
+          break;
+        }
       }
 
       if (!long) {
@@ -323,19 +360,32 @@ export class MachineLearningRepository {
     throw new Error(`Machine learning request '${JSON.stringify(config)}' failed for all URLs`);
   }
 
-  async detectFaces(imagePath: string, { modelName, minScore }: FaceDetectionOptions) {
-    const request = {
+  /**
+  `candidates` is only answered by a service that turned the image for faces that are not upright: an older service
+  ignores the option or refuses the request, and answers the faces alone.
+  */
+  async detectFaces(
+    imagePath: string,
+    { modelName, minScore, rotationRetry }: FaceDetectionOptions,
+  ): Promise<{ imageHeight: number; imageWidth: number; faces: Face[]; candidates?: FaceCandidate[] }> {
+    const request = (turned?: FaceRotationRetryOptions): FacialRecognitionRequest => ({
       [ModelTask.FACIAL_RECOGNITION]: {
-        [ModelType.DETECTION]: { modelName, options: { minScore } },
+        [ModelType.DETECTION]: { modelName, options: { minScore, ...(turned && { rotationRetry: turned }) } },
         [ModelType.RECOGNITION]: { modelName },
       },
-    };
-    const response = await this.predict<FacialRecognitionResponse>({ imagePath }, request);
-    return {
-      imageHeight: response.imageHeight,
-      imageWidth: response.imageWidth,
-      faces: response[ModelTask.FACIAL_RECOGNITION],
-    };
+    });
+    const response = rotationRetry?.enabled
+      ? await this.predict<FacialRecognitionResponse>(
+          { imagePath },
+          request({ minScore: rotationRetry.minScore, minCandidateScore: rotationRetry.minCandidateScore }),
+          { older: request() },
+        )
+      : await this.predict<FacialRecognitionResponse>({ imagePath }, request());
+    const found = response[ModelTask.FACIAL_RECOGNITION];
+    const { imageHeight, imageWidth } = response;
+    return Array.isArray(found)
+      ? { imageHeight, imageWidth, faces: found }
+      : { imageHeight, imageWidth, faces: found.faces, candidates: found.candidates };
   }
 
   /**
@@ -416,6 +466,14 @@ export class MachineLearningRepository {
     };
     const response = await this.predict<TranscriptionResponse>({ audio }, request, { long: true });
     return response[ModelTask.SPEECH_TO_TEXT];
+  }
+
+  private withEntries(formData: FormData, config: MachineLearningRequest): FormData {
+    const copy = new FormData();
+    for (const [name, value] of formData) {
+      copy.append(name, name === 'entries' ? JSON.stringify(config) : value);
+    }
+    return copy;
   }
 
   private async getFormData(payload: ModelPayload, config: MachineLearningRequest): Promise<FormData> {

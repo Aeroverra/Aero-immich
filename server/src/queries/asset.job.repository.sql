@@ -987,6 +987,41 @@ where
 order by
   "asset"."fileCreatedAt" desc
 
+-- AssetJobRepository.streamForDetectFacesJob (missing with rotation retry)
+select
+  "asset"."id"
+from
+  "asset"
+  inner join "asset_job_status" as "job_status" on "assetId" = "asset"."id"
+where
+  "asset"."visibility" != $1
+  and "asset"."deletedAt" is null
+  and exists (
+    select
+    from
+      "asset_file"
+    where
+      "assetId" = "asset"."id"
+      and "asset_file"."type" = $2
+  )
+  and (
+    "job_status"."facesRecognizedAt" is null
+    or (
+      "job_status"."facesRotationCheckedAt" is null
+      and not exists (
+        select
+        from
+          "asset_face"
+        where
+          "asset_face"."assetId" = "asset"."id"
+          and "asset_face"."sourceType" = $3
+          and "asset_face"."frameTimestamp" is null
+      )
+    )
+  )
+order by
+  "asset"."fileCreatedAt" desc
+
 -- AssetJobRepository.streamForVideoFrameAnalysis
 select
   "asset"."id"

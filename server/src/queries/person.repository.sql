@@ -1434,6 +1434,37 @@ from
       1
   ) as "dummy"
 
+-- PersonRepository.replaceFaceCandidates
+with
+  "removed" as (
+    delete from "asset_face_candidate"
+    where
+      "assetId" = $1
+  ),
+  "added" as (
+    insert into
+      "asset_face_candidate" (
+        "assetId",
+        "imageWidth",
+        "imageHeight",
+        "boundingBoxX1",
+        "boundingBoxY1",
+        "boundingBoxX2",
+        "boundingBoxY2",
+        "score",
+        "landmarks",
+        "angle"
+      )
+    values
+      ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+  )
+select
+from
+  (
+    select
+      1
+  ) as "dummy"
+
 -- PersonRepository.updateForWritableOwners
 update "person"
 set

@@ -185,6 +185,18 @@ export const createApp = () => {
           urlInput: (index: number) => page.getByRole('textbox', { name: 'url', exact: true }).nth(index),
           removeUrlButton: (index: number) => button('remove').nth(index),
           addUrlButton: button('add_url'),
+          rotationRetrySwitch: page.getByRole('switch', {
+            name: 'admin.machine_learning_face_rotation_retry',
+            exact: true,
+          }),
+          rotationRetryMinScoreInput: page.getByRole('spinbutton', {
+            name: 'admin.machine_learning_face_rotation_retry_min_score',
+            exact: true,
+          }),
+          rotationRetryMinCandidateScoreInput: page.getByRole('spinbutton', {
+            name: 'admin.machine_learning_face_rotation_retry_min_candidate_score',
+            exact: true,
+          }),
         },
         backup: {
           cronPresetSelect: page.getByRole('combobox', { name: 'admin.cron_expression_presets', exact: true }),

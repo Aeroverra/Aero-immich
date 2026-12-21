@@ -248,6 +248,14 @@ export type AdminConfigFaceAttributesDto = {
     /** Name of the model to use */
     modelName: string;
 };
+export type AdminConfigFaceRotationRetryDto = {
+    /** Whether a face that is not upright is detected again in an image turned to bring it upright */
+    enabled: boolean;
+    /** Minimum confidence score of a face for the image to be turned for it */
+    minCandidateScore: number;
+    /** Minimum confidence score for a face detected in a turned image */
+    minScore: number;
+};
 export type AdminConfigFacialRecognitionDto = {
     /** Whether the task is enabled */
     enabled: boolean;
@@ -259,6 +267,7 @@ export type AdminConfigFacialRecognitionDto = {
     minScore: number;
     /** Name of the model to use */
     modelName: string;
+    rotationRetry: AdminConfigFaceRotationRetryDto;
 };
 export type AdminConfigOcrDto = {
     /** Whether the task is enabled */
