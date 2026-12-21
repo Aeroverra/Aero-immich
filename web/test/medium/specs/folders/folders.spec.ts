@@ -35,6 +35,26 @@ test.describe('folders', () => {
     expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [asset.id], force: false } });
   });
 
+  test('undoing a trash from the viewer reopens the asset in the folder', async ({ page, data, api, app }) => {
+    const asset = factory.asset({ originalPath: '/library/trip/a.jpg', originalFileName: 'a.jpg' });
+    const next = factory.asset({ originalPath: '/library/trip/b.jpg', originalFileName: 'b.jpg' });
+    data.addAssets([asset, next]);
+    await page.goto(Route.folders({ path: '/library/trip' }));
+    await app.timeline.thumbnail(asset).click();
+    await app.viewer.waitForAsset(asset);
+    await app.viewer.deleteButton.click();
+    await app.viewer.waitForAsset(next);
+
+    await app.undoButton.click();
+
+    await app.viewer.waitForAsset(asset);
+    await app.viewer.backButton.click();
+    await expect(app.timeline.thumbnail(asset)).toBeVisible();
+    await expect(app.timeline.thumbnail(next)).toBeVisible();
+    expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [asset.id], force: false } });
+    expect(api.restoreAssets).toHaveBeenCalledWith({ body: { ids: [asset.id] } });
+  });
+
   test('back from the viewer restores the folder scroll position', async ({ page, data, app }) => {
     const assets = data.addTimeline({ years: 1 });
     const asset = assets[200];
