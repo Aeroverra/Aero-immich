@@ -531,6 +531,12 @@ test('saves the feature settings', async ({ router, render, settle, api, app }) 
       recentlyAdded: { sidebarWeb: false },
       stacks: { groupAuto: true },
       autoStack: { enabled: false },
+      cameraGroups: {
+        enabled: true,
+        copyTags: true,
+        keepTags: ['{immich-go}/*', 'Source/*', 'Takeout', 'takeout-*'],
+        reviewTags: ['Unreviewed'],
+      },
       privateMode: { sidebarWeb: false, timeoutMinutes: 30, includeInMemories: false },
     },
   });
