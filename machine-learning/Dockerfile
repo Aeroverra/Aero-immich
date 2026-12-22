@@ -155,7 +155,8 @@ ARG DEVICE
 
 COPY --from=mimalloc /libmimalloc.so /usr/lib/libmimalloc.so
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends tini ccache libgomp1 && \
+    # libEGL and libGLESv2 are loaded by MediaPipe (face attributes) even when it runs on the CPU
+    apt-get install -y --no-install-recommends tini ccache libgomp1 libegl1 libgles2 && \
     apt-get autoremove -yqq && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \

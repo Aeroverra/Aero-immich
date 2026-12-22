@@ -14,6 +14,7 @@ import { DatabaseBackupService } from 'src/services/database-backup.service.js';
 import { DatabaseService } from 'src/services/database.service.js';
 import { DownloadService } from 'src/services/download.service.js';
 import { DuplicateService } from 'src/services/duplicate.service.js';
+import { FaceAttributeService } from 'src/services/face-attribute.service.js';
 import { FutoBackupsService } from 'src/services/futo-backups.service.js';
 import { HlsService } from 'src/services/hls.service.js';
 import { IntegrityService } from 'src/services/integrity.service.js';
@@ -84,6 +85,7 @@ export const services = [
   NotificationService,
   NotificationAdminService,
   OcrService,
+  FaceAttributeService,
   ClusterGroupService,
   PartnerService,
   PasskeyService,
