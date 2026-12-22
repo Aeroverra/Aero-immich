@@ -530,6 +530,7 @@ test('saves the feature settings', async ({ router, render, settle, api, app }) 
       cast: { gCastEnabled: false },
       recentlyAdded: { sidebarWeb: false },
       stacks: { groupAuto: true },
+      autoStack: { enabled: false },
       privateMode: { sidebarWeb: false, timeoutMinutes: 30, includeInMemories: false },
     },
   });
