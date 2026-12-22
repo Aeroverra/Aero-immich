@@ -26,7 +26,7 @@
   import { alwaysLoadOriginalVideo } from '#lib/stores/preferences.store.ts';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
   import { getSharedLink, handlePromiseError } from '#lib/utils.ts';
-  import { navigateToAsset } from '#lib/utils/asset-utils.ts';
+  import { isStackGrouped, navigateToAsset } from '#lib/utils/asset-utils.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { InvocationTracker } from '#lib/utils/invocationTracker.ts';
   import { navigate } from '#lib/utils/navigation.ts';
@@ -105,7 +105,12 @@
 
   const asset = $derived(previewStackedAsset ?? cursor.current);
   let deletedStackId = $state<string>();
-  const currentStackId = $derived(withStacked && !authManager.isSharedLink ? cursor.current.stack?.id : undefined);
+  // the assets of an automatic stack are shown one by one while the user does not group them
+  const currentStackId = $derived(
+    withStacked && !authManager.isSharedLink && cursor.current.stack && isStackGrouped(cursor.current.stack)
+      ? cursor.current.stack.id
+      : undefined,
+  );
   const stackId = $derived(currentStackId === deletedStackId ? undefined : currentStackId);
   const activityParams = $derived({ albumId: album?.id ?? '', assetId: asset.id });
   const isActivityEnabled = $derived(!!album && isShared && authManager.authenticated);

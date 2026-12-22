@@ -26,6 +26,7 @@
   import { queryClient } from '#lib/queries/client.ts';
   import { keyboardManager } from '#lib/stores/keyboard-manager.svelte.ts';
   import { mediaQueryManager } from '#lib/stores/media-query-manager.svelte.ts';
+  import { isGroupingAutoStacks } from '#lib/utils/asset-utils.ts';
   import { isAssetViewerRoute, navigate } from '#lib/utils/navigation.ts';
   import { getTimes, toTimelineAsset, type ScrubberListener } from '#lib/utils/timeline-util.ts';
   import {
@@ -98,7 +99,13 @@
   const timelineManager = new TimelineManager();
   boundTimelineManager = timelineManager;
   onDestroy(() => timelineManager.destroy());
-  $effect(() => options && void timelineManager.updateOptions(options));
+  // wherever stacks are collapsed, stacks created automatically follow the user preference
+  const timelineOptions = $derived(
+    options?.withStacked && options.withAutoStacked === undefined && !isGroupingAutoStacks()
+      ? { ...options, withAutoStacked: false }
+      : options,
+  );
+  $effect(() => timelineOptions && void timelineManager.updateOptions(timelineOptions));
 
   const onAssetReturn = async (asset: AssetResponseDto) => {
     timelineManager.upsertAssets([toTimelineAsset(asset)]);
