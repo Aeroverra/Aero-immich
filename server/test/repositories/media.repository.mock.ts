@@ -22,6 +22,7 @@ export const newMediaRepositoryMock = (): Mocked<RepositoryInterface<MediaReposi
     transcode: vitest.fn(),
     getVideoFrame: vitest.fn().mockResolvedValue(Buffer.from('')),
     extractVideoFrame: vitest.fn().mockResolvedValue(Buffer.from('frame')),
+    extractVideoFrames: vitest.fn().mockImplementation(async function* () {}),
     extractAudio: vitest.fn().mockResolvedValue(Buffer.from('audio')),
     getImageMetadata: vitest.fn().mockResolvedValue({ width: 0, height: 0 }),
   };

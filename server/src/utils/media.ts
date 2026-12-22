@@ -510,25 +510,108 @@ const getColorMetadataOverrides = (videoStream: VideoStreamInfo): string[] => {
   return [`-bsf:${videoStream.index}`, `${videoStream.codecName}_metadata=${metadataOverrides.join(':')}`];
 };
 
+/** added before a position is rounded to a tick, so that a position exactly between two ticks rounds up in ffmpeg and in node */
+export const FRAME_POSITION_EPSILON = 1e-7;
+
+/** how the decoder of a frame launch is set up, placed before the input */
+export type VideoFrameDecoding = { options: string[]; hardware: boolean };
+
+/** a launch that stops after one frame throws away every frame its other decoder threads have started */
+const FRAME_SEEK_THREADS = 6;
+/** what the graphics cards of the last ten years decode, and what a wrapper decoder is not needed for */
+const HARDWARE_FRAME_CODECS = new Set(['h264', 'hevc', 'vp9', 'av1']);
+const HARDWARE_FRAME_PIXEL_FORMATS = new Set(['yuv420p', 'yuvj420p', 'yuv420p10le']);
+
+/** the tick of a position in the time base of the video, as an ffmpeg expression (`getFramePosition` in node) */
+const getPositionExpression = (timestampMs: number) =>
+  `round(${(timestampMs / 1000).toFixed(3)}/TB+${FRAME_POSITION_EPSILON})`;
+
+class VideoFrameDevice extends BaseHWConfig {
+  get path() {
+    return this.device;
+  }
+}
+
 /**
-Extracts the single frame at a given position of a video as a JPEG, scaled and tone-mapped
-the same way as the video preview, so face boxes found in it line up with the preview size.
+Extracts frames at given positions of a video as JPEGs, scaled and tone-mapped the same way as the
+video preview, so face boxes found in them line up with the preview size.
 */
 export class VideoFrameConfig extends BaseConfig {
   static create(config: ConfigFFmpegDto): VideoFrameConfig {
     return new VideoFrameConfig(config);
   }
 
-  getFrameCommand(timestampMs: number, videoStream: VideoStreamInfo) {
+  /**
+  Decoding on the processor. A launch for one frame decodes with a few threads: with one thread per core, every
+  thread decodes a frame past the wanted one that is thrown away, which took a third more processor time for the same
+  frame. `threads` of the transcoding settings lowers the number further.
+  */
+  getSoftwareDecoding(singleFrame: boolean): VideoFrameDecoding {
+    const { threads } = this.config;
+    if (singleFrame) {
+      return {
+        options: ['-threads', String(threads > 0 ? Math.min(threads, FRAME_SEEK_THREADS) : FRAME_SEEK_THREADS)],
+        hardware: false,
+      };
+    }
+
+    return { options: threads > 0 ? ['-threads', String(threads)] : [], hardware: false };
+  }
+
+  /**
+  Decoding with the hardware acceleration of the transcoding settings, when hardware decoding is on there, or nothing
+  when this video has to be decoded on the processor. The frames come back to main memory right after decoding and
+  go through the same filters as software decoded frames, so the JPEGs are the same.
+
+  ffmpeg's own decoders drive the device here (CUDA for NVENC, VAAPI for VAAPI and for Quick Sync, which runs on the
+  VAAPI driver of the same device). The Quick Sync decoders are not used: after a seek they label frames with the
+  time of a frame up to five frames later, so the frame at a position would not be the one software decoding gives.
+  RKMPP only has such a decoder of its own, so it stays on software decoding.
+  */
+  getHardwareDecoding(videoStream: VideoStreamInfo, interfaces: VideoInterfaces): VideoFrameDecoding | null {
+    const { accel, accelDecode } = this.config;
+    if (accel === TranscodeHardwareAcceleration.Disabled || !accelDecode) {
+      return null;
+    }
+
+    const { codecName, pixelFormat, dvProfile, dvBlSignalCompatibilityId } = videoStream;
+    const is10Bit = pixelFormat === 'yuv420p10le';
+    if (
+      !codecName ||
+      !HARDWARE_FRAME_CODECS.has(codecName) ||
+      !HARDWARE_FRAME_PIXEL_FORMATS.has(pixelFormat) ||
+      (is10Bit && codecName === 'h264') ||
+      // without a base layer of its own the colors depend on metadata that is safest left to the software decoder
+      (dvProfile !== null && dvBlSignalCompatibilityId === DvSignalCompatibility.None)
+    ) {
+      return null;
+    }
+
+    switch (accel) {
+      case TranscodeHardwareAcceleration.Nvenc: {
+        return { options: ['-hwaccel', 'cuda', '-threads', '1'], hardware: true };
+      }
+      case TranscodeHardwareAcceleration.Qsv:
+      case TranscodeHardwareAcceleration.Vaapi: {
+        let device: string;
+        try {
+          device = new VideoFrameDevice(this.config, interfaces).path;
+        } catch {
+          return null;
+        }
+        return { options: ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-threads', '1'], hardware: true };
+      }
+      default: {
+        return null;
+      }
+    }
+  }
+
+  /** One launch for the first frame at or after the position. */
+  getFrameCommand(timestampMs: number, videoStream: VideoStreamInfo, decoding?: VideoFrameDecoding) {
     const filters = this.getFilterOptions(videoStream);
     return {
-      inputOptions: [
-        '-ss',
-        (timestampMs / 1000).toFixed(3),
-        '-sws_flags',
-        'accurate_rnd+full_chroma_int',
-        ...getColorMetadataOverrides(videoStream),
-      ],
+      inputOptions: [...(decoding?.options ?? []), ...this.getSeekOptions(timestampMs, videoStream)],
       outputOptions: [
         '-map',
         `0:${videoStream.index}`,
@@ -537,14 +620,54 @@ export class VideoFrameConfig extends BaseConfig {
         '-an',
         // ffmpeg rejects an empty filter graph, which is the case for 8-bit videos that need no scaling
         ...(filters.length > 0 ? ['-vf', filters.join(',')] : []),
-        '-f',
-        'image2pipe',
-        '-c:v',
-        'mjpeg',
-        '-q:v',
-        '2',
+        ...this.getImageOptions(),
       ],
     };
+  }
+
+  /**
+  One launch for the frames at several positions (in milliseconds, ascending): it seeks to the first position and
+  decodes on from there, and `select` lets through the frames a launch per position would give, the first frame at or
+  after each position. Like the seek of such a launch, the positions are compared in ticks of the time base of the
+  video. `showinfo` prints the tick of every frame that is let through, `createVideoFrameMatcher` turns it back into
+  the positions the frame stands for.
+  */
+  getFramesCommand(timestamps: number[], videoStream: VideoStreamInfo, decoding?: VideoFrameDecoding) {
+    const [first, ...others] = timestamps;
+    // the ticks of this and the previous frame, counted like the positions from the start of the video
+    const select =
+      `st(0,${getPositionExpression(first)});st(1,pts+ld(0));st(2,prev_pts+ld(0));gt(eq(n,0)` +
+      others.map((timestampMs) => `+between(${getPositionExpression(timestampMs)},ld(2)+1,ld(1))`).join('') +
+      ',0)';
+    return {
+      inputOptions: [...(decoding?.options ?? []), ...this.getSeekOptions(first, videoStream)],
+      outputOptions: [
+        '-map',
+        `0:${videoStream.index}`,
+        '-frames:v',
+        String(timestamps.length),
+        '-an',
+        '-vf',
+        [`select='${select}'`, 'showinfo=checksum=0', ...this.getFilterOptions(videoStream)].join(','),
+        '-fps_mode',
+        'passthrough',
+        ...this.getImageOptions(),
+      ],
+    };
+  }
+
+  private getSeekOptions(timestampMs: number, videoStream: VideoStreamInfo) {
+    return [
+      '-ss',
+      (timestampMs / 1000).toFixed(3),
+      '-sws_flags',
+      'accurate_rnd+full_chroma_int',
+      ...getColorMetadataOverrides(videoStream),
+    ];
+  }
+
+  private getImageOptions() {
+    return ['-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2'];
   }
 
   getScaling(videoStream: VideoStreamInfo) {
