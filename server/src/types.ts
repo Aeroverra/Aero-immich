@@ -246,6 +246,9 @@ export interface IWorkflowAssetTriggerJob {
   trigger: WorkflowTrigger;
   /** set when the asset is part of a manual run: logs share this run id and disabled workflows run too */
   manualRunId?: string;
+  /** AssetPeopleChanged trigger: the people that were added to the asset and removed from it */
+  peopleAdded?: Array<{ id: string; name: string }>;
+  peopleRemoved?: Array<{ id: string; name: string }>;
 }
 
 export interface IWorkflowRunJob {
@@ -611,8 +614,11 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.VersionCheckState]: VersionCheckMetadata;
   [SystemMetadataKey.MemoriesState]: MemoriesState;
   [SystemMetadataKey.IntegrityChecksumCheckpoint]: { date?: string };
-  /** asset_face, asset_face_audit and person_audit rows up to this uuid v7 were checked for the AssetPeopleChanged trigger */
-  [SystemMetadataKey.WorkflowPeopleChangeState]: { checkpoint?: string };
+  /**
+  asset_face, asset_face_audit and person_audit rows up to this uuid v7 were checked for the AssetPeopleChanged
+  trigger. Idle: no workflow listened at the last look, so the changes since then were not followed
+  */
+  [SystemMetadataKey.WorkflowPeopleChangeState]: { checkpoint?: string; idle?: boolean };
 }
 
 export type UserPreferences = {

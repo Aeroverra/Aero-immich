@@ -1,6 +1,6 @@
 import { WorkflowTrigger } from '@immich/plugin-sdk';
 import { Injectable } from '@nestjs/common';
-import { sql, type Insertable, type Kysely, type Updateable } from 'kysely';
+import { sql, type ExpressionBuilder, type Insertable, type Kysely, type Updateable } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
@@ -11,9 +11,32 @@ import { DB } from 'src/schema/index.js';
 import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
-import { withTags } from 'src/utils/database.js';
+import { anyUuid, withTags } from 'src/utils/database.js';
 
 export type WorkflowStepUpsert = Omit<Insertable<WorkflowStepTable>, 'workflowId' | 'order'>;
+
+export type WorkflowPerson = { id: string; name: string };
+
+/** what to change in the stored people of an asset: the people to add or rename, and the ids of the ones to take out */
+export type WorkflowAssetPeopleUpdate = { assetId: string; upsert: WorkflowPerson[]; remove: string[] };
+
+/** the people of the asset owner that have a visible face or mark in the asset */
+const withPeople = (eb: ExpressionBuilder<DB, 'asset'>) =>
+  jsonArrayFrom(
+    eb
+      .selectFrom('asset_face')
+      .innerJoin('person', (join) =>
+        join
+          .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
+          .onRef('person.ownerId', '=', 'asset_face.ownerId'),
+      )
+      .select(['person.personGroupId as id', 'person.name'])
+      .whereRef('asset_face.assetId', '=', 'asset.id')
+      .where('asset_face.deletedAt', 'is', null)
+      .where('asset_face.isVisible', 'is', true)
+      .groupBy(['person.personGroupId', 'person.name'])
+      .orderBy('person.personGroupId', 'asc'),
+  ).as('people');
 
 @Injectable()
 export class WorkflowRepository {
@@ -220,36 +243,26 @@ export class WorkflowRepository {
   }
 
   /**
-  the assets of these users whose people may have changed between the two checkpoints: a face was added, given to a
-  person, taken from one, hidden or removed (also by merging people), or one of their people was deleted. The newest
-  change and the number of changes tell whether an asset that was looked at before has changed again since
+  the assets whose people may have changed between the two checkpoints: a face was added, given to a person, taken
+  from one, hidden or removed (also by merging people), or one of their people was deleted. Other writes touch the
+  face rows too (a tag change does), so this is only where to look: getAssetPeopleChanges tells what changed. The
+  newest change and the number of changes tell whether an asset that was looked at before has changed again since
   */
-  @GenerateSql({ params: [{ afterId: DummyValue.UUID, untilId: DummyValue.UUID, ownerIds: [DummyValue.UUID] }] })
-  getAssetsWithPeopleChanges({ afterId, untilId, ownerIds }: { afterId: string; untilId: string; ownerIds: string[] }) {
-    if (ownerIds.length === 0) {
-      return Promise.resolve([]);
-    }
-
+  @GenerateSql({ params: [{ afterId: DummyValue.UUID, untilId: DummyValue.UUID }] })
+  getAssetsWithPeopleChanges({ afterId, untilId }: { afterId: string; untilId: string }) {
     return this.db
       .selectFrom((eb) =>
         eb
           .selectFrom('asset_face')
-          .select(['asset_face.assetId', 'asset_face.ownerId', 'asset_face.updateId as changeId'])
+          .select(['asset_face.assetId', 'asset_face.updateId as changeId'])
           .where('asset_face.updateId', '>', afterId)
           .where('asset_face.updateId', '<=', untilId)
-          .where('asset_face.ownerId', 'in', ownerIds)
-          .where('asset_face.assetDeletedAt', 'is', null)
-          .where('asset_face.assetVisibility', '!=', AssetVisibility.Hidden)
           .unionAll((eb) =>
             eb
               .selectFrom('asset_face_audit')
-              .innerJoin('asset', 'asset.id', 'asset_face_audit.assetId')
-              .select(['asset.id as assetId', 'asset.ownerId', 'asset_face_audit.id as changeId'])
+              .select(['asset_face_audit.assetId', 'asset_face_audit.id as changeId'])
               .where('asset_face_audit.id', '>', afterId)
-              .where('asset_face_audit.id', '<=', untilId)
-              .where('asset.ownerId', 'in', ownerIds)
-              .where('asset.deletedAt', 'is', null)
-              .where('asset.visibility', '!=', AssetVisibility.Hidden),
+              .where('asset_face_audit.id', '<=', untilId),
           )
           .unionAll((eb) =>
             eb
@@ -259,23 +272,123 @@ export class WorkflowRepository {
                   .onRef('asset_face.personGroupId', '=', 'person_audit.personGroupId')
                   .onRef('asset_face.ownerId', '=', 'person_audit.ownerId'),
               )
-              .select(['asset_face.assetId', 'asset_face.ownerId', 'person_audit.id as changeId'])
+              .select(['asset_face.assetId', 'person_audit.id as changeId'])
               .where('person_audit.id', '>', afterId)
-              .where('person_audit.id', '<=', untilId)
-              .where('person_audit.ownerId', 'in', ownerIds)
-              .where('asset_face.assetDeletedAt', 'is', null)
-              .where('asset_face.assetVisibility', '!=', AssetVisibility.Hidden),
+              .where('person_audit.id', '<=', untilId),
           )
           .as('change'),
       )
       .select((eb) => [
         'change.assetId',
-        'change.ownerId',
         eb.fn.max(sql<string>`"change"."changeId"::text`).as('lastChangeId'),
         eb.fn.countAll<string>().as('changes'),
       ])
-      .groupBy(['change.assetId', 'change.ownerId'])
+      .groupBy('change.assetId')
       .execute();
+  }
+
+  /**
+  the people in these assets now and the people their workflows last heard about. A person that is gone keeps the
+  name it had. Assets in the trash and hidden assets (the video of a live photo) are not for workflows
+  */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  getAssetPeopleChanges(assetIds: string[]) {
+    if (assetIds.length === 0) {
+      return Promise.resolve([]);
+    }
+
+    return this.db
+      .selectFrom('asset')
+      .select(['asset.id as assetId', 'asset.ownerId'])
+      .select((eb) => [
+        eb
+          .and([eb('asset.deletedAt', 'is', null), eb('asset.visibility', '!=', AssetVisibility.Hidden)])
+          .as('isActive'),
+        withPeople(eb),
+        jsonArrayFrom(
+          eb
+            .selectFrom('workflow_asset_person')
+            .leftJoin('person', (join) =>
+              join
+                .onRef('person.personGroupId', '=', 'workflow_asset_person.personGroupId')
+                .onRef('person.ownerId', '=', 'asset.ownerId'),
+            )
+            .select((eb) => [
+              'workflow_asset_person.personGroupId as id',
+              'workflow_asset_person.name as storedName',
+              eb.fn.coalesce('person.name', 'workflow_asset_person.name').as('name'),
+            ])
+            .whereRef('workflow_asset_person.assetId', '=', 'asset.id')
+            .orderBy('workflow_asset_person.personGroupId', 'asc'),
+        ).as('previous'),
+      ])
+      .where('asset.id', '=', anyUuid(assetIds))
+      .execute();
+  }
+
+  /** stores the people of assets as their workflows have now heard about them */
+  async updateAssetPeople(updates: WorkflowAssetPeopleUpdate[]) {
+    const remove = updates.flatMap(({ assetId, remove }) => remove.map((id) => ({ assetId, id })));
+    const upsert = updates.flatMap(({ assetId, upsert }) => upsert.map((person) => ({ assetId, ...person })));
+    if (remove.length === 0 && upsert.length === 0) {
+      return;
+    }
+
+    await this.db.transaction().execute(async (tx) => {
+      if (remove.length > 0) {
+        await tx
+          .deleteFrom('workflow_asset_person')
+          .where(
+            sql<boolean>`("workflow_asset_person"."assetId", "workflow_asset_person"."personGroupId") in (select * from unnest(${remove.map(({ assetId }) => assetId)}::uuid[], ${remove.map(({ id }) => id)}::uuid[]))`,
+          )
+          .execute();
+      }
+
+      if (upsert.length > 0) {
+        await tx
+          .insertInto('workflow_asset_person')
+          .columns(['assetId', 'personGroupId', 'name'])
+          .expression(
+            sql<{
+              assetId: string;
+              personGroupId: string;
+              name: string;
+            }>`select * from unnest(${upsert.map(({ assetId }) => assetId)}::uuid[], ${upsert.map(({ id }) => id)}::uuid[], ${upsert.map(({ name }) => name)}::text[])`,
+          )
+          .onConflict((oc) =>
+            oc.columns(['assetId', 'personGroupId']).doUpdateSet((eb) => ({ name: eb.ref('excluded.name') })),
+          )
+          .execute();
+      }
+    });
+  }
+
+  /**
+  stores the people of every asset as they are now. While no workflow listens the changes are not followed, so the
+  first workflow starts from the people that are there, and none of them is news to it
+  */
+  @GenerateSql()
+  async resetAssetPeople() {
+    await this.db.transaction().execute(async (tx) => {
+      await tx.deleteFrom('workflow_asset_person').execute();
+      await tx
+        .insertInto('workflow_asset_person')
+        .columns(['assetId', 'personGroupId', 'name'])
+        .expression((eb) =>
+          eb
+            .selectFrom('asset_face')
+            .innerJoin('person', (join) =>
+              join
+                .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
+                .onRef('person.ownerId', '=', 'asset_face.ownerId'),
+            )
+            .select(['asset_face.assetId', 'person.personGroupId', 'person.name'])
+            .where('asset_face.deletedAt', 'is', null)
+            .where('asset_face.isVisible', 'is', true)
+            .distinct(),
+        )
+        .execute();
+    });
   }
 
   /** after a merge, the steps of the user that were set up with the merged person use the person it became */
@@ -320,86 +433,74 @@ export class WorkflowRepository {
   }
 
   private assetV1QueryBuilder(trigger: WorkflowTrigger) {
-    return this.db.selectFrom('asset').select((eb) => [
-      ...columns.workflowAssetV1,
-      withTags,
-      jsonObjectFrom(
-        eb
-          .selectFrom('asset_exif')
-          .select([
-            'asset_exif.make',
-            'asset_exif.model',
-            'asset_exif.orientation',
-            'asset_exif.dateTimeOriginal',
-            'asset_exif.modifyDate',
-            'asset_exif.exifImageWidth',
-            'asset_exif.exifImageHeight',
-            'asset_exif.fileSizeInByte',
-            'asset_exif.lensModel',
-            'asset_exif.fNumber',
-            'asset_exif.focalLength',
-            'asset_exif.iso',
-            'asset_exif.latitude',
-            'asset_exif.longitude',
-            'asset_exif.city',
-            'asset_exif.state',
-            'asset_exif.country',
-            'asset_exif.description',
-            'asset_exif.fps',
-            'asset_exif.exposureTime',
-            'asset_exif.livePhotoCID',
-            'asset_exif.timeZone',
-            'asset_exif.projectionType',
-            'asset_exif.profileDescription',
-            'asset_exif.colorspace',
-            'asset_exif.bitsPerSample',
-            'asset_exif.autoStackId',
-            'asset_exif.rating',
-            'asset_exif.tags',
-            'asset_exif.updatedAt',
-          ])
-          .whereRef('asset_exif.assetId', '=', 'asset.id'),
-      ).as('exifInfo'),
-      jsonArrayFrom(
-        eb
-          .selectFrom('asset_face')
-          .innerJoin('person', (join) =>
-            join
-              .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
-              .onRef('person.ownerId', '=', 'asset_face.ownerId'),
-          )
-          .select(['person.personGroupId as id', 'person.name'])
-          .whereRef('asset_face.assetId', '=', 'asset.id')
-          .where('asset_face.deletedAt', 'is', null)
-          .where('asset_face.isVisible', 'is', true)
-          .groupBy(['person.personGroupId', 'person.name'])
-          .orderBy('person.personGroupId', 'asc'),
-      ).as('people'),
-      ...(trigger === WorkflowTrigger.AssetOcrExtraction
-        ? [
-            jsonArrayFrom(
-              eb
-                .selectFrom('asset_ocr')
-                .select([
-                  'asset_ocr.text',
-                  'asset_ocr.textScore',
-                  'asset_ocr.boxScore',
-                  'asset_ocr.x1',
-                  'asset_ocr.y1',
-                  'asset_ocr.x2',
-                  'asset_ocr.y2',
-                  'asset_ocr.x3',
-                  'asset_ocr.y3',
-                  'asset_ocr.x4',
-                  'asset_ocr.y4',
-                ])
-                .whereRef('asset_ocr.assetId', '=', 'asset.id')
-                .where('isVisible', '=', true)
-                .orderBy('asset_ocr.y1', 'asc')
-                .orderBy('asset_ocr.x1', 'asc'),
-            ).as('ocr'),
-          ]
-        : []),
-    ]);
+    return this.db
+      .selectFrom('asset')
+      .select((eb) => [
+        ...columns.workflowAssetV1,
+        withTags,
+        jsonObjectFrom(
+          eb
+            .selectFrom('asset_exif')
+            .select([
+              'asset_exif.make',
+              'asset_exif.model',
+              'asset_exif.orientation',
+              'asset_exif.dateTimeOriginal',
+              'asset_exif.modifyDate',
+              'asset_exif.exifImageWidth',
+              'asset_exif.exifImageHeight',
+              'asset_exif.fileSizeInByte',
+              'asset_exif.lensModel',
+              'asset_exif.fNumber',
+              'asset_exif.focalLength',
+              'asset_exif.iso',
+              'asset_exif.latitude',
+              'asset_exif.longitude',
+              'asset_exif.city',
+              'asset_exif.state',
+              'asset_exif.country',
+              'asset_exif.description',
+              'asset_exif.fps',
+              'asset_exif.exposureTime',
+              'asset_exif.livePhotoCID',
+              'asset_exif.timeZone',
+              'asset_exif.projectionType',
+              'asset_exif.profileDescription',
+              'asset_exif.colorspace',
+              'asset_exif.bitsPerSample',
+              'asset_exif.autoStackId',
+              'asset_exif.rating',
+              'asset_exif.tags',
+              'asset_exif.updatedAt',
+            ])
+            .whereRef('asset_exif.assetId', '=', 'asset.id'),
+        ).as('exifInfo'),
+        withPeople(eb),
+        ...(trigger === WorkflowTrigger.AssetOcrExtraction
+          ? [
+              jsonArrayFrom(
+                eb
+                  .selectFrom('asset_ocr')
+                  .select([
+                    'asset_ocr.text',
+                    'asset_ocr.textScore',
+                    'asset_ocr.boxScore',
+                    'asset_ocr.x1',
+                    'asset_ocr.y1',
+                    'asset_ocr.x2',
+                    'asset_ocr.y2',
+                    'asset_ocr.x3',
+                    'asset_ocr.y3',
+                    'asset_ocr.x4',
+                    'asset_ocr.y4',
+                  ])
+                  .whereRef('asset_ocr.assetId', '=', 'asset.id')
+                  .where('isVisible', '=', true)
+                  .orderBy('asset_ocr.y1', 'asc')
+                  .orderBy('asset_ocr.x1', 'asc'),
+              ).as('ocr'),
+            ]
+          : []),
+      ]);
   }
 }

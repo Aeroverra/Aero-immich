@@ -25,7 +25,7 @@ import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
 import { DB } from 'src/schema/index.js';
 import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
 import { isMethodCompatible, resolveMethod } from 'src/utils/workflow.js';
-import { MediumTestContext } from 'test/medium.factory.js';
+import { MediumTestContext, mediumFactory } from 'test/medium.factory.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { newUuid } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -269,6 +269,14 @@ const newCheckpoint = async () => {
   return id;
 };
 
+type PeopleChangeJob = {
+  workflowId: string;
+  assetId: string;
+  trigger: WorkflowTrigger;
+  peopleAdded?: Array<{ id: string; name: string }>;
+  peopleRemoved?: Array<{ id: string; name: string }>;
+};
+
 // looks once more at the people changes, as the next tick of the running server would, and returns the workflow runs
 // it queued
 const lookAgainForPeopleChanges = async (untilId?: string) => {
@@ -283,7 +291,7 @@ const lookAgainForPeopleChanges = async (untilId?: string) => {
   return queueAll.mock.calls
     .flatMap(([jobs]) => jobs)
     .filter((job) => job.name === JobName.WorkflowAssetTrigger)
-    .map((job) => job.data as { workflowId: string; assetId: string; trigger: WorkflowTrigger });
+    .map((job) => job.data as PeopleChangeJob);
 };
 
 // looks at the people changes made after the given checkpoint, as a restarted server with that stored checkpoint
@@ -292,9 +300,14 @@ const lookForPeopleChanges = async (afterId: string | null, untilId?: string) =>
   await ctx
     .get(SystemMetadataRepository)
     .set(SystemMetadataKey.WorkflowPeopleChangeState, afterId ? { checkpoint: afterId } : {});
-  const sut = ctx.sut as unknown as { peopleChangeCheckpoints?: string[]; peopleChangesSeen: Map<string, string> };
+  const sut = ctx.sut as unknown as {
+    peopleChangeCheckpoints?: string[];
+    peopleChangesSeen: Map<string, string>;
+    isPeopleChangeIdle: boolean;
+  };
   sut.peopleChangeCheckpoints = undefined;
   sut.peopleChangesSeen = new Map();
+  sut.isPeopleChangeIdle = false;
 
   return lookAgainForPeopleChanges(untilId);
 };
@@ -338,22 +351,67 @@ const setupPeopleTrigger = async () => {
   });
   // a workflow on another trigger is never queued
   await createWorkflow({ ownerId: user.id, trigger: WorkflowTrigger.AssetTagged, steps: [] });
+  // from here on the people changes of the test are made
+  const start = await newCheckpoint();
+  // the runs of the workflow that a look at the changes after the checkpoint queued
+  const runs = async (afterId: string) => {
+    const jobs = await lookForPeopleChanges(afterId);
+    return jobs.filter(({ workflowId }) => workflowId === workflow.id);
+  };
   // the assets the workflow was queued for by a look at the changes after the checkpoint
   const queued = async (afterId: string) => {
-    const jobs = await lookForPeopleChanges(afterId);
-    return jobs
-      .filter(({ workflowId }) => workflowId === workflow.id)
-      .map(({ assetId }) => assetId)
-      .toSorted();
+    const jobs = await runs(afterId);
+    return jobs.map(({ assetId }) => assetId).toSorted();
   };
 
-  return { user, asset1, asset2, workflow, queued };
+  // a look that takes in what the test has set up so far, so that it is not news later
+  const settle = () => lookForPeopleChanges(start);
+
+  return { user, asset1, asset2, workflow, runs, queued, settle };
 };
+
+// the people of the asset as its workflows last heard about them
+const getStoredPeople = async (assetId: string) => {
+  const rows = await ctx.database
+    .selectFrom('workflow_asset_person')
+    .select(['personGroupId as id', 'name'])
+    .where('assetId', '=', assetId)
+    .orderBy('name')
+    .execute();
+  return rows;
+};
+
+const peopleChangeFilter = (config: Record<string, unknown> = {}) => ({
+  method: 'immich-plugin-core#assetPeopleChangeFilter',
+  config: { change: 'added', ...config } as WorkflowStepConfig,
+});
 
 const personTagsStep = (people: string[]) => ({
   method: 'immich-plugin-core#assetPersonTags',
   config: { people, matching: 'any', tags: [] },
 });
+
+// a workflow that favorites the asset when the people change filter with this configuration lets it through
+const setupPeopleChangeFilter = async (
+  config: Record<string, unknown> = {},
+  trigger = WorkflowTrigger.AssetPeopleChanged,
+) => {
+  const { user } = await ctx.newUser();
+  const { asset } = await ctx.newAsset({ ownerId: user.id });
+  const workflow = await createWorkflow({
+    ownerId: user.id,
+    trigger,
+    steps: [peopleChangeFilter(config), { method: 'immich-plugin-core#assetFavorite' }],
+  });
+  // whether the filter lets the asset through for a run that was started by this people change
+  const passes = async (change: { peopleAdded?: unknown[]; peopleRemoved?: unknown[] }) => {
+    await ctx.database.updateTable('asset').set({ isFavorite: false }).where('id', '=', asset.id).execute();
+    await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id, trigger, ...change } as never);
+    return isFavorite(asset.id);
+  };
+
+  return { user, asset, workflow, passes };
+};
 
 const setupFilterGroup = async () => {
   const { user } = await ctx.newUser();
@@ -1754,7 +1812,7 @@ describe('core plugin', () => {
       expect(tagged.map(({ assetId }) => assetId).toSorted()).toEqual([asset1.id, asset2.id].toSorted());
     });
 
-    it('should tag a private video that got a face', async () => {
+    it('should tag a private video that got a person', async () => {
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video, isPrivate: true });
       const trigger = WorkflowTrigger.AssetPeopleChanged;
@@ -1769,7 +1827,7 @@ describe('core plugin', () => {
       });
 
       const afterId = await newCheckpoint();
-      await ctx.newAssetFace({ assetId: asset.id });
+      await newPersonIn(user.id, [asset.id]);
       const jobs = await lookForPeopleChanges(afterId);
       const job = jobs.find(({ workflowId }) => workflowId === workflow.id);
       expect(job).toBeDefined();
@@ -2087,41 +2145,225 @@ describe('core plugin', () => {
       expect(isMethodCompatible(method!, WorkflowTrigger.AssetPeopleChanged)).toBe(true);
     });
 
-    it('should queue the assets that got a face, a person or lost one', async () => {
-      const { user, asset1, asset2, workflow, queued } = await setupPeopleTrigger();
+    it('should run for an asset that got a person or lost one, and say who', async () => {
+      const { user, asset1, asset2, workflow, runs } = await setupPeopleTrigger();
       const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Laura' });
+      const laura = { id: person.personGroupId, name: 'Laura' };
+      const trigger = WorkflowTrigger.AssetPeopleChanged;
 
+      // a face that belongs to no one is not a person
       let checkpoint = await newCheckpoint();
       const { assetFace } = await ctx.newAssetFace({ assetId: asset1.id });
-      await expect(queued(checkpoint)).resolves.toEqual([asset1.id]);
+      await expect(runs(checkpoint)).resolves.toEqual([]);
 
+      // face recognition gives it to someone later
       checkpoint = await newCheckpoint();
-      await expect(queued(checkpoint)).resolves.toEqual([]);
-
       await ctx.get(PersonRepository).reassignFace(assetFace.id, person.personGroupId);
-      await ctx.newAssetFace({ assetId: asset2.id, personGroupId: person.personGroupId });
-      const jobs = await lookForPeopleChanges(checkpoint);
-      expect(jobs.filter(({ workflowId }) => workflowId === workflow.id)).toEqual(
-        expect.arrayContaining([
-          { workflowId: workflow.id, assetId: asset1.id, trigger: WorkflowTrigger.AssetPeopleChanged },
-          { workflowId: workflow.id, assetId: asset2.id, trigger: WorkflowTrigger.AssetPeopleChanged },
-        ]),
-      );
+      await expect(runs(checkpoint)).resolves.toEqual([
+        { workflowId: workflow.id, assetId: asset1.id, trigger, peopleAdded: [laura], peopleRemoved: [] },
+      ]);
+      await expect(getStoredPeople(asset1.id)).resolves.toEqual([laura]);
 
+      // a second face of the same person changes nothing about the people
+      checkpoint = await newCheckpoint();
+      const { assetFace: second } = await ctx.newAssetFace({
+        assetId: asset1.id,
+        personGroupId: person.personGroupId,
+      });
+      await expect(runs(checkpoint)).resolves.toEqual([]);
+
+      // and neither does losing one of the two
+      checkpoint = await newCheckpoint();
+      await ctx.get(PersonRepository).deleteAssetFace(second.id);
+      await expect(runs(checkpoint)).resolves.toEqual([]);
+
+      // the last one does, and another asset is not mixed up with it
       checkpoint = await newCheckpoint();
       await ctx.get(PersonRepository).deleteAssetFace(assetFace.id);
-      await expect(queued(checkpoint)).resolves.toEqual([asset1.id]);
+      await ctx.newAssetFace({ assetId: asset2.id, personGroupId: person.personGroupId });
+      const jobs = await runs(checkpoint);
+      expect(jobs.toSorted((a, b) => a.assetId.localeCompare(b.assetId))).toEqual(
+        [
+          { workflowId: workflow.id, assetId: asset1.id, trigger, peopleAdded: [], peopleRemoved: [laura] },
+          { workflowId: workflow.id, assetId: asset2.id, trigger, peopleAdded: [laura], peopleRemoved: [] },
+        ].toSorted((a, b) => a.assetId.localeCompare(b.assetId)),
+      );
+      await expect(getStoredPeople(asset1.id)).resolves.toEqual([]);
     });
 
-    it('should queue the assets of a person that was deleted', async () => {
-      const { user, asset1, asset2, queued } = await setupPeopleTrigger();
-      const person = await newPersonIn(user.id, [asset1.id, asset2.id]);
+    it('should run when the last face of a person is taken away, removed or hidden', async () => {
+      const { user, asset1, asset2, runs, settle } = await setupPeopleTrigger();
+      const { asset: asset3 } = await ctx.newAsset({ ownerId: user.id });
+      const laura = await newPersonIn(user.id, [asset1.id, asset1.id, asset2.id, asset3.id], 'Laura');
+      const [first, second, softDeleted, hidden] = laura.faces;
+      await settle();
+      const removed = [{ id: laura.id, name: 'Laura' }];
+
+      // one of two faces is unassigned: Laura is still in the asset
+      let checkpoint = await newCheckpoint();
+      await ctx.database.updateTable('asset_face').set({ personGroupId: null }).where('id', '=', first.id).execute();
+      await expect(runs(checkpoint)).resolves.toEqual([]);
+
+      checkpoint = await newCheckpoint();
+      await ctx.database.updateTable('asset_face').set({ personGroupId: null }).where('id', '=', second.id).execute();
+      await ctx.get(PersonRepository).softDeleteAssetFaces(softDeleted.id);
+      await ctx.database.updateTable('asset_face').set({ isVisible: false }).where('id', '=', hidden.id).execute();
+      const jobs = await runs(checkpoint);
+      expect(jobs.map(({ assetId }) => assetId).toSorted()).toEqual([asset1.id, asset2.id, asset3.id].toSorted());
+      for (const job of jobs) {
+        expect(job).toMatchObject({ peopleAdded: [], peopleRemoved: removed });
+      }
+    });
+
+    it('should run for the assets of a person that was deleted, with the name it had', async () => {
+      const { user, asset1, asset2, runs, settle } = await setupPeopleTrigger();
+      const person = await newPersonIn(user.id, [asset1.id, asset2.id], 'Maria');
+      await settle();
       const checkpoint = await newCheckpoint();
 
       await ctx.get(PersonRepository).delete([person.id], user.id);
 
-      await expect(queued(checkpoint)).resolves.toEqual([asset1.id, asset2.id].toSorted());
+      const jobs = await runs(checkpoint);
+      expect(jobs.map(({ assetId }) => assetId).toSorted()).toEqual([asset1.id, asset2.id].toSorted());
+      for (const job of jobs) {
+        expect(job).toMatchObject({ peopleAdded: [], peopleRemoved: [{ id: person.id, name: 'Maria' }] });
+      }
     });
+
+    it('should not run when a person is hidden or renamed, and remember the new name', async () => {
+      const { user, asset1, runs, settle } = await setupPeopleTrigger();
+      const person = await newPersonIn(user.id, [asset1.id], 'Lara');
+      await settle();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Renamed' });
+
+      // the people of an asset are the same when one of them is hidden or gets another name
+      const checkpoint = await newCheckpoint();
+      await ctx.get(PersonRepository).update({ ownerId: user.id, personGroupId: person.id, isHidden: true });
+      await ctx.get(PersonRepository).update({ ownerId: user.id, personGroupId: person.id, name: 'Laura' });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [asset1.id] });
+
+      await expect(runs(checkpoint)).resolves.toEqual([]);
+      await expect(getStoredPeople(asset1.id)).resolves.toEqual([{ id: person.id, name: 'Laura' }]);
+    });
+
+    it('should say who was removed and who was added after a merge of two people', async () => {
+      const { user, asset1, asset2, runs, settle } = await setupPeopleTrigger();
+      const maria = await newPersonIn(user.id, [asset1.id, asset2.id], 'Maria');
+      // Laura is already in the second asset
+      const laura = await newPersonIn(user.id, [asset2.id], 'Laura');
+      await settle();
+      const checkpoint = await newCheckpoint();
+
+      // Maria is merged into Laura
+      const repository = ctx.get(PersonRepository);
+      await repository.reassignFaces({ oldPersonGroupId: maria.id, newPersonGroupId: laura.id, ownerId: user.id });
+      await repository.delete([maria.id], user.id);
+
+      const jobs = await runs(checkpoint);
+      const removed = [{ id: maria.id, name: 'Maria' }];
+      expect(jobs.find(({ assetId }) => assetId === asset1.id)).toMatchObject({
+        peopleAdded: [{ id: laura.id, name: 'Laura' }],
+        peopleRemoved: removed,
+      });
+      expect(jobs.find(({ assetId }) => assetId === asset2.id)).toMatchObject({
+        peopleAdded: [],
+        peopleRemoved: removed,
+      });
+      expect(jobs).toHaveLength(2);
+    });
+
+    it('should not run when an asset with people is tagged', async () => {
+      const { user, asset1, runs, settle } = await setupPeopleTrigger();
+      await newPersonIn(user.id, [asset1.id], 'Laura');
+      await settle();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Holiday' });
+
+      // a tag change touches the face rows of the asset, for the clients that sync views
+      const checkpoint = await newCheckpoint();
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [asset1.id] });
+      const changes = await ctx
+        .get(WorkflowRepository)
+        .getAssetsWithPeopleChanges({ afterId: checkpoint, untilId: await uuidV7('1 second') });
+      expect(changes.map(({ assetId }) => assetId)).toContain(asset1.id);
+
+      await expect(runs(checkpoint)).resolves.toEqual([]);
+    });
+
+    it('should not run again for its own tagging', async () => {
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const trigger = WorkflowTrigger.AssetPeopleChanged;
+      const workflow = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        logging: true,
+        steps: [{ method: 'immich-plugin-core#assetAddTags', config: { tags: [], tagName: 'Has people' } }],
+      });
+      const runQueued = async (afterId: string) => {
+        const jobs = await lookForPeopleChanges(afterId);
+        const own = jobs.filter(({ workflowId }) => workflowId === workflow.id);
+        for (const job of own) {
+          await ctx.sut.handleAssetTrigger(job);
+        }
+        return own.length;
+      };
+
+      let checkpoint = await newCheckpoint();
+      await newPersonIn(user.id, [asset.id], 'Laura');
+      await expect(runQueued(checkpoint)).resolves.toBe(1);
+      await expect(getTagIds(asset.id)).resolves.toHaveLength(1);
+
+      // the tag it added is not a people change, also not for a server that was restarted meanwhile
+      await expect(lookAgainForPeopleChanges()).resolves.toEqual([]);
+      await expect(runQueued(checkpoint)).resolves.toBe(0);
+      checkpoint = await newCheckpoint();
+      await expect(runQueued(checkpoint)).resolves.toBe(0);
+
+      const logs = await ctx.get(WorkflowRepository).getLogs(workflow.id, { limit: 10 });
+      expect(logs.map(({ result }) => result)).toEqual(['completed']);
+    });
+
+    it('should compare the people of many assets in batches', async () => {
+      const { user, workflow } = await setupPeopleTrigger();
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Laura' });
+      const count = 2100;
+      const assets = Array.from({ length: count }, () => mediumFactory.assetInsert({ ownerId: user.id }));
+      const checkpoint = await newCheckpoint();
+      for (let i = 0; i < count; i += 500) {
+        const batch = assets.slice(i, i + 500);
+        await ctx.database.insertInto('asset').values(batch).execute();
+        await ctx.database
+          .insertInto('asset_face')
+          .values(
+            batch.map(({ id }) => mediumFactory.assetFaceInsert({ assetId: id, personGroupId: person.personGroupId })),
+          )
+          .execute();
+      }
+      const getAssetPeopleChanges = vi.spyOn(ctx.get(WorkflowRepository), 'getAssetPeopleChanges');
+      getAssetPeopleChanges.mockClear();
+
+      const jobs = await lookForPeopleChanges(checkpoint);
+
+      const own = jobs.filter(({ workflowId }) => workflowId === workflow.id);
+      expect(own).toHaveLength(count);
+      expect(new Set(own.map(({ assetId }) => assetId)).size).toBe(count);
+      expect(getAssetPeopleChanges.mock.calls.length).toBeGreaterThanOrEqual(3);
+      for (const [assetIds] of getAssetPeopleChanges.mock.calls) {
+        expect(assetIds.length).toBeLessThanOrEqual(1000);
+      }
+      getAssetPeopleChanges.mockRestore();
+
+      const { stored } = await ctx.database
+        .selectFrom('workflow_asset_person')
+        .select((eb) => eb.fn.countAll<string>().as('stored'))
+        .where('personGroupId', '=', person.personGroupId)
+        .executeTakeFirstOrThrow();
+      expect(Number(stored)).toBe(count);
+
+      // looked at again by a restarted server, nothing is news anymore
+      const again = await lookForPeopleChanges(checkpoint);
+      expect(again.filter(({ workflowId }) => workflowId === workflow.id)).toEqual([]);
+    }, 60_000);
 
     it('should leave out trashed assets, users without such a workflow and disabled workflows', async () => {
       const { user, asset1, queued } = await setupPeopleTrigger();
@@ -2137,35 +2379,78 @@ describe('core plugin', () => {
         steps: [],
       });
       const checkpoint = await newCheckpoint();
-      await ctx.newAssetFace({ assetId: asset1.id });
-      await ctx.newAssetFace({ assetId: trashed.id });
-      await ctx.newAssetFace({ assetId: theirs.id });
+      const person = await newPersonIn(user.id, [asset1.id, trashed.id], 'Laura');
+      const stranger = await newPersonIn(other.id, [theirs.id], 'Stranger');
 
       const jobs = await lookForPeopleChanges(checkpoint);
 
       expect(jobs.some(({ assetId }) => assetId === trashed.id || assetId === theirs.id)).toBe(false);
       expect(jobs.some(({ workflowId }) => workflowId === disabled.id)).toBe(false);
-      await expect(queued(checkpoint)).resolves.toEqual([asset1.id]);
+      await expect(queued(checkpoint)).resolves.toEqual([]);
+      expect(jobs.filter(({ assetId }) => assetId === asset1.id)).toHaveLength(1);
+
+      // what happened in the trash and to a user without a workflow is remembered, so it is no news later
+      await expect(getStoredPeople(trashed.id)).resolves.toEqual([{ id: person.id, name: 'Laura' }]);
+      await expect(getStoredPeople(theirs.id)).resolves.toEqual([{ id: stranger.id, name: 'Stranger' }]);
+      const restored = await newCheckpoint();
+      await ctx.database.updateTable('asset').set({ deletedAt: null }).where('id', '=', trashed.id).execute();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Restored' });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [trashed.id] });
+      await expect(queued(restored)).resolves.toEqual([]);
     });
 
-    it('should start from now the first time and remember how far it looked', async () => {
-      const { asset1, queued } = await setupPeopleTrigger();
-      await ctx.newAssetFace({ assetId: asset1.id });
+    it('should start from the people that are there and remember how far it looked', async () => {
+      const { user, asset1, asset2, runs } = await setupPeopleTrigger();
+      const laura = await newPersonIn(user.id, [asset1.id], 'Laura');
 
-      // no stored checkpoint: the face from before is not looked at
+      // no stored checkpoint: the first workflow ever. The people from before are not news
       await expect(lookForPeopleChanges(null, await newCheckpoint())).resolves.toEqual([]);
       const state = await ctx.get(SystemMetadataRepository).get(SystemMetadataKey.WorkflowPeopleChangeState);
       expect(state?.checkpoint).toEqual(expect.any(String));
+      expect(state?.idle).toBeUndefined();
+      await expect(getStoredPeople(asset1.id)).resolves.toEqual([{ id: laura.id, name: 'Laura' }]);
 
-      await ctx.newAssetFace({ assetId: asset1.id });
-      await expect(queued(state!.checkpoint!)).resolves.toEqual([asset1.id]);
+      const maria = await newPersonIn(user.id, [asset1.id, asset2.id], 'Maria');
+      const jobs = await runs(state!.checkpoint!);
+      expect(jobs.map(({ assetId }) => assetId).toSorted()).toEqual([asset1.id, asset2.id].toSorted());
+      for (const job of jobs) {
+        expect(job).toMatchObject({ peopleAdded: [{ id: maria.id, name: 'Maria' }], peopleRemoved: [] });
+      }
+    });
+
+    it('should not follow the changes while no workflow listens', async () => {
+      const { user, asset1, asset2, runs } = await setupPeopleTrigger();
+      const checkpoint = await newCheckpoint();
+      await lookForPeopleChanges(checkpoint);
+
+      // the last workflow with the trigger is disabled
+      const getEnabledByTrigger = vi.spyOn(ctx.get(WorkflowRepository), 'getEnabledByTrigger');
+      getEnabledByTrigger.mockResolvedValue([]);
+      const laura = await newPersonIn(user.id, [asset1.id], 'Laura');
+      await expect(lookAgainForPeopleChanges()).resolves.toEqual([]);
+      await expect(lookAgainForPeopleChanges()).resolves.toEqual([]);
+      let state = await ctx.get(SystemMetadataRepository).get(SystemMetadataKey.WorkflowPeopleChangeState);
+      expect(state?.idle).toBe(true);
+      await expect(getStoredPeople(asset1.id)).resolves.toEqual([]);
+
+      // one is enabled again: it starts from the people that are there now
+      getEnabledByTrigger.mockRestore();
+      await expect(lookAgainForPeopleChanges(await newCheckpoint())).resolves.toEqual([]);
+      state = await ctx.get(SystemMetadataRepository).get(SystemMetadataKey.WorkflowPeopleChangeState);
+      expect(state?.idle).toBeUndefined();
+      await expect(getStoredPeople(asset1.id)).resolves.toEqual([{ id: laura.id, name: 'Laura' }]);
+
+      await newPersonIn(user.id, [asset2.id], 'Maria');
+      const jobs = await runs(state!.checkpoint!);
+      expect(jobs.map(({ assetId }) => assetId)).toEqual([asset2.id]);
     });
 
     it('should look again at the last changes without running twice for them', async () => {
-      const { asset1, asset2, workflow, queued } = await setupPeopleTrigger();
+      const { user, asset1, asset2, workflow, queued } = await setupPeopleTrigger();
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Laura' });
       const checkpoint = await newCheckpoint();
       const lateId = await newCheckpoint();
-      await ctx.newAssetFace({ assetId: asset1.id });
+      await ctx.newAssetFace({ assetId: asset1.id, personGroupId: person.personGroupId });
       await expect(queued(checkpoint)).resolves.toEqual([asset1.id]);
 
       // the same changes are read again, and were already taken care of
@@ -2173,7 +2458,7 @@ describe('core plugin', () => {
       expect(again.filter(({ workflowId }) => workflowId === workflow.id)).toEqual([]);
 
       // a statement that was still running during the looks commits a face with an id from before them
-      await ctx.newAssetFace({ assetId: asset2.id, updateId: lateId });
+      await ctx.newAssetFace({ assetId: asset2.id, personGroupId: person.personGroupId, updateId: lateId });
 
       const late = await lookAgainForPeopleChanges();
       expect(late.filter(({ workflowId }) => workflowId === workflow.id).map(({ assetId }) => assetId)).toEqual([
@@ -2183,6 +2468,30 @@ describe('core plugin', () => {
       // where a restarted server continues: not after the changes it has only looked at once
       const state = await ctx.get(SystemMetadataRepository).get(SystemMetadataKey.WorkflowPeopleChangeState);
       expect(state?.checkpoint).toBe(checkpoint);
+    });
+
+    it('should queue a change again when the server stopped before it was stored', async () => {
+      const { user, asset1, runs } = await setupPeopleTrigger();
+      const checkpoint = await newCheckpoint();
+      const laura = await newPersonIn(user.id, [asset1.id], 'Laura');
+      const expected = { assetId: asset1.id, peopleAdded: [{ id: laura.id, name: 'Laura' }], peopleRemoved: [] };
+
+      // the runs are queued, then storing the people fails
+      const updateAssetPeople = vi.spyOn(ctx.get(WorkflowRepository), 'updateAssetPeople');
+      updateAssetPeople.mockRejectedValueOnce(new Error('connection lost'));
+      const queueAll = ctx.getMock(JobRepository).queueAll;
+      await expect(lookForPeopleChanges(checkpoint)).rejects.toThrow('connection lost');
+      expect(queueAll.mock.calls.flatMap(([jobs]) => jobs).map(({ data }) => data)).toEqual(
+        expect.arrayContaining([expect.objectContaining(expected)]),
+      );
+      updateAssetPeople.mockRestore();
+
+      // the change is not lost: the next look queues it again, and only once more
+      const state = await ctx.get(SystemMetadataRepository).get(SystemMetadataKey.WorkflowPeopleChangeState);
+      expect(state?.checkpoint).toBe(checkpoint);
+      const jobs = await runs(checkpoint);
+      expect(jobs).toEqual([expect.objectContaining(expected)]);
+      await expect(runs(checkpoint)).resolves.toEqual([]);
     });
 
     it('should tag after a face is given to a person and untag after it is taken away', async () => {
@@ -2250,6 +2559,118 @@ describe('core plugin', () => {
         filters: [{ config: { people: [newId], matching: 'any' } }],
       });
       expect(untouched?.steps[0].config).toMatchObject({ people: [oldId] });
+    });
+  });
+
+  describe('assetPeopleChangeFilter', () => {
+    const laura = { id: newUuid(), name: 'Laura' };
+    const unnamed = { id: newUuid(), name: '' };
+
+    it('should be a filter of the core plugin that a filter group can hold', async () => {
+      const methods = await ctx.get(PluginRepository).getForValidation();
+      const method = resolveMethod(methods, 'immich-plugin-core#assetPeopleChangeFilter');
+      expect(isMethodCompatible(method!, WorkflowTrigger.AssetPeopleChanged)).toBe(true);
+      expect(manifest.methods.find(({ name }) => name === 'assetPeopleChangeFilter')?.uiHints).toEqual(['Filter']);
+
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const trigger = WorkflowTrigger.AssetPeopleChanged;
+      const workflow = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        steps: [
+          filterGroup('all', [peopleChangeFilter(), typeFilter(['IMAGE'])]),
+          { method: 'immich-plugin-core#assetFavorite' },
+        ],
+      });
+      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id, trigger, peopleAdded: [laura] });
+      await expect(isFavorite(asset.id)).resolves.toBe(true);
+    });
+
+    it('should let through an asset that got a person', async () => {
+      const { passes } = await setupPeopleChangeFilter();
+
+      await expect(passes({ peopleAdded: [laura], peopleRemoved: [] })).resolves.toBe(true);
+      await expect(passes({ peopleAdded: [], peopleRemoved: [laura] })).resolves.toBe(false);
+    });
+
+    it('should let through an asset that lost a person', async () => {
+      const { passes } = await setupPeopleChangeFilter({ change: 'removed' });
+
+      await expect(passes({ peopleAdded: [], peopleRemoved: [laura] })).resolves.toBe(true);
+      await expect(passes({ peopleAdded: [laura], peopleRemoved: [] })).resolves.toBe(false);
+    });
+
+    it('should let through either change', async () => {
+      const { passes } = await setupPeopleChangeFilter({ change: 'any' });
+
+      await expect(passes({ peopleAdded: [], peopleRemoved: [laura] })).resolves.toBe(true);
+      await expect(passes({ peopleAdded: [laura], peopleRemoved: [] })).resolves.toBe(true);
+      await expect(passes({ peopleAdded: [], peopleRemoved: [] })).resolves.toBe(false);
+    });
+
+    it('should only count the chosen people', async () => {
+      const { passes } = await setupPeopleChangeFilter({ people: [laura.id] });
+
+      await expect(passes({ peopleAdded: [unnamed, laura] })).resolves.toBe(true);
+      await expect(passes({ peopleAdded: [unnamed] })).resolves.toBe(false);
+    });
+
+    it('should leave out people without a name when asked to', async () => {
+      const { passes } = await setupPeopleChangeFilter({ namedOnly: true });
+
+      await expect(passes({ peopleAdded: [unnamed] })).resolves.toBe(false);
+      await expect(passes({ peopleAdded: [unnamed, laura] })).resolves.toBe(true);
+    });
+
+    it('should stop a workflow on another trigger', async () => {
+      const { user, asset, passes } = await setupPeopleChangeFilter({ change: 'any' }, WorkflowTrigger.AssetTagged);
+      await newPersonIn(user.id, [asset.id], 'Laura');
+
+      await expect(passes({})).resolves.toBe(false);
+    });
+
+    it('should count everyone in the asset as added for a run that no people change started', async () => {
+      const { user } = await ctx.newUser();
+      const [{ asset: withLaura }, { asset: withMaria }, { asset: nobody }] = await Promise.all([
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id }),
+      ]);
+      const person = await newPersonIn(user.id, [withLaura.id], 'Laura');
+      await newPersonIn(user.id, [withMaria.id], 'Maria');
+      const trigger = WorkflowTrigger.AssetPeopleChanged;
+      const workflow = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        steps: [peopleChangeFilter({ people: [person.id] }), { method: 'immich-plugin-core#assetFavorite' }],
+      });
+
+      // a preview and a run on existing assets
+      const preview = await ctx.sut.preview(workflow.id, { limit: 10 });
+      expect(preview).toMatchObject({ total: 3, matched: 1, assetIds: [withLaura.id] });
+
+      const queueAll = ctx.getMock(JobRepository).queueAll;
+      queueAll.mockClear();
+      const runId = newUuid();
+      await ctx.sut.handleWorkflowRun({ workflowId: workflow.id, runId });
+      const jobs = queueAll.mock.calls.flatMap(([jobs]) => jobs).map((job) => job.data as PeopleChangeJob);
+      expect(jobs.map(({ assetId }) => assetId)).toEqual([withLaura.id]);
+      for (const job of jobs) {
+        await ctx.sut.handleAssetTrigger(job);
+      }
+
+      await expect(isFavorite(withLaura.id)).resolves.toBe(true);
+      await expect(isFavorite(withMaria.id)).resolves.toBe(false);
+      await expect(isFavorite(nobody.id)).resolves.toBe(false);
+
+      // someone removed is nobody for such a run
+      const removed = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        steps: [peopleChangeFilter({ change: 'removed' }), { method: 'immich-plugin-core#assetFavorite' }],
+      });
+      await expect(ctx.sut.preview(removed.id, { limit: 10 })).resolves.toMatchObject({ matched: 0 });
     });
   });
 

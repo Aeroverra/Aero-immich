@@ -627,7 +627,7 @@
     {
       "name": "assetPersonTags",
       "title": "Tag by people",
-      "description": "Add tags while the chosen people are in the asset and remove them when they are not, for example after a face is given to someone else. Use it with the People changed trigger",
+      "description": "Add tags while the chosen people are in the asset and remove them when they are not, for example after a face is given to someone else. Use it with the Asset People Changed trigger",
       "types": ["AssetV1"],
       "hostFunctions": true,
       "schema": {
@@ -746,6 +746,48 @@
           }
         },
         "required": ["matching"]
+      },
+      "uiHints": ["Filter"]
+    },
+    {
+      "name": "assetPeopleChangeFilter",
+      "title": "Filter by people change",
+      "description": "Filter assets by who was added to them or removed from them. Use it with the Asset People Changed trigger: with another trigger nobody counts as added or removed, and a run on existing photos counts everyone in the asset as added",
+      "types": ["AssetV1"],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "title": "Change",
+            "description": "Whether a person must have been added to the asset, removed from it, or either",
+            "type": "string",
+            "enum": ["added", "removed", "any"],
+            "default": "added",
+            "uiHint": {
+              "order": 1
+            }
+          },
+          "people": {
+            "title": "People",
+            "description": "Only these people count. Without a list anyone counts",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "order": 2,
+              "type": "PersonId"
+            }
+          },
+          "namedOnly": {
+            "title": "Named people only",
+            "description": "Leave out people that have no name yet",
+            "type": "boolean",
+            "default": false,
+            "uiHint": {
+              "order": 3
+            }
+          }
+        },
+        "required": ["change"]
       },
       "uiHints": ["Filter"]
     },

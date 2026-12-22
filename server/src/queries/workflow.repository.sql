@@ -470,56 +470,114 @@ select
 -- WorkflowRepository.getAssetsWithPeopleChanges
 select
   "change"."assetId",
-  "change"."ownerId",
   max("change"."changeId"::text) as "lastChangeId",
   count(*) as "changes"
 from
   (
     select
       "asset_face"."assetId",
-      "asset_face"."ownerId",
       "asset_face"."updateId" as "changeId"
     from
       "asset_face"
     where
       "asset_face"."updateId" > $1
       and "asset_face"."updateId" <= $2
-      and "asset_face"."ownerId" in ($3)
-      and "asset_face"."assetDeletedAt" is null
-      and "asset_face"."assetVisibility" != $4
     union all
     select
-      "asset"."id" as "assetId",
-      "asset"."ownerId",
+      "asset_face_audit"."assetId",
       "asset_face_audit"."id" as "changeId"
     from
       "asset_face_audit"
-      inner join "asset" on "asset"."id" = "asset_face_audit"."assetId"
     where
-      "asset_face_audit"."id" > $5
-      and "asset_face_audit"."id" <= $6
-      and "asset"."ownerId" in ($7)
-      and "asset"."deletedAt" is null
-      and "asset"."visibility" != $8
+      "asset_face_audit"."id" > $3
+      and "asset_face_audit"."id" <= $4
     union all
     select
       "asset_face"."assetId",
-      "asset_face"."ownerId",
       "person_audit"."id" as "changeId"
     from
       "person_audit"
       inner join "asset_face" on "asset_face"."personGroupId" = "person_audit"."personGroupId"
       and "asset_face"."ownerId" = "person_audit"."ownerId"
     where
-      "person_audit"."id" > $9
-      and "person_audit"."id" <= $10
-      and "person_audit"."ownerId" in ($11)
-      and "asset_face"."assetDeletedAt" is null
-      and "asset_face"."assetVisibility" != $12
+      "person_audit"."id" > $5
+      and "person_audit"."id" <= $6
   ) as "change"
 group by
-  "change"."assetId",
-  "change"."ownerId"
+  "change"."assetId"
+
+-- WorkflowRepository.getAssetPeopleChanges
+select
+  "asset"."id" as "assetId",
+  "asset"."ownerId",
+  (
+    "asset"."deletedAt" is null
+    and "asset"."visibility" != $1
+  ) as "isActive",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "person"."personGroupId" as "id",
+          "person"."name"
+        from
+          "asset_face"
+          inner join "person" on "person"."personGroupId" = "asset_face"."personGroupId"
+          and "person"."ownerId" = "asset_face"."ownerId"
+        where
+          "asset_face"."assetId" = "asset"."id"
+          and "asset_face"."deletedAt" is null
+          and "asset_face"."isVisible" is true
+        group by
+          "person"."personGroupId",
+          "person"."name"
+        order by
+          "person"."personGroupId" asc
+      ) as agg
+  ) as "people",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "workflow_asset_person"."personGroupId" as "id",
+          "workflow_asset_person"."name" as "storedName",
+          coalesce("person"."name", "workflow_asset_person"."name") as "name"
+        from
+          "workflow_asset_person"
+          left join "person" on "person"."personGroupId" = "workflow_asset_person"."personGroupId"
+          and "person"."ownerId" = "asset"."ownerId"
+        where
+          "workflow_asset_person"."assetId" = "asset"."id"
+        order by
+          "workflow_asset_person"."personGroupId" asc
+      ) as agg
+  ) as "previous"
+from
+  "asset"
+where
+  "asset"."id" = any ($2::uuid[])
+
+-- WorkflowRepository.resetAssetPeople
+begin
+delete from "workflow_asset_person"
+insert into
+  "workflow_asset_person" ("assetId", "personGroupId", "name")
+select distinct
+  "asset_face"."assetId",
+  "person"."personGroupId",
+  "person"."name"
+from
+  "asset_face"
+  inner join "person" on "person"."personGroupId" = "asset_face"."personGroupId"
+  and "person"."ownerId" = "asset_face"."ownerId"
+where
+  "asset_face"."deletedAt" is null
+  and "asset_face"."isVisible" is true
+commit
 
 -- WorkflowRepository.replacePersonInSteps
 update "workflow_step"

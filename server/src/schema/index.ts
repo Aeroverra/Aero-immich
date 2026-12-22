@@ -134,6 +134,7 @@ import { ViewAuditTable } from 'src/schema/tables/view-audit.table.js';
 import { ViewTagAuditTable } from 'src/schema/tables/view-tag-audit.table.js';
 import { ViewTagTable } from 'src/schema/tables/view-tag.table.js';
 import { ViewTable } from 'src/schema/tables/view.table.js';
+import { WorkflowAssetPersonTable } from 'src/schema/tables/workflow-asset-person.table.js';
 import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
@@ -237,6 +238,7 @@ export class ImmichDatabase {
     PluginMethodTable,
     WorkflowTable,
     WorkflowStepTable,
+    WorkflowAssetPersonTable,
   ];
 
   functions = [
@@ -421,4 +423,5 @@ export interface DB {
   workflow: WorkflowTable;
   workflow_step: WorkflowStepTable;
   workflow_log: WorkflowLogTable;
+  workflow_asset_person: WorkflowAssetPersonTable;
 }

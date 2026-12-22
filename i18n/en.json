@@ -2977,7 +2977,7 @@
   "trigger_asset_ocr_extraction": "Asset OCR Extraction",
   "trigger_asset_ocr_extraction_description": "Triggered when the OCR text of an asset is extracted",
   "trigger_asset_people_changed": "Asset People Changed",
-  "trigger_asset_people_changed_description": "Triggered when a person is added to or removed from an asset",
+  "trigger_asset_people_changed_description": "Triggered when a person is added to or removed from an asset. A face that belongs to no one does not count",
   "trigger_asset_tagged": "Asset Tagged",
   "trigger_asset_tagged_description": "Triggered when a tag is added to an asset",
   "trigger_asset_uploaded": "Asset Upload",
