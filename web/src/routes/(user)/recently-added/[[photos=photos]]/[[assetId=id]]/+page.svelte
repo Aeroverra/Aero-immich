@@ -105,6 +105,7 @@
         <ActionMenuItem action={Actions.Archive} />
         <ActionMenuItem action={Actions.Unarchive} />
         <ActionMenuItem action={Actions.Tag} />
+        <ActionMenuItem action={Actions.AddPeople} />
         <DeleteAssetsAction
           menuItem
           onAssetDelete={(assetIds) => timelineManager.removeAssets(assetIds)}
