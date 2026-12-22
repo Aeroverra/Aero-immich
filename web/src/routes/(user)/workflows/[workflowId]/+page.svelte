@@ -7,6 +7,7 @@
   import { getWorkflowQuery, searchWorkflowsQuery, updateWorkflowMutation } from '#lib/queries/workflow.query.ts';
   import { Route } from '#lib/route.ts';
   import { getWorkflowActions } from '#lib/services/workflow.service.ts';
+  import { mediaQueryManager } from '#lib/stores/media-query-manager.svelte.ts';
   import { getTriggerDescription, getTriggerName } from '#lib/utils/workflow.ts';
   import type { WorkflowUpdateDto } from '@immich/sdk';
   import {
@@ -254,8 +255,8 @@
     });
   });
 
-  const { Download, Duplicate, CopyJson, Delete, Logs } = $derived(
-    getWorkflowActions($t, { ...savedWorkflow, ...workflowJsonContent }),
+  const { Download, Duplicate, CopyJson, Delete, Logs, Run } = $derived(
+    getWorkflowActions($t, { ...savedWorkflow, ...workflowJsonContent }, { hasChanges }),
   );
 </script>
 
@@ -267,11 +268,16 @@
       {onClose}
       translations={{ close: $t('back') }}
       closeIcon={mdiArrowLeft}
-      actions={[Logs, Duplicate, CopyJson, Download, Delete].map((item) => ({ ...item, color: undefined }))}
+      actions={(mediaQueryManager.maxMd ? [Run] : [Run, Logs, Duplicate, CopyJson, Download, Delete]).map((item) => ({
+        ...item,
+        color: undefined,
+      }))}
+      overflowActions={mediaQueryManager.maxMd ? [Logs, Duplicate, CopyJson, Download, Delete] : []}
     >
       <ControlBarHeader>
-        <ControlBarTitle>{workflow.name}</ControlBarTitle>
-        <ControlBarDescription>{workflow.description}</ControlBarDescription>
+        <!-- on phones the header keeps room for the actions -->
+        <ControlBarTitle class="max-w-48 truncate md:max-w-none">{workflow.name}</ControlBarTitle>
+        <ControlBarDescription class="hidden md:block">{workflow.description}</ControlBarDescription>
       </ControlBarHeader>
       <ControlBarContent class="flex items-center justify-end gap-6">
         {#if hasChanges}
