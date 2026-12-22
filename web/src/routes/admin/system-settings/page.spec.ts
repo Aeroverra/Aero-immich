@@ -344,6 +344,37 @@ describe('settings set outside the database', () => {
   });
 });
 
+describe('facial recognition settings', () => {
+  test('the scores for turned faces follow the retry switch', async ({ data, router, render, settle, api, app }) => {
+    const { machineLearning } = app.admin.settings;
+    data.adminConfig.machineLearning.enabled = true;
+    await router.goto(Route.systemSettings());
+    await render(Page, load);
+    await app.admin.settings.open('admin.machine_learning_settings');
+    await app.admin.settings.open('admin.machine_learning_facial_recognition_description');
+    await expect.element(machineLearning.rotationRetryMinScoreInput).toHaveValue(0.6);
+    await expect.element(machineLearning.rotationRetryMinCandidateScoreInput).toHaveValue(0.2);
+
+    await machineLearning.rotationRetrySwitch.click();
+
+    await expect.element(machineLearning.rotationRetryMinScoreInput).toBeDisabled();
+    await expect.element(machineLearning.rotationRetryMinCandidateScoreInput).toBeDisabled();
+
+    await app.admin.settings.saveButton.click();
+    await settle();
+
+    expect(api.updateAdminConfig).toHaveBeenCalledWith({
+      body: expect.objectContaining({
+        machineLearning: expect.objectContaining({
+          facialRecognition: expect.objectContaining({
+            rotationRetry: { enabled: false, minScore: 0.6, minCandidateScore: 0.2 },
+          }),
+        }),
+      }),
+    });
+  });
+});
+
 describe('email notification settings', () => {
   const smtp = {
     enabled: true,

@@ -8,6 +8,7 @@ from immich_ml.config import settings
 from immich_ml.models.base import InferenceModel
 from immich_ml.models.transforms import decode_pil, normalize, serialize_np_array
 from immich_ml.schemas import (
+    DetectedFace,
     FaceDetectionOutput,
     FaceRecognitionOptions,
     FacialRecognitionOutput,
@@ -38,7 +39,7 @@ class FaceRecognizer(InferenceModel[FaceRecognitionOptions]):
         options: FaceRecognitionOptions,
     ) -> FacialRecognitionOutput:
         if faces["boxes"].shape[0] == 0:
-            return []
+            return self.postprocess(faces, np.empty((0, 0), dtype=np.float32))
         image = np.asarray(decode_pil(inputs), dtype=np.uint8)
         landmarks = faces["landmarks"]
         sizes = runs(len(landmarks), self.session.batches)
@@ -62,7 +63,7 @@ class FaceRecognizer(InferenceModel[FaceRecognitionOptions]):
         return embeddings[0] if len(embeddings) == 1 else np.concatenate(embeddings, axis=0)
 
     def postprocess(self, faces: FaceDetectionOutput, embeddings: NDArray[np.float32]) -> FacialRecognitionOutput:
-        return [
+        found: list[DetectedFace] = [
             {
                 "boundingBox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
                 "embedding": serialize_np_array(embedding),
@@ -70,3 +71,20 @@ class FaceRecognizer(InferenceModel[FaceRecognitionOptions]):
             }
             for (x1, y1, x2, y2), embedding, score in zip(faces["boxes"], embeddings, faces["scores"])
         ]
+        if "candidates" not in faces:
+            return found
+        candidates = faces["candidates"]
+        return {
+            "faces": found,
+            "candidates": [
+                {
+                    "boundingBox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+                    "score": score,
+                    "landmarks": points,
+                    "angle": angle,
+                }
+                for (x1, y1, x2, y2), score, points, angle in zip(
+                    candidates["boxes"], candidates["scores"], candidates["landmarks"], candidates["angles"]
+                )
+            ],
+        }

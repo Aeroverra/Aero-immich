@@ -2068,7 +2068,7 @@ describe(PersonService.name, () => {
 
       await sut.handleQueueDetectFaces({ force: false });
 
-      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(false);
+      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(false, true);
       expect(mocks.database.vacuum).not.toHaveBeenCalled();
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
         {
@@ -2076,6 +2076,17 @@ describe(PersonService.name, () => {
           data: { id: asset.id },
         },
       ]);
+    });
+
+    it('should not queue the assets that were never checked for turned faces when that is off', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { facialRecognition: { rotationRetry: { enabled: false } } },
+      });
+      mocks.assetJob.streamForDetectFacesJob.mockReturnValue(makeStream([]));
+
+      await sut.handleQueueDetectFaces({ force: false });
+
+      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(false, false);
     });
 
     it('should queue all assets', async () => {
@@ -2095,7 +2106,7 @@ describe(PersonService.name, () => {
       expect(mocks.database.vacuum).toHaveBeenCalledWith({ analyze: true, table: 'person' });
       expect(mocks.database.vacuum).toHaveBeenCalledWith({ analyze: true, table: 'face_search' });
       expect(mocks.storage.unlink).toHaveBeenCalledWith(person.thumbnailPath);
-      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(true);
+      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(true, true);
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
         {
           name: JobName.AssetDetectFaces,
@@ -2114,7 +2125,7 @@ describe(PersonService.name, () => {
       expect(mocks.person.deleteFaces).not.toHaveBeenCalled();
       expect(mocks.database.vacuum).not.toHaveBeenCalled();
       expect(mocks.storage.unlink).not.toHaveBeenCalled();
-      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(undefined);
+      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(undefined, true);
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
         {
           name: JobName.AssetDetectFaces,
@@ -2138,7 +2149,7 @@ describe(PersonService.name, () => {
 
       await sut.handleQueueDetectFaces({ force: true });
 
-      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(true);
+      expect(mocks.assetJob.streamForDetectFacesJob).toHaveBeenCalledWith(true, true);
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
         {
           name: JobName.AssetDetectFaces,
@@ -2366,9 +2377,144 @@ describe(PersonService.name, () => {
       expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
         assetId: asset.id,
         facesRecognizedAt: expect.any(Date),
+        facesRotationCheckedAt: null,
       });
       const facesRecognizedAt = mocks.asset.upsertJobStatus.mock.calls[0][0].facesRecognizedAt as Date;
       expect(facesRecognizedAt.getTime()).toBeGreaterThan(start);
+      expect(mocks.person.replaceFaceCandidates).toHaveBeenCalledWith(asset.id, []);
+    });
+
+    it('should keep the candidates and note the rotation check when the service turned the image', async () => {
+      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
+      mocks.machineLearning.detectFaces.mockResolvedValue({
+        imageHeight: 500,
+        imageWidth: 400,
+        faces: [],
+        candidates: [
+          {
+            boundingBox: { x1: 10.4, y1: 20, x2: 110, y2: 119.6 },
+            score: 0.55,
+            landmarks: [
+              [30, 40],
+              [70, 40],
+              [50, 60],
+              [35, 90],
+              [65, 90],
+            ],
+            angle: 270,
+          },
+        ],
+      });
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.person.replaceFaceCandidates.mockResolvedValue();
+
+      await sut.handleDetectFaces({ id: asset.id });
+
+      expect(mocks.machineLearning.detectFaces).toHaveBeenCalledWith(
+        asset.files[0].path,
+        expect.objectContaining({ rotationRetry: { enabled: true, minScore: 0.6, minCandidateScore: 0.2 } }),
+      );
+      expect(mocks.person.replaceFaceCandidates).toHaveBeenCalledWith(asset.id, [
+        {
+          assetId: asset.id,
+          imageWidth: 400,
+          imageHeight: 500,
+          boundingBoxX1: 10,
+          boundingBoxY1: 20,
+          boundingBoxX2: 110,
+          boundingBoxY2: 120,
+          score: 0.55,
+          landmarks: [30, 40, 70, 40, 50, 60, 35, 90, 65, 90],
+          angle: 270,
+        },
+      ]);
+      expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
+      const status = mocks.asset.upsertJobStatus.mock.calls[0][0];
+      expect(status).toEqual({
+        assetId: asset.id,
+        facesRecognizedAt: expect.any(Date),
+        facesRotationCheckedAt: expect.any(Date),
+      });
+      expect(status.facesRotationCheckedAt).toBe(status.facesRecognizedAt);
+    });
+
+    it('should clear the candidates of an asset the service found none in', async () => {
+      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
+      mocks.machineLearning.detectFaces.mockResolvedValue({
+        imageHeight: 500,
+        imageWidth: 400,
+        faces: [],
+        candidates: [],
+      });
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.person.replaceFaceCandidates.mockResolvedValue();
+
+      await sut.handleDetectFaces({ id: asset.id });
+
+      expect(mocks.person.replaceFaceCandidates).toHaveBeenCalledWith(asset.id, []);
+      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ facesRotationCheckedAt: expect.any(Date) }),
+      );
+    });
+
+    it('should not keep the candidates seen in an edited preview', async () => {
+      const asset = AssetFactory.from({ width: 3220, height: 2580 })
+        .exif({ exifImageWidth: 2580, exifImageHeight: 3220, orientation: null })
+        .edit({ action: AssetEditAction.Rotate, parameters: { angle: 270 }, sequence: 0 })
+        .file({ type: AssetFileType.Preview })
+        .file({ type: AssetFileType.Preview, isEdited: true })
+        .build();
+      mocks.machineLearning.detectFaces.mockResolvedValue({
+        imageWidth: 1797,
+        imageHeight: 1440,
+        faces: [],
+        candidates: [
+          {
+            boundingBox: { x1: 1291, y1: 309, x2: 1416, y2: 485 },
+            score: 0.5,
+            landmarks: [
+              [1300, 350],
+              [1400, 350],
+              [1350, 400],
+              [1310, 450],
+              [1390, 450],
+            ],
+            angle: 90,
+          },
+        ],
+      });
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.person.replaceFaceCandidates.mockResolvedValue();
+
+      await sut.handleDetectFaces({ id: asset.id });
+
+      expect(mocks.person.replaceFaceCandidates).toHaveBeenCalledWith(asset.id, []);
+      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ facesRotationCheckedAt: expect.any(Date) }),
+      );
+    });
+
+    it('should add a face the service found in the turned image', async () => {
+      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
+      const face = AssetFaceFactory.create({ assetId: asset.id });
+      mocks.crypto.randomUUID.mockReturnValue(face.id);
+      mocks.machineLearning.detectFaces.mockResolvedValue({ ...getAsDetectedFace(face), candidates: [] });
+      mocks.search.searchFaces.mockResolvedValue([getForFaceSearch(face, 0.7)]);
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.person.refreshFaces.mockResolvedValue();
+      mocks.person.replaceFaceCandidates.mockResolvedValue();
+
+      await sut.handleDetectFaces({ id: asset.id });
+
+      expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
+        [expect.objectContaining({ id: face.id, assetId: asset.id })],
+        [],
+        [{ faceId: face.id, embedding: '[1, 2, 3, 4]' }],
+      );
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.FacialRecognitionQueueAll, data: { force: false } },
+        { name: JobName.FacialRecognition, data: { id: face.id } },
+      ]);
     });
 
     it('should create a face with no person and queue recognition job', async () => {
