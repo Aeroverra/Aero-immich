@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Route } from '#lib/route.ts';
-  import { groupTagsByParent, tagName } from '#lib/utils/tag-tree.ts';
+  import { groupTagsByParent, tagName, tagTextColor } from '#lib/utils/tag-tree.ts';
   import type { TagResponseDto } from '@immich/sdk';
   import { Badge, Link } from '@immich/ui';
   import { t } from 'svelte-i18n';
@@ -33,12 +33,18 @@
       <div class="flex flex-wrap gap-1">
         {#each group.tags as tag (tag.id)}
           {const title = $derived(getTitle?.(tag) ?? tag.value)}
+          {const textColor = $derived(tagTextColor(tag.color))}
+          <!-- a tag with a color of its own wears it, like on the tags page -->
           <Badge
             onClose={onRemove ? () => onRemove(tag) : undefined}
             size="small"
             shape="round"
             color={partialIds?.has(tag.id) ? 'secondary' : 'primary'}
             translations={{ close: $t('remove_tag') }}
+            class={textColor ? '[&_a]:text-inherit [&_button]:text-inherit' : undefined}
+            style={textColor
+              ? `background-color: ${tag.color}; border-color: ${tag.color}; color: ${textColor}`
+              : undefined}
             data-testid="tag-chip"
             data-partial={partialIds?.has(tag.id) || undefined}
           >
