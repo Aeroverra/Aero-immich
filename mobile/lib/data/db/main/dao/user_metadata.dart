@@ -16,6 +16,23 @@ class UserMetadataRepository extends DatabaseAccessor<Drift> {
       return userMetadata.toDto();
     }).watch();
   }
+
+  /// Applies a stacks.groupAuto change the server accepted, so the timeline follows before the next sync
+  Future<void> setGroupAutoStacks(String userId, bool groupAuto) async {
+    await _db.transaction(() async {
+      final query = _db.userMetadataEntity.select()
+        ..where((e) => e.userId.equals(userId) & e.key.equalsValue(UserMetadataKey.preferences));
+      final current = await query.getSingleOrNull();
+      final value = <String, Object?>{...?current?.value};
+      value['stacks'] = <String, Object?>{...?(value['stacks'] as Map<String, Object?>?), 'groupAuto': groupAuto};
+
+      await _db
+          .into(_db.userMetadataEntity)
+          .insertOnConflictUpdate(
+            UserMetadataEntityCompanion.insert(userId: userId, key: UserMetadataKey.preferences, value: value),
+          );
+    });
+  }
 }
 
 extension UserMetadataDataExtension on UserMetadataEntityData {

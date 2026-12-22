@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.state.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -28,6 +29,9 @@ final timelineFactoryProvider = Provider<TimelineFactory>(
     timelineRepository: ref.watch(driftProvider).timelineRepository,
     settingsRepository: ref.watch(settingsProvider),
     privateFilter: ref.watch(privateModeFilterProvider),
+    groupAutoStacks: ref.watch(
+      Store.userMetadata.preferences().select((value) => value.valueOrNull?.groupAutoStacks ?? true),
+    ),
   ),
 );
 

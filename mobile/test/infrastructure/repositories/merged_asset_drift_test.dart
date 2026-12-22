@@ -1,5 +1,7 @@
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNull;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/data/db/main/query/merged_asset.drift.dart';
+import 'package:immich_mobile/domain/models/stack.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 
 import '../../medium/repository_context.dart';
@@ -24,10 +26,22 @@ void main() {
   // the timeline pairs headers to assets by running offset into one flat list
   Future<List<(String, String)>> headerForEachAsset(GroupAssetsBy groupBy) async {
     final buckets = await ctx.db.mergedAssetDrift
-        .mergedBucket(groupBy: groupBy.index, userIds: [userId], privateMode: false, currentUserId: userId)
+        .mergedBucket(
+          groupBy: groupBy.index,
+          userIds: [userId],
+          privateMode: false,
+          currentUserId: userId,
+          groupAutoStacks: true,
+        )
         .get();
     final assets = await ctx.db.mergedAssetDrift
-        .mergedAsset(userIds: [userId], limit: (_) => Limit(1000, 0), privateMode: false, currentUserId: userId)
+        .mergedAsset(
+          userIds: [userId],
+          limit: (_) => Limit(1000, 0),
+          privateMode: false,
+          currentUserId: userId,
+          groupAutoStacks: true,
+        )
         .get();
 
     final pairs = <(String, String)>[];
@@ -41,6 +55,66 @@ void main() {
     return pairs;
   }
 
+  group('automatic stacks', () {
+    final date = DateTime(2024, 1, 1, 12);
+
+    Future<void> addStack(String id, List<String> assetIds, StackSource source) async {
+      for (final assetId in assetIds) {
+        await ctx.newRemoteAsset(id: assetId, ownerId: userId, createdAt: date, stackId: id);
+      }
+      await ctx.newStack(id: id, ownerId: userId, primaryAssetId: assetIds.first, source: source);
+    }
+
+    Future<void> seedStacks() async {
+      await addRemote('single', createdAt: date);
+      await addStack('manual', ['manual-1', 'manual-2'], StackSource.manual);
+      await addStack('auto', ['auto-1', 'auto-2', 'auto-3'], StackSource.auto);
+    }
+
+    Future<List<MergedAssetResult>> assets({required bool groupAutoStacks}) => ctx.db.mergedAssetDrift
+        .mergedAsset(
+          userIds: [userId],
+          limit: (_) => Limit(10, 0),
+          privateMode: false,
+          currentUserId: userId,
+          groupAutoStacks: groupAutoStacks,
+        )
+        .get();
+
+    Future<int> assetCount({required bool groupAutoStacks}) async {
+      final buckets = await ctx.db.mergedAssetDrift
+          .mergedBucket(
+            groupBy: GroupAssetsBy.day.index,
+            userIds: [userId],
+            privateMode: false,
+            currentUserId: userId,
+            groupAutoStacks: groupAutoStacks,
+          )
+          .get();
+      return buckets.fold<int>(0, (sum, bucket) => sum + bucket.assetCount);
+    }
+
+    test('are collapsed to their primary asset like manual stacks while grouped', () async {
+      await seedStacks();
+
+      final rows = await assets(groupAutoStacks: true);
+      expect(rows.map((row) => row.remoteId), unorderedEquals(['single', 'manual-1', 'auto-1']));
+      expect(rows.firstWhere((row) => row.remoteId == 'auto-1').stackId, 'auto');
+      expect(rows.firstWhere((row) => row.remoteId == 'manual-1').stackId, 'manual');
+      expect(await assetCount(groupAutoStacks: true), 3);
+    });
+
+    test('list every asset without stack info while not grouped, manual stacks stay collapsed', () async {
+      await seedStacks();
+
+      final rows = await assets(groupAutoStacks: false);
+      expect(rows.map((row) => row.remoteId), unorderedEquals(['single', 'manual-1', 'auto-1', 'auto-2', 'auto-3']));
+      expect(rows.where((row) => row.remoteId!.startsWith('auto')).map((row) => row.stackId), everyElement(isNull));
+      expect(rows.firstWhere((row) => row.remoteId == 'manual-1').stackId, 'manual');
+      expect(await assetCount(groupAutoStacks: false), 5);
+    });
+  });
+
   group('private mode', () {
     Future<List<String?>> assetIds(List<String> userIds, {required bool privateMode}) async {
       final rows = await ctx.db.mergedAssetDrift
@@ -49,6 +123,7 @@ void main() {
             limit: (_) => Limit(10, 0),
             privateMode: privateMode,
             currentUserId: userId,
+            groupAutoStacks: true,
           )
           .get();
       return rows.map((row) => row.remoteId).toList();
@@ -61,6 +136,7 @@ void main() {
             userIds: [userId],
             privateMode: privateMode,
             currentUserId: userId,
+            groupAutoStacks: true,
           )
           .get();
       return buckets.fold<int>(0, (sum, bucket) => sum + bucket.assetCount);
@@ -77,7 +153,13 @@ void main() {
       expect(await assetCount(privateMode: true), 2);
 
       final rows = await ctx.db.mergedAssetDrift
-          .mergedAsset(userIds: [userId], limit: (_) => Limit(10, 0), privateMode: true, currentUserId: userId)
+          .mergedAsset(
+            userIds: [userId],
+            limit: (_) => Limit(10, 0),
+            privateMode: true,
+            currentUserId: userId,
+            groupAutoStacks: true,
+          )
           .get();
       expect(rows.firstWhere((row) => row.remoteId == 'private').isPrivate, isTrue);
     });
@@ -109,7 +191,13 @@ void main() {
 
     await ctx.db.remoteAssetEntity.deleteWhere((row) => row.id.equals('ghost'));
     final buckets = await ctx.db.mergedAssetDrift
-        .mergedBucket(groupBy: GroupAssetsBy.day.index, userIds: [userId], privateMode: false, currentUserId: userId)
+        .mergedBucket(
+          groupBy: GroupAssetsBy.day.index,
+          userIds: [userId],
+          privateMode: false,
+          currentUserId: userId,
+          groupAutoStacks: true,
+        )
         .get();
     expect(buckets.map((b) => b.bucketDate), ['2026-04-26']);
     expect(buckets.single.assetCount, 2);
