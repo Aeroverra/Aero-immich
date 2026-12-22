@@ -63,4 +63,41 @@ test.describe('video viewer', () => {
       .poll(() => page.evaluate(() => (globalThis as unknown as { videoSeeks: number[] }).videoSeeks))
       .toContain(2);
   });
+  test('b bookmarks the playing moment, shown on the seek bar and in the info panel', async ({
+    page,
+    data,
+    api,
+    app,
+  }) => {
+    const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
+    data.addAssets(video).addVideoBookmarks(factory.videoBookmark({ assetId: video.id, time: 4000, label: 'Candles' }));
+    await page.goto(Route.viewAsset({ id: video.id }));
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(false);
+
+    const markers = page.getByTestId('video-bookmark-markers').getByRole('button');
+    await expect(markers).toHaveCount(1);
+    await expect(markers.first()).toHaveAttribute('title', '0:04 Candles');
+
+    await page.keyboard.press('b');
+    expect(api.createVideoBookmark).toHaveBeenCalledWith({ body: expect.objectContaining({ assetId: video.id }) });
+    await expect(markers).toHaveCount(2);
+
+    await app.viewer.openDetailPanel();
+    const panel = app.viewer.detailPanel.getByTestId('detail-panel-bookmarks');
+    await expect(panel.getByText('Candles')).toBeVisible();
+    await expect(panel.getByText('video_bookmark_untitled')).toBeVisible();
+  });
+
+  test('has no bookmarks in a shared link', async ({ page, context, data, app }) => {
+    const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
+    const link = factory.sharedLink({ assets: [video] });
+    data.addAssets(video).addSharedLinks(link);
+    await context.clearCookies();
+    await page.goto(`${Route.viewSharedLink({ key: link.key })}/photos/${video.id}`);
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(false);
+
+    await page.keyboard.press('b');
+    await expect(page.getByRole('button', { name: 'add_video_bookmark' })).toHaveCount(0);
+    await expect(page.getByTestId('video-bookmark-markers')).toHaveCount(0);
+  });
 });
