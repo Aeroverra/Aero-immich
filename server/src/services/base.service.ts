@@ -49,6 +49,7 @@ import { OAuthRepository } from 'src/repositories/oauth.repository.js';
 import { OcrRepository } from 'src/repositories/ocr.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
+import { PersonSuggestionRepository } from 'src/repositories/person-suggestion.repository.js';
 import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
@@ -159,6 +160,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   WebsocketRepository,
   WorkflowRepository,
   TakeoutRepository,
+  PersonSuggestionRepository,
 ] as const;
 
 @Injectable()
@@ -235,6 +237,7 @@ export class BaseService {
     protected websocketRepository: WebsocketRepository,
     protected workflowRepository: WorkflowRepository,
     protected takeoutRepository: TakeoutRepository,
+    protected personSuggestionRepository: PersonSuggestionRepository,
   ) {
     this.logger.setContext(this.constructor.name);
     this.storageCore = StorageCore.create(
@@ -320,6 +323,7 @@ export class BaseService {
       ctx.websocketRepository,
       ctx.workflowRepository,
       ctx.takeoutRepository,
+      ctx.personSuggestionRepository,
     );
 
     service.logger.setContext(BaseService.name);
