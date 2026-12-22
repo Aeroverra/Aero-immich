@@ -23,6 +23,7 @@ import {
   ImmichWorker,
   JobName,
   JobStatus,
+  Permission,
   QueueName,
   SystemMetadataKey,
   WorkflowResult,
@@ -133,11 +134,19 @@ export class WorkflowExecutionService extends BaseService {
         body: await res.text(),
       };
     });
-    const bulkTagAssets = this.wrap<[dto: TagBulkAssetsDto]>((authDto, ctx, args) =>
-      tagService.bulkTagAssets(authDto, ...args),
-    );
-    const bulkUntagAssets = this.wrap<[dto: TagBulkAssetsDto]>((authDto, ctx, args) =>
-      tagService.bulkUntagAssets(authDto, ...args),
+    // the tag steps reach what the direct changes of a workflow reach, so also private assets and the locked folder.
+    // The album functions keep the plain access: an album with a private asset in it is hidden as a whole
+    const bulkTagAssets = this.wrap<[dto: TagBulkAssetsDto]>(async ({ user }, ctx, [dto]) => {
+      const auth = this.getOwnerAuth(user.id);
+      const response = await tagService.bulkTagAssets(auth, dto);
+      // tagging leaves out the tags and assets it may not use without telling, and the run would be logged as
+      // completed. What can be tagged is tagged first, then the run fails
+      await this.requireAccess({ auth, permission: Permission.TagAsset, ids: dto.tagIds });
+      await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.assetIds });
+      return response;
+    });
+    const bulkUntagAssets = this.wrap<[dto: TagBulkAssetsDto]>(({ user }, ctx, args) =>
+      tagService.bulkUntagAssets(this.getOwnerAuth(user.id), ...args),
     );
     const upsertTags = this.wrap<[dto: TagUpsertDto]>((authDto, ctx, args) => tagService.upsert(authDto, ...args));
 
@@ -361,6 +370,20 @@ export class WorkflowExecutionService extends BaseService {
 
   private sign(userId: string) {
     return this.cryptoRepository.signJwt({ userId }, this.jwtSecret);
+  }
+
+  /** a workflow acts for its owner without a session: it also changes private assets and the locked folder */
+  private getOwnerAuth(userId: string) {
+    return {
+      user: {
+        id: userId,
+      },
+      session: {
+        id: DummyValue.UUID,
+        hasElevatedPermission: true,
+        privateMode: true,
+      },
+    } as AuthDto;
   }
 
   @OnEvent({ name: 'AssetCreate' })
@@ -748,19 +771,7 @@ export class WorkflowExecutionService extends BaseService {
           context,
         );
         if (result?.changes) {
-          await write(
-            {
-              user: {
-                id: readResult.authUserId,
-              },
-              session: {
-                id: DummyValue.UUID,
-                hasElevatedPermission: true,
-                privateMode: true,
-              },
-            } as AuthDto,
-            result.changes,
-          );
+          await write(this.getOwnerAuth(readResult.authUserId), result.changes);
           ({ data } = await read(type));
         }
 
