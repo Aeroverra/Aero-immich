@@ -1,12 +1,13 @@
 <script lang="ts">
   import { pluginManager } from '#lib/managers/plugin-manager.svelte.ts';
   import { executeMutation } from '#lib/queries/client.ts';
-  import { createWorkflowMutation } from '#lib/queries/workflow.query.ts';
+  import { createWorkflowMutation, createWorkflowsMutation } from '#lib/queries/workflow.query.ts';
   import { Route } from '#lib/route.ts';
-  import { type PluginTemplateResponseDto } from '@immich/sdk';
-  import { Badge, FormModal, Icon, ListButton, Text } from '@immich/ui';
-  import { mdiFlashOutline } from '@mdi/js';
+  import { type PluginTemplateResponseDto, type WorkflowCreateDto } from '@immich/sdk';
+  import { Badge, FormModal, Icon, ListButton, Text, toastManager } from '@immich/ui';
+  import { mdiCheckCircle, mdiFlashOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
+  import { SvelteSet } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
 
   type Props = {
@@ -15,46 +16,67 @@
 
   const { onClose }: Props = $props();
 
-  let selected = $state<PluginTemplateResponseDto>();
+  // several templates can be picked at once, for example every rule of a pack
+  const selectedKeys = new SvelteSet<string>();
+  const selected = $derived(pluginManager.templates.filter((template) => selectedKeys.has(template.key)));
+
+  const toDto = ({ trigger, steps, title: name, description }: PluginTemplateResponseDto): WorkflowCreateDto => ({
+    trigger,
+    steps,
+    name,
+    description,
+    enabled: false,
+  });
 
   const onSubmit = async () => {
-    if (!selected) {
+    if (selected.length === 0) {
       return;
     }
 
-    const { trigger, steps, title: name, description } = selected;
-    const workflowCreateDto = { trigger, steps, name, description, enabled: false };
+    if (selected.length === 1) {
+      await executeMutation(createWorkflowMutation, [{ workflowCreateDto: toDto(selected[0]) }], {
+        onSuccess: (response) => {
+          onClose();
+          void goto(Route.viewWorkflow(response));
+        },
+      });
+      return;
+    }
 
-    await executeMutation(createWorkflowMutation, [{ workflowCreateDto }], {
-      onSuccess: (response) => {
+    await executeMutation(createWorkflowsMutation, [selected.map((template) => toDto(template))], {
+      onSuccess: (workflows) => {
+        toastManager.primary($t('workflows_created', { values: { count: workflows.length } }));
         onClose();
-        void goto(Route.viewWorkflow(response));
       },
     });
   };
 
-  const isSelected = (template: PluginTemplateResponseDto) => selected?.key === template.key;
+  const onToggle = (template: PluginTemplateResponseDto) => {
+    if (selectedKeys.has(template.key)) {
+      selectedKeys.delete(template.key);
+    } else {
+      selectedKeys.add(template.key);
+    }
+  };
 </script>
 
 <FormModal
   title={$t('workflow_templates')}
   {onClose}
   {onSubmit}
-  disabled={!selected}
+  disabled={selected.length === 0}
   size="medium"
-  submitText={$t('use_template')}
+  submitText={selected.length > 1 ? $t('use_templates', { values: { count: selected.length } }) : $t('use_template')}
 >
   <div class="flex flex-col gap-2">
     {#each pluginManager.templates as template (template.key)}
-      <ListButton
-        selected={isSelected(template)}
-        onclick={() => (selected = isSelected(template) ? undefined : template)}
-      >
+      {const isSelected = $derived(selectedKeys.has(template.key))}
+      <ListButton selected={isSelected} onclick={() => onToggle(template)}>
         <div class="flex w-full items-center gap-3 text-start">
           <div
             class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-immich-primary/10 text-immich-primary dark:bg-immich-dark-primary/15 dark:text-immich-dark-primary"
           >
-            <Icon icon={mdiFlashOutline} size="18" />
+            <Icon icon={isSelected ? mdiCheckCircle : mdiFlashOutline} size="18" />
           </div>
           <div class="min-w-0 grow">
             <Text fontWeight="medium">{template.title}</Text>

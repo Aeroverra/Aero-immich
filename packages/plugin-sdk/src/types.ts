@@ -95,6 +95,10 @@ export type AssetV1 = {
     duplicateId: string | null;
     visibility: AssetVisibility;
     isEdited: boolean;
+    /** width as displayed, after the orientation is applied */
+    width: number | null;
+    /** height as displayed, after the orientation is applied */
+    height: number | null;
     tags: TagResponseDto[];
     exifInfo: {
       make: string | null;
@@ -128,12 +132,26 @@ export type AssetV1 = {
       tags: string[] | null;
       updatedAt: string | null;
     } | null;
-    ocr?: {
-      text: string;
-      textScore: number;
-      boxScore: number;
-    }[]
+    /** visible text recognized in the asset, one entry per line, in reading order (AssetOcrExtraction trigger only) */
+    ocr?: AssetOcrLineV1[];
   };
+};
+
+export type AssetOcrLineV1 = {
+  text: string;
+  /** confidence of the recognized text, between 0 and 1 */
+  textScore: number;
+  /** confidence of the text box, between 0 and 1 */
+  boxScore: number;
+  /** corners of the text box, normalized between 0 and 1 (top left, top right, bottom right, bottom left) */
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  x3: number;
+  y3: number;
+  x4: number;
+  y4: number;
 };
 
 // export type AssetPersonV1 = AssetV1 & {

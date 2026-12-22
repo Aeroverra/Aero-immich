@@ -5,6 +5,8 @@ import {
   WorkflowCreateDto,
   WorkflowGetLogsDto,
   WorkflowLogEntryDto,
+  WorkflowPreviewDto,
+  WorkflowPreviewResponseDto,
   WorkflowResponseDto,
   WorkflowSearchDto,
   WorkflowShareResponseDto,
@@ -13,10 +15,11 @@ import {
   mapWorkflow,
   mapWorkflowShare,
 } from 'src/dtos/workflow.dto.js';
-import { Permission } from 'src/enum.js';
+import { JobName, Permission } from 'src/enum.js';
 import { PluginMethodSearchResponse } from 'src/repositories/plugin.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
+import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { getWorkflowTriggers, isMethodCompatible, resolveMethod } from 'src/utils/workflow.js';
 
@@ -98,6 +101,8 @@ export class WorkflowService extends BaseService {
       at: entry.createdAt,
       result: entry.result,
       triggerDataId: entry.triggerDataId ?? undefined,
+      runId: entry.runId,
+      isManual: entry.isManual,
       lastStep: entry.step
         ? {
             index: entry.step.order,
@@ -105,6 +110,21 @@ export class WorkflowService extends BaseService {
           }
         : undefined,
     }));
+  }
+
+  async preview(auth: AuthDto, id: string, dto: WorkflowPreviewDto): Promise<WorkflowPreviewResponseDto> {
+    await this.requireAccess({ auth, permission: Permission.WorkflowRead, ids: [id] });
+    await this.findOrFail(id);
+    return BaseService.create(WorkflowExecutionService, this).preview(id, dto);
+  }
+
+  async run(auth: AuthDto, id: string): Promise<void> {
+    await this.requireAccess({ auth, permission: Permission.WorkflowRun, ids: [id] });
+    await this.findOrFail(id);
+    await this.jobRepository.queue({
+      name: JobName.WorkflowRunQueueAll,
+      data: { workflowId: id, runId: this.cryptoRepository.randomUUID() },
+    });
   }
 
   private async resolveAndValidateSteps<T extends { method: string }>(steps: T[], trigger: WorkflowTrigger) {
