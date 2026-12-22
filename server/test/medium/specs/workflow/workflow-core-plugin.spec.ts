@@ -169,6 +169,71 @@ const addOcr = (assetId: string, lines: Array<{ text: string; y?: number }>) =>
     lines.map(({ text }) => text).join(' '),
   );
 
+const getTagValues = async (assetId: string) => {
+  const rows = await ctx.database
+    .selectFrom('tag_asset')
+    .innerJoin('tag', 'tag.id', 'tag_asset.tagId')
+    .select('tag.value')
+    .where('tag_asset.assetId', '=', assetId)
+    .execute();
+  return rows.map(({ value }) => value).toSorted();
+};
+
+const getAllTagValues = async (userId: string) => {
+  const tags = await ctx.get(TagRepository).getAll(userId);
+  return tags.map(({ value }) => value).toSorted();
+};
+
+const getAlbumsOf = async (userId: string) => {
+  const albums = await ctx.get(AlbumRepository).getAll(userId);
+  const result: Record<string, string[]> = {};
+  for (const album of albums) {
+    const rows = await ctx.database
+      .selectFrom('album_asset')
+      .select('assetId')
+      .where('albumId', '=', album.id)
+      .execute();
+    result[album.albumName] = rows.map(({ assetId }) => assetId).toSorted();
+  }
+  return result;
+};
+
+// who the people trigger says was added to the asset and removed from it
+type PeopleChange = {
+  peopleAdded?: Array<{ id: string; name: string }>;
+  peopleRemoved?: Array<{ id: string; name: string }>;
+};
+
+// a workflow with one step that adds tags by a name, and a way to run it on an asset
+const setupNamedTags = async (tagName: string, options: { tags?: string[]; ownerId?: string } = {}) => {
+  let ownerId = options.ownerId;
+  if (!ownerId) {
+    const { user } = await ctx.newUser();
+    ownerId = user.id;
+  }
+
+  const trigger = WorkflowTrigger.AssetPeopleChanged;
+  const workflow = await createWorkflow({
+    ownerId,
+    trigger,
+    logging: true,
+    steps: [{ method: 'immich-plugin-core#assetAddTags', config: { tags: options.tags ?? [], tagName } }],
+  });
+  // without a change the run is one that no people change started: everyone in the asset counts as added
+  const run = (assetId: string, change: PeopleChange = {}) =>
+    ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId, trigger, ...change });
+  const getResults = async () => {
+    const logs = await ctx.get(WorkflowRepository).getLogs(workflow.id, { limit: 50 });
+    return logs.map(({ result }) => result);
+  };
+  const getStepConfig = async () => {
+    const updated = await ctx.get(WorkflowRepository).get(workflow.id);
+    return updated?.steps[0].config;
+  };
+
+  return { ownerId, workflow, run, getResults, getStepConfig };
+};
+
 beforeAll(async () => {
   db = await getKyselyDB();
   ctx = new WorkflowTestContext(db);
@@ -411,6 +476,36 @@ const setupPeopleChangeFilter = async (
   };
 
   return { user, asset, workflow, passes };
+};
+
+// a workflow that tags an asset with the name of each person that was added to it, and a way to run what a look
+// at the people changes queued for it, as the running server does
+const setupNewPersonTags = async (asset: { isPrivate?: boolean } = {}) => {
+  const { user } = await ctx.newUser();
+  const { asset: target } = await ctx.newAsset({ ownerId: user.id, ...asset });
+  const workflow = await createWorkflow({
+    ownerId: user.id,
+    trigger: WorkflowTrigger.AssetPeopleChanged,
+    logging: true,
+    steps: [
+      peopleChangeFilter({ change: 'added' }),
+      { method: 'immich-plugin-core#assetAddTags', config: { tags: [], tagName: 'New person found/{personAdded}' } },
+    ],
+  });
+  const runQueued = async (afterId: string) => {
+    const jobs = await lookForPeopleChanges(afterId);
+    const own = jobs.filter(({ workflowId }) => workflowId === workflow.id);
+    for (const job of own) {
+      await ctx.sut.handleAssetTrigger(job);
+    }
+    return own.length;
+  };
+  const getResults = async () => {
+    const logs = await ctx.get(WorkflowRepository).getLogs(workflow.id, { limit: 50 });
+    return logs.map(({ result }) => result);
+  };
+
+  return { user, asset: target, runQueued, getResults };
 };
 
 const setupFilterGroup = async () => {
@@ -710,6 +805,267 @@ describe('core plugin', () => {
       ).resolves.toBeTruthy();
 
       await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.not.toContain(asset.id);
+    });
+  });
+
+  describe('placeholders in tag names', () => {
+    it('should fill in the date and place of each asset and keep nothing in the step', async () => {
+      const { ownerId, run, getResults, getStepConfig } = await setupNamedTags('Trips/{year}/{city}');
+      const [{ asset: paris }, { asset: parisToo }, { asset: rome }, { asset: nowhere }] = await Promise.all([
+        ctx.newAsset({ ownerId, localDateTime: new Date('2024-05-03T22:30:00Z') }),
+        ctx.newAsset({ ownerId, localDateTime: new Date('2024-12-31T23:59:59Z') }),
+        ctx.newAsset({ ownerId, localDateTime: new Date('2025-01-01T00:00:00Z') }),
+        ctx.newAsset({ ownerId, localDateTime: new Date('2024-05-03T22:30:00Z') }),
+      ]);
+      await ctx.newExif({ assetId: paris.id, city: 'Paris' });
+      await ctx.newExif({ assetId: parisToo.id, city: 'Paris' });
+      await ctx.newExif({ assetId: rome.id, city: 'Rome' });
+      await ctx.newExif({ assetId: nowhere.id, country: 'France' });
+
+      for (const asset of [paris, parisToo, rome, nowhere]) {
+        await expect(run(asset.id)).resolves.toBeUndefined();
+      }
+
+      await expect(getTagValues(paris.id)).resolves.toEqual(['Trips/2024/Paris']);
+      await expect(getTagValues(parisToo.id)).resolves.toEqual(['Trips/2024/Paris']);
+      await expect(getTagValues(rome.id)).resolves.toEqual(['Trips/2025/Rome']);
+      // without a city there is no tag at all, not a tag that stops at the year
+      await expect(getTagValues(nowhere.id)).resolves.toEqual([]);
+      await expect(getAllTagValues(ownerId)).resolves.toEqual([
+        'Trips',
+        'Trips/2024',
+        'Trips/2024/Paris',
+        'Trips/2025',
+        'Trips/2025/Rome',
+      ]);
+      await expect(getResults()).resolves.toEqual(['completed', 'completed', 'completed', 'completed']);
+      await expect(getStepConfig()).resolves.toEqual({ tags: [], tagName: 'Trips/{year}/{city}' });
+    });
+
+    it('should know the month, day, type, camera, state and country', async () => {
+      const { ownerId, run } = await setupNamedTags('{year}-{month}-{day} {type} {camera} {state} {country}');
+      const [{ asset: phone }, { asset: camera }] = await Promise.all([
+        ctx.newAsset({ ownerId, localDateTime: new Date('2024-02-09T08:00:00Z'), type: AssetType.Video }),
+        ctx.newAsset({ ownerId, localDateTime: new Date('2023-11-20T08:00:00Z') }),
+      ]);
+      await ctx.newExif({ assetId: phone.id, make: 'Apple', model: 'iPhone 15', state: 'Texas', country: 'USA' });
+      await ctx.newExif({
+        assetId: camera.id,
+        make: 'Canon',
+        model: 'Canon EOS R5',
+        state: 'Bavaria',
+        country: 'Germany',
+      });
+
+      await run(phone.id);
+      await run(camera.id);
+
+      await expect(getTagValues(phone.id)).resolves.toEqual(['2024-02-09 Video Apple iPhone 15 Texas USA']);
+      await expect(getTagValues(camera.id)).resolves.toEqual(['2023-11-20 Image Canon EOS R5 Bavaria Germany']);
+    });
+
+    it('should make one tag for each named person and none for people without a name', async () => {
+      const { ownerId, run } = await setupNamedTags('People/{person}');
+      const [{ asset: both }, { asset: unnamedOnly }, { asset: nobody }] = await Promise.all([
+        ctx.newAsset({ ownerId }),
+        ctx.newAsset({ ownerId }),
+        ctx.newAsset({ ownerId }),
+      ]);
+      await newPersonIn(ownerId, [both.id], 'Laura');
+      await newPersonIn(ownerId, [both.id], 'Maria');
+      await newPersonIn(ownerId, [both.id, unnamedOnly.id], '');
+      // a face that belongs to no person is not a person
+      await ctx.newAssetFace({ assetId: nobody.id });
+
+      await run(both.id);
+      await run(unnamedOnly.id);
+      await run(nobody.id);
+
+      await expect(getTagValues(both.id)).resolves.toEqual(['People/Laura', 'People/Maria']);
+      await expect(getTagValues(unnamedOnly.id)).resolves.toEqual([]);
+      await expect(getTagValues(nobody.id)).resolves.toEqual([]);
+      await expect(getAllTagValues(ownerId)).resolves.toEqual(['People', 'People/Laura', 'People/Maria']);
+    });
+
+    it('should combine a placeholder with several values with the other placeholders', async () => {
+      const { ownerId, run } = await setupNamedTags('{year}/{person}');
+      const { asset } = await ctx.newAsset({ ownerId, localDateTime: new Date('2022-07-04T12:00:00Z') });
+      await newPersonIn(ownerId, [asset.id], 'Laura');
+      await newPersonIn(ownerId, [asset.id], 'Maria');
+
+      await run(asset.id);
+
+      await expect(getTagValues(asset.id)).resolves.toEqual(['2022/Laura', '2022/Maria']);
+    });
+
+    it('should name the people that were added or removed by the change that started the run', async () => {
+      const { ownerId, run, getResults } = await setupNamedTags('New person found/{personAdded}');
+      const removed = await setupNamedTags('Left/{personRemoved}', { ownerId });
+      const { asset } = await ctx.newAsset({ ownerId });
+      const laura = await newPersonIn(ownerId, [asset.id], 'Laura');
+      await newPersonIn(ownerId, [asset.id], 'Maria');
+      const change = {
+        peopleAdded: [
+          { id: laura.id, name: 'Laura' },
+          { id: newUuid(), name: '' },
+        ],
+        peopleRemoved: [{ id: newUuid(), name: 'Nola' }],
+      };
+
+      await run(asset.id, change);
+      await removed.run(asset.id, change);
+
+      // Maria was in the asset before, and the added person without a name gives no tag
+      await expect(getTagValues(asset.id)).resolves.toEqual(['Left/Nola', 'New person found/Laura']);
+
+      // a change that only took someone away names nobody as added
+      const { asset: other } = await ctx.newAsset({ ownerId });
+      await run(other.id, { peopleAdded: [], peopleRemoved: change.peopleRemoved });
+      await expect(getTagValues(other.id)).resolves.toEqual([]);
+
+      // a run that no people change started counts everyone in the asset as added, and nobody as removed
+      await run(asset.id);
+      await removed.run(asset.id);
+      await expect(getTagValues(asset.id)).resolves.toEqual([
+        'Left/Nola',
+        'New person found/Laura',
+        'New person found/Maria',
+      ]);
+      await expect(getResults()).resolves.toEqual(['completed', 'completed', 'completed']);
+    });
+
+    it('should not let a value open another level, and keep values short', async () => {
+      const { ownerId, run } = await setupNamedTags(' People / {person} ');
+      const { asset } = await ctx.newAsset({ ownerId });
+      await newPersonIn(ownerId, [asset.id], '  AC/DC\tfan \n club ');
+      await newPersonIn(ownerId, [asset.id], 'x'.repeat(150));
+
+      await run(asset.id);
+
+      await expect(getTagValues(asset.id)).resolves.toEqual(['People/AC-DC fan club', `People/${'x'.repeat(100)}`]);
+      await expect(getAllTagValues(ownerId)).resolves.toEqual([
+        'People',
+        'People/AC-DC fan club',
+        `People/${'x'.repeat(100)}`,
+      ]);
+    });
+
+    it('should keep other text in braces next to a placeholder as it is', async () => {
+      const { ownerId, run, getResults } = await setupNamedTags('Trips/{year}/{town} {Year}');
+      const { asset } = await ctx.newAsset({ ownerId, localDateTime: new Date('2024-05-03T22:30:00Z') });
+      await ctx.newExif({ assetId: asset.id, city: 'Paris' });
+
+      await expect(run(asset.id)).resolves.toBeUndefined();
+
+      await expect(getTagValues(asset.id)).resolves.toEqual(['Trips/2024/{town} {Year}']);
+      await expect(getResults()).resolves.toEqual(['completed']);
+    });
+
+    it('should not make more than 20 tags in one run', async () => {
+      const { ownerId, run, getResults } = await setupNamedTags('Crowd/{person}');
+      const { asset } = await ctx.newAsset({ ownerId });
+      for (let i = 0; i < 23; i++) {
+        await newPersonIn(ownerId, [asset.id], `Person ${String(i).padStart(2, '0')}`);
+      }
+
+      await run(asset.id);
+
+      await expect(getTagValues(asset.id)).resolves.toHaveLength(20);
+      await expect(getResults()).resolves.toEqual(['completed']);
+    });
+
+    it('should add the picked tags as well and change nothing on an asset that has them all', async () => {
+      const { user } = await ctx.newUser();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Sorted' });
+      const { run, getStepConfig } = await setupNamedTags('Year/{year}', { ownerId: user.id, tags: [tag.id] });
+      const { asset } = await ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2021-03-04T05:06:07Z') });
+
+      await run(asset.id);
+      await expect(getTagValues(asset.id)).resolves.toEqual(['Sorted', 'Year/2021']);
+
+      const before = await ctx.get(AssetRepository).getById(asset.id);
+      await run(asset.id);
+
+      await expect(getTagValues(asset.id)).resolves.toEqual(['Sorted', 'Year/2021']);
+      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
+        updatedAt: before!.updatedAt,
+      });
+      await expect(getStepConfig()).resolves.toEqual({ tags: [tag.id], tagName: 'Year/{year}' });
+    });
+
+    it.each(['Odd {name', 'a{b}', '{}', 'Set {1}/{ unknown }'])(
+      'should leave the name %s as it was: it has braces but no placeholder',
+      async (tagName) => {
+        const { ownerId, run, getResults, getStepConfig } = await setupNamedTags(tagName);
+        const { asset } = await ctx.newAsset({ ownerId });
+
+        await run(asset.id);
+
+        const tags = await ctx.get(TagRepository).getAll(ownerId);
+        const tag = tags.find(({ value }) => value === tagName)!;
+        await expect(getTagValues(asset.id)).resolves.toEqual([tagName]);
+        // as before placeholders existed, the step keeps the tag it made
+        await expect(getStepConfig()).resolves.toEqual({ tags: [tag.id], tagName });
+        await expect(getResults()).resolves.toEqual(['completed']);
+      },
+    );
+  });
+
+  describe('placeholders in album names', () => {
+    it('should use one album per value and make no album without a value', async () => {
+      const { user } = await ctx.newUser();
+      const { album: picked } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Everything' });
+      const [{ asset: paris }, { asset: parisToo }, { asset: rome }, { asset: nowhere }] = await Promise.all([
+        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2024-05-03T22:30:00Z') }),
+        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2024-06-01T10:00:00Z') }),
+        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2025-01-01T00:00:00Z') }),
+        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2024-05-03T22:30:00Z') }),
+      ]);
+      await ctx.newExif({ assetId: paris.id, city: 'Paris' });
+      await ctx.newExif({ assetId: parisToo.id, city: 'Paris' });
+      await ctx.newExif({ assetId: rome.id, city: 'Rome' });
+      await ctx.newExif({ assetId: nowhere.id, country: 'France' });
+
+      const trigger = WorkflowTrigger.AssetCreate;
+      const byName = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        logging: true,
+        steps: [
+          { method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: [], albumName: 'Trips {year} {city}' } },
+        ],
+      });
+      for (const asset of [paris, parisToo, rome, nowhere]) {
+        await expect(
+          ctx.sut.handleAssetTrigger({ workflowId: byName.id, assetId: asset.id, trigger }),
+        ).resolves.toBeUndefined();
+      }
+
+      await expect(getAlbumsOf(user.id)).resolves.toEqual({
+        Everything: [],
+        'Trips 2024 Paris': [paris.id, parisToo.id].toSorted(),
+        'Trips 2025 Rome': [rome.id],
+      });
+      const updated = await ctx.get(WorkflowRepository).get(byName.id);
+      expect(updated?.steps[0].config).toEqual({ albumIds: [], albumName: 'Trips {year} {city}' });
+
+      // the picked albums are used as well, also for an asset the name gives no album for
+      const withPicked = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        steps: [
+          { method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: [picked.id], albumName: '{city}' } },
+        ],
+      });
+      await ctx.sut.handleAssetTrigger({ workflowId: withPicked.id, assetId: rome.id, trigger });
+      await ctx.sut.handleAssetTrigger({ workflowId: withPicked.id, assetId: nowhere.id, trigger });
+
+      await expect(getAlbumsOf(user.id)).resolves.toEqual({
+        Everything: [rome.id, nowhere.id].toSorted(),
+        Rome: [rome.id],
+        'Trips 2024 Paris': [paris.id, parisToo.id].toSorted(),
+        'Trips 2025 Rome': [rome.id],
+      });
     });
   });
 
@@ -1627,6 +1983,142 @@ describe('core plugin', () => {
       await ctx.newExif({ assetId: asset.id, exifImageWidth: 1200, exifImageHeight: 1600 });
 
       await expect(passesFilter(asset.id, user.id, 'assetDimensionFilter', { aspectRatio: '3:4' })).resolves.toBe(true);
+    });
+  });
+
+  describe('inverse on the other filters', () => {
+    it('should let through every type except the chosen ones', async () => {
+      const { user } = await ctx.newUser();
+      const [{ asset: image }, { asset: video }] = await Promise.all([
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id, type: AssetType.Video }),
+      ]);
+      const passes = (assetId: string, config: WorkflowStepConfig) =>
+        passesFilter(assetId, user.id, 'assetTypeFilter', { allowedTypes: ['VIDEO'], ...config });
+
+      await expect(passes(image.id, { inverse: true })).resolves.toBe(true);
+      await expect(passes(video.id, { inverse: true })).resolves.toBe(false);
+      // a step saved before the option existed, or with it switched off, works as it did
+      await expect(passes(image.id, {})).resolves.toBe(false);
+      await expect(passes(video.id, {})).resolves.toBe(true);
+      await expect(passes(image.id, { inverse: false })).resolves.toBe(false);
+      await expect(passes(video.id, { inverse: false })).resolves.toBe(true);
+    });
+
+    it('should let through assets that are not tagged', async () => {
+      const { user } = await ctx.newUser();
+      const [{ asset: tagged }, { asset: child }, { asset: untagged }] = await Promise.all([
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id }),
+      ]);
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Sorted' });
+      const { tag: childTag } = await ctx.newTag({ userId: user.id, value: 'Sorted/Done', parentId: tag.id });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [tagged.id] });
+      await ctx.newTagAsset({ tagIds: [childTag.id], assetIds: [child.id] });
+      const byId = { matching: 'any', tags: [tag.id], inverse: true };
+      const byValue = { matching: 'any', tagValues: ['Sorted'], inverse: true };
+
+      await expect(passesFilter(untagged.id, user.id, 'assetTagFilter', byId)).resolves.toBe(true);
+      await expect(passesFilter(tagged.id, user.id, 'assetTagFilter', byId)).resolves.toBe(false);
+      await expect(passesFilter(untagged.id, user.id, 'assetTagFilter', byValue)).resolves.toBe(true);
+      await expect(passesFilter(child.id, user.id, 'assetTagFilter', byValue)).resolves.toBe(false);
+      await expect(
+        passesFilter(tagged.id, user.id, 'assetTagFilter', { matching: 'any', tags: [tag.id] }),
+      ).resolves.toBe(true);
+    });
+
+    it('should let through assets taken somewhere else or without a location', async () => {
+      const { user } = await ctx.newUser();
+      const [{ asset: home }, { asset: away }, { asset: unknown }] = await Promise.all([
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id }),
+      ]);
+      await ctx.newExif({ assetId: home.id, city: 'Vancouver', latitude: 49.2733, longitude: -123.1038 });
+      await ctx.newExif({ assetId: away.id, city: 'Paris', latitude: 48.8566, longitude: 2.3522 });
+      const region = { region: { city: 'Vancouver' }, inverse: true };
+      const coordinate = { coordinate: { latitude: 49.2888, longitude: -123.1111, radius: 5 }, inverse: true };
+
+      await expect(passesFilter(home.id, user.id, 'assetLocationFilter', region)).resolves.toBe(false);
+      await expect(passesFilter(away.id, user.id, 'assetLocationFilter', region)).resolves.toBe(true);
+      await expect(passesFilter(unknown.id, user.id, 'assetLocationFilter', region)).resolves.toBe(true);
+      await expect(passesFilter(home.id, user.id, 'assetLocationFilter', coordinate)).resolves.toBe(false);
+      await expect(passesFilter(away.id, user.id, 'assetLocationFilter', coordinate)).resolves.toBe(true);
+      await expect(passesFilter(unknown.id, user.id, 'assetLocationFilter', coordinate)).resolves.toBe(true);
+    });
+
+    it('should let through assets outside the dates', async () => {
+      const { user } = await ctx.newUser();
+      const [{ asset: inside }, { asset: outside }] = await Promise.all([
+        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-03T12:00:00Z') }),
+        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-08T00:00:00Z') }),
+      ]);
+      const config = {
+        startDate: { day: 1, month: 4, year: 2000 },
+        endDate: { day: 7, month: 4, year: 2000 },
+        recurring: false,
+      };
+
+      await expect(passesFilter(inside.id, user.id, 'assetDateFilter', { ...config, inverse: true })).resolves.toBe(
+        false,
+      );
+      await expect(passesFilter(outside.id, user.id, 'assetDateFilter', { ...config, inverse: true })).resolves.toBe(
+        true,
+      );
+      await expect(passesFilter(inside.id, user.id, 'assetDateFilter', config)).resolves.toBe(true);
+    });
+
+    it('should let through assets that do not have all of the people', async () => {
+      const { user } = await ctx.newUser();
+      const [{ asset: both }, { asset: one }, { asset: nobody }] = await Promise.all([
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id }),
+        ctx.newAsset({ ownerId: user.id }),
+      ]);
+      const laura = await newPersonIn(user.id, [both.id, one.id], 'Laura');
+      const maria = await newPersonIn(user.id, [both.id], 'Maria');
+      const config = { people: [laura.id, maria.id], matching: 'all', inverse: true };
+
+      await expect(passesFilter(both.id, user.id, 'assetPersonFilter', config)).resolves.toBe(false);
+      await expect(passesFilter(one.id, user.id, 'assetPersonFilter', config)).resolves.toBe(true);
+      await expect(passesFilter(nobody.id, user.id, 'assetPersonFilter', config)).resolves.toBe(true);
+    });
+
+    it('should let through what a group would stop, also for a group inside a group and in a preview', async () => {
+      const { user, beach, party, partyClip, other } = await setupFilterGroup();
+      const notAll = { mode: 'all', filters: [fileFilter('^party_'), typeFilter(['VIDEO'])], inverse: true };
+
+      await expect(passesFilter(partyClip.id, user.id, 'assetFilterGroup', notAll)).resolves.toBe(false);
+      await expect(passesFilter(party.id, user.id, 'assetFilterGroup', notAll)).resolves.toBe(true);
+      await expect(passesFilter(other.id, user.id, 'assetFilterGroup', notAll)).resolves.toBe(true);
+
+      // images that are not from the beach: a filter with the option and a group with the option, inside a group
+      const nested: WorkflowStepConfig = {
+        mode: 'all',
+        filters: [
+          { method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'], inverse: true } },
+          {
+            method: 'immich-plugin-core#assetFilterGroup',
+            config: { mode: 'any', filters: [fileFilter('^beach_')], inverse: true },
+          },
+        ],
+      };
+      await expect(passesFilter(party.id, user.id, 'assetFilterGroup', nested)).resolves.toBe(true);
+      await expect(passesFilter(beach.id, user.id, 'assetFilterGroup', nested)).resolves.toBe(false);
+      await expect(passesFilter(partyClip.id, user.id, 'assetFilterGroup', nested)).resolves.toBe(false);
+
+      const workflow = await createWorkflow({
+        ownerId: user.id,
+        trigger: WorkflowTrigger.AssetCreate,
+        steps: [
+          { method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'], inverse: true } },
+          { method: 'immich-plugin-core#assetFavorite' },
+        ],
+      });
+      const preview = await ctx.sut.preview(workflow.id, { limit: 10 });
+      expect(preview).toMatchObject({ total: 4, scanned: 4, matched: 3, complete: true });
+      expect(preview.assetIds).not.toContain(partyClip.id);
     });
   });
 
@@ -2623,6 +3115,14 @@ describe('core plugin', () => {
       await expect(passes({ peopleAdded: [unnamed, laura] })).resolves.toBe(true);
     });
 
+    it('should let through what it would stop when it is inverse', async () => {
+      const { passes } = await setupPeopleChangeFilter({ people: [laura.id], inverse: true });
+
+      await expect(passes({ peopleAdded: [laura] })).resolves.toBe(false);
+      await expect(passes({ peopleAdded: [unnamed] })).resolves.toBe(true);
+      await expect(passes({ peopleAdded: [], peopleRemoved: [laura] })).resolves.toBe(true);
+    });
+
     it('should stop a workflow on another trigger', async () => {
       const { user, asset, passes } = await setupPeopleChangeFilter({ change: 'any' }, WorkflowTrigger.AssetTagged);
       await newPersonIn(user.id, [asset.id], 'Laura');
@@ -2671,6 +3171,68 @@ describe('core plugin', () => {
         steps: [peopleChangeFilter({ change: 'removed' }), { method: 'immich-plugin-core#assetFavorite' }],
       });
       await expect(ctx.sut.preview(removed.id, { limit: 10 })).resolves.toMatchObject({ matched: 0 });
+    });
+  });
+
+  describe('AssetPeopleChanged trigger with a name placeholder', () => {
+    it('should tag an asset once with the name of the person a face was given to', async () => {
+      const { user, asset, runQueued, getResults } = await setupNewPersonTags();
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Laura' });
+
+      // a face that belongs to no one starts nothing
+      let checkpoint = await newCheckpoint();
+      const { assetFace } = await ctx.newAssetFace({ assetId: asset.id });
+      await expect(runQueued(checkpoint)).resolves.toBe(0);
+
+      // face recognition gives it to Laura
+      checkpoint = await newCheckpoint();
+      await ctx.get(PersonRepository).reassignFace(assetFace.id, person.personGroupId);
+      await expect(runQueued(checkpoint)).resolves.toBe(1);
+      await expect(getTagValues(asset.id)).resolves.toEqual(['New person found/Laura']);
+
+      // its own tagging touched the face rows: that is not a people change, also not after a restart
+      await expect(lookAgainForPeopleChanges()).resolves.toEqual([]);
+      await expect(runQueued(checkpoint)).resolves.toBe(0);
+      checkpoint = await newCheckpoint();
+      await expect(runQueued(checkpoint)).resolves.toBe(0);
+      await expect(getResults()).resolves.toEqual(['completed']);
+
+      // the next person gets a tag of their own, and Laura is not news again
+      checkpoint = await newCheckpoint();
+      await newPersonIn(user.id, [asset.id], 'Maria');
+      await expect(runQueued(checkpoint)).resolves.toBe(1);
+      await expect(getTagValues(asset.id)).resolves.toEqual(['New person found/Laura', 'New person found/Maria']);
+      await expect(getAllTagValues(user.id)).resolves.toEqual([
+        'New person found',
+        'New person found/Laura',
+        'New person found/Maria',
+      ]);
+      await expect(getResults()).resolves.toEqual(['completed', 'completed']);
+    });
+
+    it('should make no tag for an added person that has no name', async () => {
+      const { user, asset, runQueued, getResults } = await setupNewPersonTags();
+
+      const checkpoint = await newCheckpoint();
+      await newPersonIn(user.id, [asset.id], '');
+
+      // the run is started, the name gives no tag
+      await expect(runQueued(checkpoint)).resolves.toBe(1);
+      await expect(getTagValues(asset.id)).resolves.toEqual([]);
+      await expect(getAllTagValues(user.id)).resolves.toEqual([]);
+      await expect(getResults()).resolves.toEqual(['completed']);
+    });
+
+    it('should tag a private asset too', async () => {
+      const { user, asset, runQueued, getResults } = await setupNewPersonTags({ isPrivate: true });
+
+      const checkpoint = await newCheckpoint();
+      await newPersonIn(user.id, [asset.id], 'Laura');
+
+      await expect(runQueued(checkpoint)).resolves.toBe(1);
+      await expect(getTagValues(asset.id)).resolves.toEqual(['New person found/Laura']);
+      await expect(runQueued(checkpoint)).resolves.toBe(0);
+      await expect(getResults()).resolves.toEqual(['completed']);
     });
   });
 

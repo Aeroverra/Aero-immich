@@ -2,10 +2,12 @@ import {
   canGroupMethod,
   formatWorkflowConfigValue,
   getFilterGroupConfig,
+  getFilterGroupModeText,
   getFilterGroupSummaryLines,
   getTriggerDescription,
   getTriggerName,
   getWorkflowDefaultConfig,
+  isFilterGroupInverse,
   isFilterGroupSchema,
 } from '#lib/utils/workflow.ts';
 import { WorkflowTrigger, type PluginMethodResponseDto } from '@immich/sdk';
@@ -196,6 +198,23 @@ describe('filter groups', () => {
         formatValue: (value) => JSON.stringify(value),
       }),
     ).toEqual(['· file', '    pattern = "beach"', '· group (all)', '    · type', '        allowedTypes = ["VIDEO"]']);
+  });
+
+  it('should tell an inverse group apart in the config and the summary', () => {
+    expect(isFilterGroupInverse({ mode: 'all', filters: [], inverse: true })).toBe(true);
+    expect(isFilterGroupInverse({ mode: 'all', filters: [], inverse: false })).toBe(false);
+    expect(isFilterGroupInverse({ mode: 'all', filters: [] })).toBe(false);
+    expect(isFilterGroupInverse(null)).toBe(false);
+
+    expect(getFilterGroupModeText({ mode: 'all', filters: [], inverse: true })).toBe('all, inverse');
+    expect(getFilterGroupModeText({ filters: [] })).toBe('any');
+
+    expect(
+      getFilterGroupSummaryLines(
+        { mode: 'any', filters: [{ method: 'core#group', config: { mode: 'all', filters: [], inverse: true } }] },
+        { getLabel: (key) => key.split('#', 2)[1], isGroup: (key) => key === 'core#group', formatValue: String },
+      ),
+    ).toEqual(['· group (all, inverse)']);
   });
 
   it('should describe an empty group without lines', () => {

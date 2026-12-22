@@ -86,6 +86,19 @@ describe('filter group step', () => {
     });
   });
 
+  test('turns the group into its inverse', async ({ data }) => {
+    const onClose = await setup(data);
+
+    await page.getByRole('switch', { name: 'filter_group_inverse', exact: true }).click();
+    await page.getByRole('button', { name: 'save', exact: true }).click();
+
+    expect(onClose).toHaveBeenCalledWith({
+      method: groupKey,
+      config: { mode: 'any', filters: [{ method: fileKey, config: { pattern: 'beach' } }], inverse: true },
+      enabled: true,
+    });
+  });
+
   test('removes a filter', async ({ data }) => {
     const onClose = await setup(data);
 

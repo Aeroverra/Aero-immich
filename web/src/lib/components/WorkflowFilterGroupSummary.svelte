@@ -6,6 +6,7 @@
     formatWorkflowConfigValue,
     getFilterGroupConfig,
     getWorkflowConfigEntries,
+    isFilterGroupInverse,
     isFilterGroupSchema,
   } from '#lib/utils/workflow.ts';
   import { Badge, Text } from '@immich/ui';
@@ -18,12 +19,15 @@
   let { config }: Props = $props();
 
   const group = $derived(getFilterGroupConfig(config));
-  const title = $derived(
+  const summary = $derived(
     {
       any: $t('filter_group_summary_any'),
       all: $t('filter_group_summary_all'),
       none: $t('filter_group_summary_none'),
     }[group.mode],
+  );
+  const title = $derived(
+    isFilterGroupInverse(config) ? $t('filter_group_summary_inverse', { values: { summary } }) : summary,
   );
 </script>
 
