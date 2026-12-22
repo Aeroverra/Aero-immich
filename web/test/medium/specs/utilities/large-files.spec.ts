@@ -60,6 +60,25 @@ test('deleting advances to the next large file and drops it from the list', asyn
   expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [deleted.id], force: false } });
 });
 
+test('undoing a delete reopens the large file and lists it again', async ({ page, data, api, app }) => {
+  const [deleted, next, last] = setup();
+  data.addAssets([deleted, next, last]);
+  await page.goto(largeFileUrl(deleted));
+  await app.viewer.waitForAsset(deleted);
+  await app.viewer.deleteButton.click();
+  await app.viewer.waitForAsset(next);
+
+  await app.undoButton.click();
+
+  await app.viewer.waitForAsset(deleted);
+  await expect(page).toHaveURL(largeFileUrl(deleted));
+  await app.viewer.backButton.click();
+  await expect(app.largeFiles.thumbnails).toHaveCount(3);
+  await expect(app.largeFiles.thumbnail(deleted)).toBeVisible();
+  expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [deleted.id], force: false } });
+  expect(api.restoreAssets).toHaveBeenCalledWith({ body: { ids: [deleted.id] } });
+});
+
 for (const { name, act, operation, request, listed } of actionsThatStay) {
   test(`${name} keeps the viewer open on the large file`, async ({ page, data, api, app }) => {
     const [asset] = setup();

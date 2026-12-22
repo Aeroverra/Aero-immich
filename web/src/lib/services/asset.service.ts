@@ -38,6 +38,7 @@ import { showDeleteModal } from '#lib/stores/preferences.store.ts';
 import { SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
 import type { LatLng } from '#lib/types.ts';
 import { downloadUrl, getAssetMediaUrl, getSharedLink } from '#lib/utils.ts';
+import { UNDO_TOAST_TIMEOUT, undoDeleteAssets } from '#lib/utils/actions.ts';
 import { delay, getOwnedAssetsWithWarning } from '#lib/utils/asset-utils.ts';
 import { handleError } from '#lib/utils/handle-error.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
@@ -760,19 +761,22 @@ const handleTrash = async (asset: AssetResponseDto) => {
       toastManager.primary(
         {
           description: $t('assets_trashed_count', { values: { count: 1 } }),
-          button: assetViewerManager.hasListeners('AssetReturn')
-            ? { label: $t('undo'), color: 'secondary', onclick: () => handleUndoTrash(asset) }
-            : undefined,
+          button: (close) => ({
+            label: $t('undo'),
+            color: 'secondary',
+            onclick: () => {
+              close();
+              void handleUndoTrash(asset);
+            },
+          }),
         },
-        { timeout: 5000 },
+        { timeout: UNDO_TOAST_TIMEOUT },
       ),
   });
 };
 
 const handleUndoTrash = (asset: AssetResponseDto) =>
-  executeMutation(restoreAssetsMutation, [{ bulkIdsDto: { ids: [asset.id] } }], {
-    onSuccess: () => assetViewerManager.emit('AssetReturn', asset),
-  });
+  undoDeleteAssets([toTimelineAsset(asset)], [], () => assetViewerManager.emit('AssetReturn', asset));
 
 const handlePermanentlyDelete = async (asset: AssetResponseDto) => {
   if (get(showDeleteModal) && !(await modalManager.show(AssetDeleteConfirmModal, { size: 1 }))) {
@@ -795,7 +799,7 @@ const handleRestore = async (asset: AssetResponseDto) => {
 
   await executeMutation(restoreAssetsMutation, [{ bulkIdsDto: { ids: [asset.id] } }], {
     onSuccess: () => {
-      eventManager.emit('AssetsRestore', [asset.id]);
+      eventManager.emit('AssetsRestore', [toTimelineAsset({ ...asset, isTrashed: false })]);
       toastManager.primary($t('restored_asset'));
     },
   });
