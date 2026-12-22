@@ -12891,6 +12891,81 @@
           },
           {
             "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face of a person with a name, whether or not other faces were found",
+            "in": "query",
+            "name": "hasNamedFaces",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) any visible face",
+            "in": "query",
+            "name": "hasPeople",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face that has no person or whose person has no name and is not hidden",
+            "in": "query",
+            "name": "hasUnnamedFaces",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          {
+            "deprecated": true,
             "description": "Filter by encoded status",
             "in": "query",
             "name": "isEncoded",
@@ -13226,6 +13301,31 @@
             "required": false,
             "schema": {
               "type": "string"
+            },
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          {
+            "deprecated": true,
+            "description": "With personIds: true leaves out assets that show anyone else (faces without a person included), false keeps only assets that show someone else too",
+            "in": "query",
+            "name": "onlyPersonIds",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             },
             "x-immich-history": [
               {
@@ -29097,6 +29197,66 @@
               }
             ]
           },
+          "hasNamedFaces": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face of a person with a name, whether or not other faces were found",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "hasPeople": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) any visible face",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "hasUnnamedFaces": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face that has no person or whose person has no name and is not hidden",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "id": {
             "deprecated": true,
             "description": "Filter by asset ID",
@@ -29381,6 +29541,26 @@
             "deprecated": true,
             "description": "Filter by OCR text content",
             "type": "string",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "onlyPersonIds": {
+            "deprecated": true,
+            "description": "With personIds: true leaves out assets that show anyone else (faces without a person included), false keeps only assets that show someone else too",
+            "type": "boolean",
             "x-immich-history": [
               {
                 "state": "Added",
@@ -32482,6 +32662,66 @@
               }
             ]
           },
+          "hasNamedFaces": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face of a person with a name, whether or not other faces were found",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "hasPeople": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) any visible face",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "hasUnnamedFaces": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face that has no person or whose person has no name and is not hidden",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "isEncoded": {
             "deprecated": true,
             "description": "Filter by encoded status",
@@ -32744,6 +32984,26 @@
             "deprecated": true,
             "description": "Filter by OCR text content",
             "type": "string",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "onlyPersonIds": {
+            "deprecated": true,
+            "description": "With personIds: true leaves out assets that show anyone else (faces without a person included), false keeps only assets that show someone else too",
+            "type": "boolean",
             "x-immich-history": [
               {
                 "state": "Added",
@@ -34959,6 +35219,66 @@
               }
             ]
           },
+          "hasNamedFaces": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face of a person with a name, whether or not other faces were found",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "hasPeople": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) any visible face",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "hasUnnamedFaces": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face that has no person or whose person has no name and is not hidden",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "isEncoded": {
             "deprecated": true,
             "description": "Filter by encoded status",
@@ -35225,6 +35545,26 @@
             "deprecated": true,
             "description": "Filter by OCR text content",
             "type": "string",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "onlyPersonIds": {
+            "deprecated": true,
+            "description": "With personIds: true leaves out assets that show anyone else (faces without a person included), false keeps only assets that show someone else too",
+            "type": "boolean",
             "x-immich-history": [
               {
                 "state": "Added",
@@ -35966,6 +36306,66 @@
               }
             ]
           },
+          "hasNamedFaces": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face of a person with a name, whether or not other faces were found",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "hasPeople": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) any visible face",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "hasUnnamedFaces": {
+            "deprecated": true,
+            "description": "Filter assets with (true) or without (false) a visible face that has no person or whose person has no name and is not hidden",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "isEncoded": {
             "deprecated": true,
             "description": "Filter by encoded status",
@@ -36228,6 +36628,26 @@
             "deprecated": true,
             "description": "Filter by OCR text content",
             "type": "string",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "onlyPersonIds": {
+            "deprecated": true,
+            "description": "With personIds: true leaves out assets that show anyone else (faces without a person included), false keeps only assets that show someone else too",
+            "type": "boolean",
             "x-immich-history": [
               {
                 "state": "Added",
