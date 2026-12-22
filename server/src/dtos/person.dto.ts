@@ -3,7 +3,7 @@ import { Selectable } from 'kysely';
 import z from 'zod';
 import { AssetFace, Person, PersonUser, User } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
-import { BulkIdsSchema } from 'src/dtos/asset-ids.response.dto.js';
+import { BulkIdResponseSchema, BulkIdsSchema } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import { UserResponseSchema, mapUser } from 'src/dtos/user.dto.js';
 import { SharingDirectionSchema, SourceTypeSchema } from 'src/enum.js';
@@ -224,6 +224,24 @@ const PersonAssetCountResponseSchema = z
   })
   .meta({ id: 'PersonAssetCountResponseDto' });
 
+const PersonUnassignResponseSchema = z
+  .object({
+    results: z.array(BulkIdResponseSchema).describe('The result for each asset'),
+    personDeleted: z
+      .boolean()
+      .describe(
+        'Whether the person was deleted because they have no face left. When false after unassigning everything in view, the person still has faces on other assets (archived, locked, private or in the trash)',
+      ),
+    unmatchableFaces: z
+      .int()
+      .min(0)
+      .describe(
+        'How many of the unassigned faces were drawn by hand or read from file metadata. Facial recognition only matches faces it detected itself, so these stay without a person until they are assigned by hand',
+      ),
+  })
+  .meta({ id: 'PersonUnassignResponseDto' });
+
+export class PersonUnassignResponseDto extends createZodDto(PersonUnassignResponseSchema) {}
 export class PersonAssetCountsDto extends createZodDto(PersonAssetCountsSchema) {}
 export class PersonAssetCountResponseDto extends createZodDto(PersonAssetCountResponseSchema) {}
 

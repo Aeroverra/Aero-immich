@@ -286,6 +286,54 @@ export class PersonRepository {
       .execute();
   }
 
+  /**
+  Takes a person of one owner off their faces, on the given assets or everywhere. The faces stay, without a person;
+  whole-asset marks are deleted, since a mark without a person says nothing. Returns every face that was touched.
+  */
+  @GenerateSql({ params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }, [DummyValue.UUID]] })
+  unassignPersonFaces({ ownerId, personGroupId }: PersonId, assetIds?: string[]) {
+    return this.db.transaction().execute(async (trx) => {
+      const marks = await trx
+        .deleteFrom('asset_face')
+        .where('asset_face.personGroupId', '=', personGroupId)
+        .where('asset_face.ownerId', '=', ownerId)
+        .where('asset_face.isWholeAsset', '=', true)
+        .$if(!!assetIds, (qb) => qb.where('asset_face.assetId', '=', anyUuid(assetIds!)))
+        .returning(['asset_face.id', 'asset_face.assetId', 'asset_face.sourceType', 'asset_face.isWholeAsset'])
+        .execute();
+
+      const faces = await trx
+        .updateTable('asset_face')
+        .set({ personGroupId: null })
+        .where('asset_face.personGroupId', '=', personGroupId)
+        .where('asset_face.ownerId', '=', ownerId)
+        .$if(!!assetIds, (qb) => qb.where('asset_face.assetId', '=', anyUuid(assetIds!)))
+        .returning(['asset_face.id', 'asset_face.assetId', 'asset_face.sourceType', 'asset_face.isWholeAsset'])
+        .execute();
+
+      return [...marks, ...faces];
+    });
+  }
+
+  /**
+  Whether the person of this owner still has a face or a mark on any of the owner's assets, whatever its visibility:
+  timeline, archived, locked, private and trashed assets all count.
+  */
+  @GenerateSql({ params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }] })
+  async hasFaces({ ownerId, personGroupId }: PersonId): Promise<boolean> {
+    const face = await this.db
+      .selectFrom('asset_face')
+      .select('asset_face.id')
+      .where('asset_face.personGroupId', '=', personGroupId)
+      .where('asset_face.ownerId', '=', ownerId)
+      .where('asset_face.deletedAt', 'is', null)
+      .where('asset_face.isVisible', 'is', true)
+      .limit(1)
+      .executeTakeFirst();
+
+    return !!face;
+  }
+
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.UUID] })
   @Chunked()
   async delete(personGroupIds: string[], ownerId?: string) {

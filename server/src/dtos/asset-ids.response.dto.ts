@@ -41,9 +41,13 @@ export class AssetIdsResponseDto extends createZodDto({
 
 export class BulkIdsDto extends createZodDto(BulkIdsSchema) {}
 
-export class BulkIdResponseDto extends createZodDto({
-  id: z.uuidv4().describe('ID'),
-  success: z.boolean().describe('Whether operation succeeded'),
-  error: BulkIdErrorReasonSchema.optional(),
-  errorMessage: z.string().optional(),
-}) {}
+export const BulkIdResponseSchema = z
+  .object({
+    id: z.uuidv4().describe('ID'),
+    success: z.boolean().describe('Whether operation succeeded'),
+    error: BulkIdErrorReasonSchema.optional(),
+    errorMessage: z.string().optional(),
+  })
+  .meta({ id: 'BulkIdResponseDto' });
+
+export class BulkIdResponseDto extends createZodDto(BulkIdResponseSchema) {}

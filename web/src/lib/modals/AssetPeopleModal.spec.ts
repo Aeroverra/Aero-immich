@@ -99,6 +99,46 @@ test('adds checked people to every item and takes unchecked ones off', async ({ 
   expect(info).toHaveBeenCalledWith('people_kept_on_faces');
 });
 
+test('unassigns the faces found in the picture when asked to', async ({ api, data, settle }) => {
+  const emit = vi.spyOn(eventManager, 'emit');
+  const info = vi.spyOn(toastManager, 'info');
+  const onClose = await setup({ api, data, settle });
+  api.on({
+    unassignFaces: ({ body }) => ({
+      json: { results: body.ids.map((id) => ({ id, success: true })), personDeleted: true, unmatchableFaces: 1 },
+    }),
+  });
+
+  await person('Ann').click();
+  await page.getByRole('checkbox', { name: 'people_unassign_located_faces' }).click();
+  await expect.element(page.getByText('people_stay_on_faces')).not.toBeInTheDocument();
+  await save().click();
+  await settle();
+
+  expect(api.unassignFaces).toHaveBeenCalledWith({ params: { id: 'ann' }, body: { ids: assetIds } });
+  expect(api.removePersonFromAssets).not.toHaveBeenCalled();
+  expect(emit).toHaveBeenCalledWith('PersonUnassign', { id: 'ann', assetIds, personDeleted: true });
+  expect(info).toHaveBeenCalledWith('unassigned_faces_person_deleted');
+  expect(info).toHaveBeenCalledWith('unassigned_faces_unmatchable');
+  expect(info).not.toHaveBeenCalledWith('people_kept_on_faces');
+  expect(onClose).toHaveBeenCalledWith(true);
+});
+
+test('does not offer to unassign faces when a removal takes the person off everything', async ({
+  api,
+  data,
+  settle,
+}) => {
+  await setup({ api, data, settle });
+
+  // Bob is only on one item, through a mark: checking and unchecking takes him off
+  await person('Bob').click();
+  await person('Bob').click();
+
+  await expect.element(removals()).toMatchTextContent('Bob');
+  await expect.element(page.getByRole('checkbox', { name: 'people_unassign_located_faces' })).not.toBeInTheDocument();
+});
+
 test('adds a person only some items have to all of them', async ({ api, data, settle }) => {
   await setup({ api, data, settle });
 

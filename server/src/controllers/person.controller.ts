@@ -43,6 +43,7 @@ import {
   PersonSearchDto,
   PersonStatisticsResponseDto,
   PersonThumbnailDto,
+  PersonUnassignResponseDto,
   PersonUpdateDto,
   PersonUsersDeleteDto,
   PersonUsersResponseDto,
@@ -356,6 +357,22 @@ export class PersonController {
     @Body() dto: AssetFaceUpdateDto,
   ): Promise<PersonResponseDto[]> {
     return this.service.reassignFaces(auth, id, dto);
+  }
+
+  @Put(':id/unassign')
+  @Authenticated({ permission: Permission.PersonReassign })
+  @Endpoint({
+    summary: 'Unassign faces',
+    description:
+      'Take a person off assets without deleting the faces. Every face of the person located on the assets, in the picture or in a frame of a video, stays without a person until facial recognition runs again; it may match them to the same person. Whole-asset marks of the person have no picture to recognize and are deleted. A person without any face left is deleted. Only assets owned by the caller are changed: others are reported as no_permission, assets without the person as not_found.',
+    history: new HistoryBuilder().added('v4.0.0').beta('v4.0.0'),
+  })
+  unassignFaces(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: BulkIdsDto,
+  ): Promise<PersonUnassignResponseDto> {
+    return this.service.unassignFaces(auth, id, dto);
   }
 
   @Post('merge')

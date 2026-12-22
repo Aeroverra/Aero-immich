@@ -89,6 +89,13 @@ const setupHiddenThumbnail = (mocks: ServiceMocks, auth: AuthDto, sharedThumbnai
   return personGroupId;
 };
 
+const unassignedFace = (assetId: string, sourceType = SourceType.MachineLearning, isWholeAsset = false) => ({
+  id: newUuid(),
+  assetId,
+  sourceType,
+  isWholeAsset,
+});
+
 describe(PersonService.name, () => {
   let sut: PersonService;
   let mocks: ServiceMocks;
@@ -1889,6 +1896,172 @@ describe(PersonService.name, () => {
     });
   });
 
+  const setupUnassign = (overrides: { faceAssetId?: string } = {}) => {
+    const auth = AuthFactory.create();
+    const person = PersonFactory.create({ ownerId: auth.user.id, ...overrides });
+    const { personGroupId } = person;
+    const assetIds = [newUuid(), newUuid()];
+    mocks.access.person.checkAccess.mockResolvedValue(new Set([{ personGroupId, ownerId: auth.user.id }]));
+    mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(assetIds));
+    mocks.person.getByGroupId.mockResolvedValue(person);
+    mocks.person.getForMergePerson.mockResolvedValue([person]);
+    mocks.person.hasFaces.mockResolvedValue(true);
+    mocks.personUser.searchPeopleUsers.mockResolvedValue([]);
+    mocks.person.delete.mockResolvedValue([person]);
+    mocks.person.deleteEmptyGroups.mockResolvedValue(1);
+    return { auth, person, personGroupId, assetIds };
+  };
+
+  describe('unassignFaces', () => {
+    it('should require access to the person', async () => {
+      await expect(sut.unassignFaces(AuthFactory.create(), newUuid(), { ids: [newUuid()] })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mocks.person.unassignPersonFaces).not.toHaveBeenCalled();
+    });
+
+    it('should report every asset and keep a person that still has faces', async () => {
+      const { auth, personGroupId, assetIds } = setupUnassign({ faceAssetId: newUuid() });
+      const [first, without] = assetIds;
+      const forbidden = newUuid();
+      mocks.person.unassignPersonFaces.mockResolvedValue([
+        unassignedFace(first),
+        unassignedFace(first, SourceType.Manual),
+        unassignedFace(first, SourceType.Exif),
+        unassignedFace(first, SourceType.Manual, true),
+      ]);
+
+      await expect(
+        sut.unassignFaces(auth, personGroupId, { ids: [first, without, forbidden, first] }),
+      ).resolves.toEqual({
+        results: [
+          { id: first, success: true },
+          { id: without, success: false, error: BulkIdErrorReason.NOT_FOUND },
+          { id: forbidden, success: false, error: BulkIdErrorReason.NO_PERMISSION },
+          { id: first, success: false, error: BulkIdErrorReason.NOT_FOUND },
+        ],
+        personDeleted: false,
+        // the mark is gone, so only the drawn face and the one from metadata are left without a match
+        unmatchableFaces: 2,
+      });
+
+      expect(mocks.person.unassignPersonFaces).toHaveBeenCalledExactlyOnceWith(
+        { ownerId: auth.user.id, personGroupId },
+        assetIds,
+      );
+      expect(mocks.person.delete).not.toHaveBeenCalled();
+      expect(mocks.person.getRandomFace).not.toHaveBeenCalled();
+      expect(mocks.resource.send).toHaveBeenCalledWith({
+        userIds: [auth.user.id],
+        changed: [Resource.person({ id: personGroupId })],
+      });
+      expect(mocks.resource.send).toHaveBeenCalledWith({ userIds: [auth.user.id], changed: [Resource.faces()] });
+    });
+
+    it('should not touch faces on assets of someone else', async () => {
+      const { auth, personGroupId } = setupUnassign();
+      const id = newUuid();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+
+      await expect(sut.unassignFaces(auth, personGroupId, { ids: [id] })).resolves.toEqual({
+        results: [{ id, success: false, error: BulkIdErrorReason.NO_PERMISSION }],
+        personDeleted: false,
+        unmatchableFaces: 0,
+      });
+
+      expect(mocks.person.unassignPersonFaces).not.toHaveBeenCalled();
+      expect(mocks.resource.send).not.toHaveBeenCalled();
+    });
+
+    it('should not delete a person when nothing was unassigned', async () => {
+      const { auth, personGroupId, assetIds } = setupUnassign();
+      mocks.person.unassignPersonFaces.mockResolvedValue([]);
+      mocks.person.hasFaces.mockResolvedValue(false);
+
+      await expect(sut.unassignFaces(auth, personGroupId, { ids: assetIds })).resolves.toMatchObject({
+        personDeleted: false,
+      });
+
+      expect(mocks.person.delete).not.toHaveBeenCalled();
+      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+      expect(mocks.resource.send).not.toHaveBeenCalled();
+    });
+
+    it('should not delete the person when unassigning fails', async () => {
+      const { auth, personGroupId, assetIds } = setupUnassign();
+      mocks.person.unassignPersonFaces.mockRejectedValue(new Error('no connection'));
+
+      await expect(sut.unassignFaces(auth, personGroupId, { ids: assetIds })).rejects.toThrow('no connection');
+
+      expect(mocks.person.delete).not.toHaveBeenCalled();
+    });
+
+    it('should delete a person without any face left', async () => {
+      const { auth, person, personGroupId, assetIds } = setupUnassign();
+      mocks.person.unassignPersonFaces.mockResolvedValue(assetIds.map((id) => unassignedFace(id)));
+      mocks.person.hasFaces.mockResolvedValue(false);
+
+      await expect(sut.unassignFaces(auth, personGroupId, { ids: assetIds })).resolves.toMatchObject({
+        personDeleted: true,
+      });
+
+      expect(mocks.person.delete).toHaveBeenCalledWith([personGroupId], auth.user.id);
+      expect(mocks.storage.unlink).toHaveBeenCalledWith(person.thumbnailPath);
+      expect(mocks.person.getRandomFace).not.toHaveBeenCalled();
+      expect(mocks.resource.send).toHaveBeenCalledWith({
+        userIds: [auth.user.id],
+        changed: [Resource.searchPerson()],
+        deleted: [Resource.person({ id: personGroupId })],
+      });
+    });
+
+    it('should pick a new feature photo when its face was unassigned', async () => {
+      const { auth, person, personGroupId, assetIds } = setupUnassign({ faceAssetId: newUuid() });
+      const other = AssetFaceFactory.create();
+      mocks.person.unassignPersonFaces.mockResolvedValue([{ ...unassignedFace(assetIds[0]), id: person.faceAssetId! }]);
+      mocks.person.getRandomFace.mockResolvedValue(other);
+
+      await sut.unassignFaces(auth, personGroupId, { ids: assetIds });
+
+      expect(mocks.person.update).toHaveBeenCalledWith({
+        ownerId: auth.user.id,
+        personGroupId,
+        faceAssetId: other.id,
+      });
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.PersonGenerateThumbnail, data: { ownerId: auth.user.id, personGroupId } },
+      ]);
+    });
+
+    it('should remember for the nightly run that detected faces were unassigned, and start nothing', async () => {
+      const { auth, personGroupId, assetIds } = setupUnassign();
+      const lastRun = '2026-12-21T22:09:47.049Z';
+      mocks.systemMetadata.get.mockResolvedValue({ lastRun });
+      mocks.person.unassignPersonFaces.mockResolvedValue([unassignedFace(assetIds[0])]);
+
+      await sut.unassignFaces(auth, personGroupId, { ids: assetIds });
+
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState, {
+        lastRun,
+        facesUnassignedAt: expect.any(String),
+      });
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('should not ask for a nightly run for faces that recognition skips', async () => {
+      const { auth, personGroupId, assetIds } = setupUnassign();
+      mocks.person.unassignPersonFaces.mockResolvedValue([
+        unassignedFace(assetIds[0], SourceType.Manual),
+        unassignedFace(assetIds[1], SourceType.Manual, true),
+      ]);
+
+      await sut.unassignFaces(auth, personGroupId, { ids: assetIds });
+
+      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getAssetCounts', () => {
     it('should require access to the assets', async () => {
       await expect(sut.getAssetCounts(AuthFactory.create(), { assetIds: [newUuid()] })).rejects.toBeInstanceOf(
@@ -2330,6 +2503,36 @@ describe(PersonService.name, () => {
       await expect(sut.handleQueueRecognizeFaces({ force: false, nightly: true })).resolves.toBe(JobStatus.Skipped);
 
       expect(mocks.person.getAllFaces).not.toHaveBeenCalled();
+    });
+
+    it('should run nightly for faces that were unassigned since the last run', async () => {
+      const face = AssetFaceFactory.create();
+      const facesUnassignedAt = '2026-12-21T22:15:00.000Z';
+      mocks.systemMetadata.get.mockResolvedValue({ lastRun: '2026-12-21T22:12:00.000Z', facesUnassignedAt });
+      mocks.person.getLatestFaceDate.mockResolvedValue('2026-12-21 22:11:02.708123+00');
+      mocks.person.getAllFaces.mockReturnValue(makeStream([face]));
+      mocks.job.getJobCounts.mockResolvedValue({ active: 1, waiting: 0, completed: 0, failed: 0, delayed: 0 });
+
+      await expect(sut.handleQueueRecognizeFaces({ force: false, nightly: true })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.FacialRecognition, data: { id: face.id, deferred: false } },
+      ]);
+      // kept: it is older than this run, so the next one is skipped again
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState, {
+        lastRun: expect.any(String),
+        facesUnassignedAt,
+      });
+    });
+
+    it('should skip nightly when the faces were unassigned before the last run', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({
+        lastRun: '2026-12-21T22:12:00.000Z',
+        facesUnassignedAt: '2026-12-21T22:11:30.000Z',
+      });
+      mocks.person.getLatestFaceDate.mockResolvedValue('2026-12-21 22:11:02.708123+00');
+
+      await expect(sut.handleQueueRecognizeFaces({ force: false, nightly: true })).resolves.toBe(JobStatus.Skipped);
     });
 
     it('should queue the person suggestions of a nightly run that had no face to recognize', async () => {

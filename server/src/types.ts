@@ -608,7 +608,8 @@ export type MediaLocation = { location: string };
 
 export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
   [SystemMetadataKey.AdminOnboarding]: { isOnboarded: boolean };
-  [SystemMetadataKey.FacialRecognitionState]: { lastRun?: string };
+  /** facesUnassignedAt: when people were last taken off detected faces, which gives the next nightly run work to do */
+  [SystemMetadataKey.FacialRecognitionState]: { lastRun?: string; facesUnassignedAt?: string };
   [SystemMetadataKey.License]: { licenseKey: string; activationKey: string; activatedAt: Date };
   [SystemMetadataKey.MaintenanceMode]: MaintenanceModeState;
   [SystemMetadataKey.MediaLocation]: MediaLocation;

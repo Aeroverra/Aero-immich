@@ -4,7 +4,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetEditAction, MirrorAxis } from 'src/dtos/editing.dto.js';
 import { AssetFaceCreateDto, PersonSearchDto, PersonUserRole } from 'src/dtos/person.dto.js';
-import { AssetFileType, AssetType, JobName, SourceType } from 'src/enum.js';
+import { AssetFileType, AssetType, AssetVisibility, JobName, SourceType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
@@ -67,6 +67,30 @@ const newPersonWithFace = async (ctx: ReturnType<typeof setup>['ctx'], ownerId: 
   const { person } = await ctx.newPerson({ ownerId, name: 'Someone' });
   const { assetFace } = await ctx.newAssetFace({ assetId, personGroupId: person.personGroupId });
   return { person, assetFace };
+};
+
+const setupUnassign = async () => {
+  const { sut, ctx } = setup();
+  ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+  ctx.getMock(StorageRepository).unlink.mockResolvedValue();
+  ctx.getMock(StorageRepository).unlinkDir.mockResolvedValue();
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user });
+  const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Someone', thumbnailPath: '/data/someone.jpg' });
+  const { personGroupId } = person;
+  const personRepo = ctx.get(PersonRepository);
+  const newFace = async (
+    asset: Parameters<typeof ctx.newAsset>[0] = {},
+    face: Partial<Parameters<typeof ctx.newAssetFace>[0]> = {},
+  ) => {
+    const { asset: created } = await ctx.newAsset({ ownerId: user.id, ...asset });
+    const { assetFace } = await ctx.newAssetFace({ assetId: created.id, personGroupId, ...face });
+    return { assetId: created.id, faceId: assetFace.id };
+  };
+  const getFace = (id: string) =>
+    ctx.database.selectFrom('asset_face').selectAll().where('id', '=', id).executeTakeFirst();
+  const getPerson = () => personRepo.getByGroupId({ ownerId: user.id, personGroupId });
+  return { sut, ctx, user, auth, personGroupId, personRepo, newFace, getFace, getPerson };
 };
 
 describe(PersonService.name, () => {
@@ -1954,6 +1978,131 @@ describe(PersonService.name, () => {
       await expect(sut.getFacesById(auth, { id: detected.id })).resolves.toEqual([
         expect.objectContaining({ id: assetFace.id, isWholeAsset: false }),
       ]);
+    });
+  });
+
+  describe('unassignFaces', () => {
+    it('should take the person off every kind of face and keep the rows and embeddings', async () => {
+      const { sut, ctx, auth, personGroupId, personRepo, newFace, getFace, getPerson } = await setupUnassign();
+      const kept = await newFace();
+      const photo = await newFace();
+      await ctx.database
+        .insertInto('face_search')
+        .values({ faceId: photo.faceId, embedding: newEmbedding() })
+        .execute();
+      const frame = await newFace({ type: AssetType.Video }, { frameTimestamp: 1500 });
+      const drawn = await newFace({}, { sourceType: SourceType.Manual });
+      const { assetFace: mark } = await ctx.newAssetFace({
+        assetId: drawn.assetId,
+        personGroupId,
+        sourceType: SourceType.Manual,
+        isWholeAsset: true,
+      });
+      const { person: other } = await ctx.newPerson({ ownerId: auth.user.id });
+      const { assetFace: otherFace } = await ctx.newAssetFace({
+        assetId: photo.assetId,
+        personGroupId: other.personGroupId,
+      });
+      await personRepo.update({ ownerId: auth.user.id, personGroupId, faceAssetId: photo.faceId });
+
+      const ids = [photo.assetId, frame.assetId, drawn.assetId];
+      await expect(sut.unassignFaces(auth, personGroupId, { ids })).resolves.toEqual({
+        results: ids.map((id) => ({ id, success: true })),
+        personDeleted: false,
+        unmatchableFaces: 1,
+      });
+
+      for (const { faceId } of [photo, frame, drawn]) {
+        await expect(getFace(faceId)).resolves.toMatchObject({ personGroupId: null, deletedAt: null });
+      }
+      await expect(
+        ctx.database.selectFrom('face_search').select('faceId').where('faceId', '=', photo.faceId).execute(),
+      ).resolves.toHaveLength(1);
+      await expect(getFace(mark.id)).resolves.toBeUndefined();
+      await expect(getFace(otherFace.id)).resolves.toMatchObject({ personGroupId: other.personGroupId });
+      await expect(getFace(kept.faceId)).resolves.toMatchObject({ personGroupId });
+      // the feature photo was one of the faces, so the person got another one
+      await expect(getPerson()).resolves.toMatchObject({ name: 'Someone', faceAssetId: kept.faceId });
+      // nothing is remembered about who the faces were
+      await expect(
+        ctx.database.selectFrom('person_suggestion').select('id').where('ownerId', '=', auth.user.id).execute(),
+      ).resolves.toEqual([]);
+    });
+
+    it('should delete the person with the last face', async () => {
+      const { sut, ctx, auth, personGroupId, newFace, getFace, getPerson } = await setupUnassign();
+      const first = await newFace();
+      const second = await newFace();
+      // hidden by a crop of its asset, which does not keep a person
+      const cropped = await newFace({}, { isVisible: false });
+
+      await expect(sut.unassignFaces(auth, personGroupId, { ids: [first.assetId] })).resolves.toMatchObject({
+        personDeleted: false,
+      });
+      await expect(sut.unassignFaces(auth, personGroupId, { ids: [second.assetId] })).resolves.toMatchObject({
+        personDeleted: true,
+      });
+
+      await expect(getPerson()).resolves.toBeUndefined();
+      expect(ctx.getMock(StorageRepository).unlink).toHaveBeenCalledWith('/data/someone.jpg');
+      for (const { faceId } of [first, second, cropped]) {
+        await expect(getFace(faceId)).resolves.toMatchObject({ personGroupId: null });
+      }
+    });
+
+    it.each([
+      { name: 'archived', asset: { visibility: AssetVisibility.Archive } },
+      { name: 'locked', asset: { visibility: AssetVisibility.Locked } },
+      { name: 'private', asset: { isPrivate: true } },
+      { name: 'trashed', asset: { deletedAt: new Date() } },
+    ])('should keep a person who still has a face on an asset that is $name', async ({ asset }) => {
+      const { sut, auth, personGroupId, newFace, getFace, getPerson } = await setupUnassign();
+      const shown = await newFace();
+      const other = await newFace(asset);
+
+      await expect(sut.unassignFaces(auth, personGroupId, { ids: [shown.assetId] })).resolves.toMatchObject({
+        personDeleted: false,
+      });
+
+      await expect(getPerson()).resolves.toMatchObject({ name: 'Someone' });
+      await expect(getFace(other.faceId)).resolves.toMatchObject({ personGroupId });
+    });
+
+    it('should leave the faces and the person of another user in the group alone', async () => {
+      const { sut, ctx, user, auth, personGroupId, personRepo, newFace, getFace, getPerson } = await setupUnassign();
+      const own = await newFace();
+      const { user: partner } = await ctx.newUser({ clusterGroupId: user.clusterGroupId });
+      await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id });
+      await personRepo.create({ ownerId: partner.id, personGroupId, name: 'Theirs' });
+      const { asset } = await ctx.newAsset({ ownerId: partner.id });
+      const { assetFace } = await ctx.newAssetFace({ assetId: asset.id, personGroupId });
+
+      await expect(sut.unassignFaces(auth, personGroupId, { ids: [own.assetId, asset.id] })).resolves.toEqual({
+        results: [
+          { id: own.assetId, success: true },
+          { id: asset.id, success: false, error: BulkIdErrorReason.NO_PERMISSION },
+        ],
+        personDeleted: true,
+        unmatchableFaces: 0,
+      });
+
+      await expect(getPerson()).resolves.toBeUndefined();
+      await expect(getFace(own.faceId)).resolves.toMatchObject({ personGroupId: null });
+      await expect(getFace(assetFace.id)).resolves.toMatchObject({ personGroupId });
+      await expect(personRepo.getByGroupId({ ownerId: partner.id, personGroupId })).resolves.toMatchObject({
+        name: 'Theirs',
+      });
+    });
+
+    it('should need access to the person', async () => {
+      const { sut, ctx, personGroupId, newFace, getFace } = await setupUnassign();
+      const { assetId, faceId } = await newFace();
+      const { user: stranger } = await ctx.newUser();
+
+      await expect(
+        sut.unassignFaces(factory.auth({ user: stranger }), personGroupId, { ids: [assetId] }),
+      ).rejects.toThrow('Not found or no person.update access');
+      await expect(getFace(faceId)).resolves.toMatchObject({ personGroupId });
     });
   });
 

@@ -5,10 +5,12 @@ import {
   AssetFileType,
   AssetType,
   JobName,
+  JobStatus,
   PersonSuggestionKind,
   PersonSuggestionSource,
   PersonSuggestionStatus,
   SourceType,
+  SystemMetadataKey,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -20,6 +22,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
 import { PersonSuggestionRepository } from 'src/repositories/person-suggestion.repository.js';
+import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
@@ -46,6 +49,7 @@ const real = [
   DatabaseRepository,
   PersonRepository,
   PersonSuggestionRepository,
+  PersonUserRepository,
   SearchRepository,
   SystemMetadataRepository,
   UserRepository,
@@ -724,6 +728,101 @@ describe(PersonSuggestionService.name, () => {
         .executeTakeFirst();
       expect(face?.personGroupId).not.toBe(maxId);
     });
+
+    it.each([{ nightly: false }, { nightly: true }])(
+      'should recognize unassigned faces again (nightly: $nightly)',
+      async ({ nightly }) => {
+        const { sut, ctx } = setupPersonService();
+        const jobRepository = ctx.getMock(JobRepository);
+        jobRepository.waitForQueueCompletion.mockResolvedValue();
+        jobRepository.getJobCounts.mockResolvedValue({ active: 0, waiting: 0, completed: 0, delayed: 0, failed: 0 });
+        const random = newRandom(nightly ? 31 : 30);
+        const { user } = await ctx.newUser();
+        const auth = factory.auth({ user });
+        const personOf = async (faceIds: string[]) => {
+          const faces = await ctx.database
+            .selectFrom('asset_face')
+            .select(['id', 'personGroupId', 'assetId'])
+            .where('id', 'in', faceIds)
+            .execute();
+          return { ids: new Set(faces.map((face) => face.personGroupId)), assetIds: faces.map((face) => face.assetId) };
+        };
+        // runs what the queue job queued for these faces, the deferred ones after the others as the queue does
+        const recognize = async () => {
+          jobRepository.queueAll.mockClear();
+          jobRepository.queue.mockClear();
+          const status = await sut.handleQueueRecognizeFaces({ force: false, nightly });
+          const queued = jobRepository.queueAll.mock.calls.flatMap(([jobs]) => jobs);
+          const own = queued.filter(
+            (job) => job.name === JobName.FacialRecognition && all.includes(job.data.id),
+          ) as Array<{ data: { id: string; deferred?: boolean } }>;
+          for (const { data } of own) {
+            await sut.handleRecognizeFaces(data);
+          }
+          for (const [job] of jobRepository.queue.mock.calls) {
+            if (job.name === JobName.FacialRecognition) {
+              await sut.handleRecognizeFaces(job.data);
+            }
+          }
+          return { status, count: own.length };
+        };
+
+        // two people that were mixed up in one
+        const anna = await seedPerson(ctx, user.id, random, {
+          name: 'Mix',
+          identity: randomDirection(random),
+          faces: 5,
+          noise: 0.5,
+        });
+        const berta = await seedPerson(ctx, user.id, random, {
+          identity: randomDirection(random),
+          faces: 4,
+          noise: 0.5,
+        });
+        const mixId = anna.personGroupId;
+        await ctx.get(PersonRepository).reassignFaces({ faceIds: berta.faceIds, newPersonGroupId: mixId });
+        await ctx.get(PersonRepository).delete([berta.personGroupId], user.id);
+        const all = [...anna.faceIds, ...berta.faceIds];
+        const { assetIds } = await personOf(all);
+        await ctx.database
+          .insertInto('asset_job_status')
+          .values({ assetId: assetIds[0], facesRecognizedAt: new Date() })
+          .onConflict((oc) => oc.column('assetId').doUpdateSet({ facesRecognizedAt: new Date() }))
+          .execute();
+
+        // everything is recognized, so the nightly run after this one has nothing to do
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await ctx.get(SystemMetadataRepository).set(SystemMetadataKey.FacialRecognitionState, {
+          lastRun: new Date().toISOString(),
+        });
+        await expect(recognize()).resolves.toEqual({
+          status: nightly ? JobStatus.Skipped : JobStatus.Success,
+          count: 0,
+        });
+
+        await expect(sut.unassignFaces(auth, mixId, { ids: assetIds })).resolves.toMatchObject({ personDeleted: true });
+        await expect(personOf(all)).resolves.toMatchObject({ ids: new Set([null]) });
+
+        await expect(recognize()).resolves.toEqual({ status: JobStatus.Success, count: 9 });
+        const { ids: annaIds } = await personOf(anna.faceIds);
+        const { ids: bertaIds } = await personOf(berta.faceIds);
+        expect(annaIds.size).toBe(1);
+        expect(bertaIds.size).toBe(1);
+        const [annaId] = annaIds;
+        const [bertaId] = bertaIds;
+        expect(annaId).toEqual(expect.any(String));
+        expect(bertaId).toEqual(expect.any(String));
+        expect(new Set([annaId, bertaId, mixId]).size).toBe(3);
+
+        // a few faces leave the person, which stays, and the next run may give them back
+        const { assetIds: some } = await personOf(anna.faceIds.slice(0, 2));
+        await expect(sut.unassignFaces(auth, annaId!, { ids: some })).resolves.toMatchObject({ personDeleted: false });
+        await expect(personOf(anna.faceIds.slice(0, 2))).resolves.toMatchObject({ ids: new Set([null]) });
+        await expect(getSuggestions(ctx, user.id)).resolves.toEqual([]);
+        await expect(recognize()).resolves.toEqual({ status: JobStatus.Success, count: 2 });
+        await expect(personOf(anna.faceIds)).resolves.toMatchObject({ ids: new Set([annaId]) });
+      },
+    );
 
     it('should carry a different answer over to the person it is merged into', async () => {
       const { sut, ctx } = setup();
