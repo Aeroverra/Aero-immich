@@ -45,6 +45,7 @@ import { TimelineController } from 'src/controllers/timeline.controller.js';
 import { TrashController } from 'src/controllers/trash.controller.js';
 import { UserAdminController } from 'src/controllers/user-admin.controller.js';
 import { UserController } from 'src/controllers/user.controller.js';
+import { VideoBookmarkController } from 'src/controllers/video-bookmark.controller.js';
 import { VideoStreamController } from 'src/controllers/video-stream.controller.js';
 import { ViewController } from 'src/controllers/view.controller.js';
 import { WorkflowController } from 'src/controllers/workflow.controller.js';
@@ -98,6 +99,7 @@ export const controllers = [
   UserAdminController,
   UserController,
   VideoStreamController,
+  VideoBookmarkController,
   ViewController,
   WorkflowController,
 ];

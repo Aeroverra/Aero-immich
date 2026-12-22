@@ -70,6 +70,7 @@ import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { VersionHistoryRepository } from 'src/repositories/version-history.repository.js';
+import { VideoBookmarkRepository } from 'src/repositories/video-bookmark.repository.js';
 import { VideoStreamRepository } from 'src/repositories/video-stream.repository.js';
 import { ViewRepository } from 'src/repositories/view-repository.js';
 import { WebAuthnRepository } from 'src/repositories/webauthn.repository.js';
@@ -152,6 +153,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   UserRepository,
   VersionHistoryRepository,
   VideoStreamRepository,
+  VideoBookmarkRepository,
   ViewRepository,
   WebAuthnRepository,
   WebsocketRepository,
@@ -227,6 +229,7 @@ export class BaseService {
     protected userRepository: UserRepository,
     protected versionRepository: VersionHistoryRepository,
     protected videoStreamRepository: VideoStreamRepository,
+    protected videoBookmarkRepository: VideoBookmarkRepository,
     protected viewRepository: ViewRepository,
     protected webAuthnRepository: WebAuthnRepository,
     protected websocketRepository: WebsocketRepository,
@@ -311,6 +314,7 @@ export class BaseService {
       ctx.userRepository,
       ctx.versionRepository,
       ctx.videoStreamRepository,
+      ctx.videoBookmarkRepository,
       ctx.viewRepository,
       ctx.webAuthnRepository,
       ctx.websocketRepository,
