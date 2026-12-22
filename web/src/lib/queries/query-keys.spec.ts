@@ -16,6 +16,7 @@ import {
   getAssetMetadataQuery,
   getAssetOcrQuery,
   getAssetStatisticsQuery,
+  getAssetTranscriptQuery,
 } from '#lib/queries/asset.query.ts';
 import { getAuthStatusQuery } from '#lib/queries/auth.query.ts';
 import {
@@ -153,6 +154,7 @@ const queries: Record<string, QueryFactory> = {
   getAssetStatisticsQuery: () => getAssetStatisticsQuery({ isFavorite: true }),
   getAssetInfoQuery: () => getAssetInfoQuery({ id }),
   getAssetOcrQuery: () => getAssetOcrQuery(id),
+  getAssetTranscriptQuery: () => getAssetTranscriptQuery(id),
   getAssetEditsQuery: () => getAssetEditsQuery(id),
   getAssetMetadataQuery: () => getAssetMetadataQuery(id),
   getAuthStatusQuery: () => getAuthStatusQuery(),

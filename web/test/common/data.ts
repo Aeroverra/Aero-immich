@@ -33,6 +33,7 @@ import {
   type AssetOcrResponseDto,
   type AssetResponseDto,
   type AssetStatsResponseDto,
+  type AssetTranscriptResponseDto,
   type AuthStatusResponseDto,
   type ClusterGroupRequestResponseDto,
   type CreateAlbumDto,
@@ -224,6 +225,7 @@ export class MockData {
   private readonly stacks = new Map<string, StackResponseDto>();
   private readonly ocr = new Map<string, AssetOcrResponseDto[]>();
   private readonly assetMetadata = new Map<string, AssetMetadataResponseDto[]>();
+  private readonly transcripts = new Map<string, AssetTranscriptResponseDto>();
   private readonly assetEdits = new Map<string, AssetEditActionItemResponseDto[]>();
   private readonly brokenAssetIds = new Set<string>();
   private readonly sharedLinks = new Map<string, SharedLinkResponseDto>();
@@ -644,6 +646,10 @@ export class MockData {
 
   getAssetMetadata(assetId: string) {
     return this.assetMetadata.get(assetId) ?? [];
+  }
+
+  getTranscript(assetId: string): AssetTranscriptResponseDto {
+    return this.transcripts.get(assetId) ?? { assetId, language: null, segments: [] };
   }
 
   isBroken(assetId: string) {
@@ -1490,6 +1496,10 @@ export class MockData {
 
   setAssetMetadata(assetId: string, items: AssetMetadataResponseDto[]) {
     this.assetMetadata.set(assetId, items);
+  }
+
+  setTranscript(transcript: AssetTranscriptResponseDto) {
+    this.transcripts.set(transcript.assetId, transcript);
     return this;
   }
 
