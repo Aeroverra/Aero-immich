@@ -236,6 +236,45 @@ describe(PluginService.name, () => {
     });
   });
 
+  describe('upgrade', () => {
+    it('should replace a plugin with a new version of it and keep its methods', async () => {
+      const { ctx, sut } = setup();
+      const plugin = {
+        enabled: true,
+        name: 'upgraded-plugin',
+        title: 'Upgraded Plugin',
+        description: 'A plugin that gets a new version',
+        author: 'Test Author',
+        templates: [],
+        wasmBytes,
+        sha256hash,
+      };
+      const method = { description: 'A test method', types: [WorkflowType.AssetV1], schema: undefined };
+
+      const before = await ctx.get(PluginRepository).upsert({ ...plugin, version: '1.0.0' }, [
+        { ...method, name: 'kept-method', title: 'Kept Method' },
+        { ...method, name: 'removed-method', title: 'Removed Method' },
+      ]);
+      const after = await ctx
+        .get(PluginRepository)
+        .upsert({ ...plugin, version: '1.0.1', sha256hash: Buffer.from('another-manifest-hash') }, [
+          { ...method, name: 'kept-method', title: 'Kept Method, renamed' },
+          { ...method, name: 'new-method', title: 'New Method' },
+        ]);
+
+      const plugins = await sut.search({});
+
+      expect(plugins).toHaveLength(1);
+      expect(plugins[0]).toMatchObject({ id: before.id, name: 'upgraded-plugin', version: '1.0.1' });
+      expect(plugins[0].methods.map(({ name }) => name).toSorted()).toEqual(['kept-method', 'new-method']);
+      expect(after.id).toBe(before.id);
+      expect(after.methods.find(({ name }) => name === 'kept-method')).toMatchObject({
+        id: before.methods.find(({ name }) => name === 'kept-method')!.id,
+        title: 'Kept Method, renamed',
+      });
+    });
+  });
+
   describe('get', () => {
     it('should throw error when plugin does not exist', async () => {
       const { sut } = setup();
