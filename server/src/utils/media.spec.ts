@@ -6,14 +6,18 @@ import {
   DvSignalCompatibility,
   ToneMapping,
   TranscodeHardwareAcceleration,
+  TranscodeTarget,
 } from 'src/enum.js';
-import { VideoFrameConfig } from 'src/utils/media.js';
+import type { HlsCommandOptions } from 'src/types.js';
+import { BaseConfig, VideoFrameConfig, isMirrorMatrix } from 'src/utils/media.js';
 import { videoInfoStub } from 'test/fixtures/media.stub.js';
 
 const videoStream = videoInfoStub.videoStreamH264.videoStreams[0];
 
 const create = (ffmpeg: Partial<typeof defaults.ffmpeg>) =>
   VideoFrameConfig.create({ ...defaults.ffmpeg, accelDecode: true, ...ffmpeg });
+
+const getFilters = (options: string[]) => options[options.indexOf('-vf') + 1];
 
 describe(VideoFrameConfig.name, () => {
   it('should seek before the input and write one jpeg frame to stdout', () => {
@@ -229,5 +233,138 @@ describe(VideoFrameConfig.name, () => {
 
       expect(config.getHardwareDecoding({ ...videoStream, ...stream }, interfaces)?.hardware).toBe(true);
     });
+  });
+});
+
+describe(BaseConfig.name, () => {
+  const { Disabled, Nvenc, Qsv, Rkmpp, Vaapi } = TranscodeHardwareAcceleration;
+  const landscape = { ...videoStream, width: 3840, height: 2160 };
+  const hdr = { ...landscape, pixelFormat: 'yuv420p10le', colorTransfer: ColorTransfer.AribStdB67 };
+  const hls = { inputPath: 'in.mp4', target: TranscodeTarget.All, playlistFilename: 'out.m3u8' } as HlsCommandOptions;
+
+  const createConfig = (accel: TranscodeHardwareAcceleration, accelDecode = true) =>
+    BaseConfig.create({ ...defaults.ffmpeg, accel, accelDecode }, { dri: ['renderD128'], mali: false });
+
+  describe('rotated videos', () => {
+    it.each([
+      { accel: Nvenc, filters: 'scale_cuda=-2:720:format=nv12,transpose_cuda=dir=TURN' },
+      { accel: Qsv, filters: 'vpp_qsv=transpose=TURN:async_depth=4:w=-1:h=720:scale_mode=hq' },
+      { accel: Vaapi, filters: 'scale_vaapi=-2:720:mode=hq,transpose_vaapi=dir=TURN' },
+    ])('should turn the frames upright on the gpu with $accel', ({ accel, filters }) => {
+      for (const [rotation, turn] of [
+        [-90, 'clock'],
+        [90, 'cclock'],
+        [180, 'reversal'],
+      ] as const) {
+        const video = { ...landscape, rotation };
+        const command = createConfig(accel).getCommand(TranscodeTarget.All, video);
+        const args = createConfig(accel).getHlsCommand(hls, video);
+
+        expect(getFilters(command.outputOptions)).toBe(filters.replace('TURN', () => turn));
+        expect(getFilters(args)).toBe(filters.replace('TURN', () => turn));
+        expect(command.inputOptions).toContain('-noautorotate');
+        expect(command.inputOptions.slice(-2)).toEqual(['-display_rotation', '0']);
+        expect(args.indexOf('-display_rotation')).toBeGreaterThan(-1);
+        expect(args.indexOf('-display_rotation')).toBeLessThan(args.indexOf('-i'));
+      }
+    });
+
+    it.each([
+      { accel: Nvenc, turn: 'transpose_cuda=dir=clock' },
+      { accel: Qsv, turn: 'vpp_qsv=transpose=clock:async_depth=4' },
+      { accel: Vaapi, turn: 'transpose_vaapi=dir=clock' },
+    ])('should turn the frames with $accel when they need no other filter', ({ accel, turn }) => {
+      const video = { ...landscape, width: 1280, height: 720, rotation: -90 };
+
+      const { outputOptions } = createConfig(accel).getCommand(TranscodeTarget.Video, video);
+
+      expect(getFilters(outputOptions)).toBe(turn);
+    });
+
+    it.each([
+      { accel: Nvenc, filters: /^scale_cuda=-2:720,tonemap_cuda=.*:format=nv12,transpose_cuda=dir=clock$/ },
+      { accel: Qsv, filters: /^vpp_qsv=transpose=clock:async_depth=4:w=-1:h=720:scale_mode=hq,hwmap=.*,format=qsv$/ },
+      { accel: Vaapi, filters: /^scale_vaapi=-2:720:mode=hq,hwmap=.*,format=vaapi,transpose_vaapi=dir=clock$/ },
+    ])('should turn and tone-map the frames with $accel', ({ accel, filters }) => {
+      const { outputOptions } = createConfig(accel).getCommand(TranscodeTarget.Video, { ...hdr, rotation: -90 });
+
+      expect(getFilters(outputOptions)).toMatch(filters);
+    });
+
+    it('should convert 10-bit frames in the filter that turns them with qsv', () => {
+      const video = { ...landscape, pixelFormat: 'yuv420p10le', rotation: -90 };
+
+      const { outputOptions } = createConfig(Qsv).getCommand(TranscodeTarget.Video, video);
+
+      expect(getFilters(outputOptions)).toBe(
+        'vpp_qsv=transpose=clock:async_depth=4:w=-1:h=720:scale_mode=hq:format=nv12',
+      );
+    });
+
+    it.each([-90, 90, 180])('should decode a video rotated by %s in software with rkmpp', (rotation) => {
+      for (const video of [landscape, hdr]) {
+        const command = createConfig(Rkmpp).getCommand(TranscodeTarget.All, { ...video, rotation });
+
+        expect(command).toEqual(createConfig(Rkmpp, false).getCommand(TranscodeTarget.All, { ...video, rotation }));
+        expect(command.inputOptions).toEqual([]);
+        expect(getFilters(command.outputOptions)).toContain(rotation === 180 ? 'scale=-2:720' : 'scale=720:-2');
+      }
+    });
+
+    it.each([Nvenc, Qsv, Vaapi, Rkmpp])('should keep the rotation when %s only copies the video', (accel) => {
+      const video = { ...landscape, rotation: -90 };
+
+      for (const target of [TranscodeTarget.Audio, TranscodeTarget.None]) {
+        const { inputOptions, outputOptions } = createConfig(accel).getCommand(target, video);
+
+        expect(outputOptions).toEqual(expect.arrayContaining(['-c:v', 'copy']));
+        expect(inputOptions).not.toContain('-display_rotation');
+        expect(outputOptions).not.toContain('-vf');
+      }
+    });
+
+    it.each([Disabled, Nvenc, Qsv, Vaapi, Rkmpp])(
+      'should leave the turn to ffmpeg when decoding in software (%s)',
+      (accel) => {
+        const { inputOptions, outputOptions } = createConfig(accel, false).getCommand(TranscodeTarget.All, {
+          ...landscape,
+          rotation: -90,
+        });
+
+        expect(inputOptions).not.toContain('-noautorotate');
+        expect(inputOptions).not.toContain('-display_rotation');
+        expect(getFilters(outputOptions)).not.toContain('transpose');
+      },
+    );
+  });
+
+  it.each([
+    { accel: Nvenc, filters: 'scale_cuda=-2:720:format=nv12' },
+    { accel: Qsv, filters: 'scale_qsv=-1:720:async_depth=4:mode=hq' },
+    { accel: Vaapi, filters: 'scale_vaapi=-2:720:mode=hq' },
+    { accel: Rkmpp, filters: 'scale_rkrga=-2:720:format=nv12:afbc=1:async_depth=4' },
+  ])('should not turn the frames of a video that is stored upright with $accel', ({ accel, filters }) => {
+    const { inputOptions, outputOptions } = createConfig(accel).getCommand(TranscodeTarget.All, landscape);
+
+    expect(getFilters(outputOptions)).toBe(filters);
+    expect(inputOptions).not.toContain('-display_rotation');
+  });
+});
+
+const toMatrix = ([a, b, c, d]: number[]) =>
+  `\n00000000: ${a} ${b} 0\n00000001:   ${c}   ${d}   0\n00000002:   0   0  1073741824\n`;
+
+describe(isMirrorMatrix.name, () => {
+  it.each([
+    { name: 'a half turn', matrix: [-65_536, 0, 0, -65_536], expected: false },
+    { name: 'a quarter turn', matrix: [0, -65_536, 65_536, 0], expected: false },
+    { name: 'a horizontal mirror', matrix: [-65_536, 0, 0, 65_536], expected: true },
+    { name: 'a vertical mirror', matrix: [65_536, 0, 0, -65_536], expected: true },
+  ])('should return $expected for $name', ({ matrix, expected }) => {
+    expect(isMirrorMatrix(toMatrix(matrix))).toBe(expected);
+  });
+
+  it('should not take something else for a mirror', () => {
+    expect(isMirrorMatrix('')).toBe(false);
   });
 });

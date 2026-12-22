@@ -709,6 +709,22 @@ describe(MetadataService.name, () => {
       );
     });
 
+    it.each([180, -180])('should extract the orientation of a video that is turned by %s degrees', async (rotation) => {
+      const asset = AssetFactory.create({ type: AssetType.Video });
+      const info = videoInfoStub.videoStreamVertical2160p;
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mocks.media.probe.mockResolvedValue({ ...info, videoStreams: [{ ...info.videoStreams[0], rotation }] });
+      mockReadTags({});
+
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
+        expect.objectContaining({
+          exif: expect.objectContaining({ orientation: ExifOrientation.Rotate180.toString() }),
+        }),
+      );
+    });
+
     it('should persist CICP smallints and profile/level for HDR10 video', async () => {
       const asset = AssetFactory.create({ type: AssetType.Video });
       mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));

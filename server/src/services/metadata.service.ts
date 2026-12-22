@@ -1168,6 +1168,7 @@ export class MetadataService extends BaseService {
           tags.Orientation = ExifOrientation.Rotate270CW;
           break;
         }
+        case -180:
         case 180: {
           tags.Orientation = ExifOrientation.Rotate180;
           break;
