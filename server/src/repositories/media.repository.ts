@@ -34,6 +34,7 @@ import type {
   VideoPacketInfo,
 } from 'src/types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
+import { JpegStreamSplitter } from 'src/utils/video-frame.js';
 
 const probe = (input: string, options: string[]): Promise<FfprobeData> =>
   new Promise((resolve, reject) =>
@@ -52,6 +53,9 @@ type ProgressEvent = {
   timemark: string;
   percent?: number;
 };
+
+/** a frame of a launch for several frames, with its position in ticks of `timeBase` seconds after the first position */
+export type ExtractedVideoFrame = { data: Buffer; pts: number; timeBase: number };
 
 export type EmbeddedImage = {
   tag: string;
@@ -243,6 +247,143 @@ export class MediaRepository {
   ): Promise<Buffer> {
     const args = ['-nostdin', '-v', 'error', ...inputOptions, '-i', input, ...outputOptions, 'pipe:1'];
     return this.pipeFfmpeg(args, timeoutMs, 'a frame');
+  }
+
+  /**
+  Runs one ffmpeg launch that writes several JPEG frames to stdout (`VideoFrameConfig.getFramesCommand`) and hands
+  them over one at a time, each with the tick its `showinfo` filter printed for it. ffmpeg is only read while the
+  caller waits for a frame, so it stops decoding while a frame is looked at and at most two frames are kept in memory.
+  The launch is ended when the caller stops asking. `timeoutMs` is how long one frame may take to arrive.
+
+  Fails when ffmpeg does, also when it reports that the hardware decoder it was asked for could not be set up: it
+  would carry on with a single software thread, so the caller is better off asking again without the hardware.
+  */
+  async *extractVideoFrames(
+    input: string,
+    { inputOptions, outputOptions }: { inputOptions: string[]; outputOptions: string[] },
+    timeoutMs = 120_000,
+  ): AsyncGenerator<ExtractedVideoFrame> {
+    const args = [
+      '-nostdin',
+      '-hide_banner',
+      '-nostats',
+      '-loglevel',
+      'level+info',
+      ...inputOptions,
+      '-i',
+      input,
+      ...outputOptions,
+      'pipe:1',
+    ];
+    this.logger.debug(`ffmpeg ${args.join(' ')}`);
+    const ffmpegProcess = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      if (ffmpegProcess.pid) {
+        setPriority(ffmpegProcess.pid, 10);
+      }
+    } catch {
+      // lowering the priority is best effort
+    }
+
+    const splitter = new JpegStreamSplitter();
+    const images: Buffer[] = [];
+    const ticks: number[] = [];
+    const errors: string[] = [];
+    let timeBase: number | undefined;
+    let line = '';
+    let failure: Error | undefined;
+    let exitCode: number | null | undefined;
+    let wake: (() => void) | undefined;
+    const notify = () => wake?.();
+    const fail = (error: Error) => {
+      failure ??= error;
+      ffmpegProcess.kill('SIGKILL');
+      notify();
+    };
+
+    ffmpegProcess.stdout.on('data', (chunk: Buffer) => {
+      try {
+        images.push(...splitter.push(chunk));
+      } catch (error) {
+        return fail(error as Error);
+      }
+
+      if (images.length >= 2) {
+        ffmpegProcess.stdout.pause();
+      }
+      notify();
+    });
+    ffmpegProcess.stderr.setEncoding('utf8');
+    ffmpegProcess.stderr.on('data', (chunk: string) => {
+      const lines = (line + chunk).split('\n');
+      line = lines.pop()!;
+      for (const text of lines) {
+        const frame = /Parsed_showinfo.*\bn: *\d+ +pts: *(-?\d+)/.exec(text);
+        if (frame) {
+          ticks.push(Number(frame[1]));
+          continue;
+        }
+
+        const config = /Parsed_showinfo.*config in time_base: (\d+)\/(\d+)/.exec(text);
+        if (config) {
+          timeBase = Number(config[1]) / Number(config[2]);
+        } else if (text.includes('hwaccel initialisation returned error')) {
+          fail(new Error(`ffmpeg could not set up the hardware decoder for ${input}: ${text.trim()}`));
+        } else if (/\[(error|fatal|panic)\]/.test(text) && errors.length < 20) {
+          errors.push(text.trim());
+        }
+      }
+      notify();
+    });
+    ffmpegProcess.on('error', (error) => fail(error));
+    ffmpegProcess.on('close', (code) => {
+      exitCode = code;
+      notify();
+    });
+
+    try {
+      for (;;) {
+        if (failure) {
+          throw failure;
+        }
+
+        if (images.length > 0 && ticks.length > 0 && timeBase !== undefined) {
+          const frame = { data: images.shift()!, pts: ticks.shift()!, timeBase };
+          ffmpegProcess.stdout.resume();
+          yield frame;
+          continue;
+        }
+
+        if (exitCode !== undefined) {
+          if (exitCode !== 0 || images.length > 0 || splitter.remaining > 0) {
+            throw new Error(
+              `ffmpeg exited with code ${exitCode} before all frames of ${input} were written: ${errors.join(' ')}`,
+            );
+          }
+          return;
+        }
+
+        let timeout: NodeJS.Timeout | undefined;
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+          timeout = setTimeout(
+            () => fail(new Error(`ffmpeg timed out after ${timeoutMs}ms while extracting frames from ${input}`)),
+            timeoutMs,
+          );
+        });
+        clearTimeout(timeout);
+        wake = undefined;
+      }
+    } finally {
+      ffmpegProcess.stdout.removeAllListeners('data');
+      ffmpegProcess.stderr.removeAllListeners('data');
+      if (exitCode === undefined) {
+        ffmpegProcess.kill('SIGKILL');
+        // the pipes of a launch that is ended early are drained so that it can exit
+        ffmpegProcess.stdout.resume();
+        ffmpegProcess.stderr.resume();
+      }
+    }
   }
 
   /**
