@@ -2,10 +2,8 @@ import { schemaDiff, schemaFromCode, schemaFromDatabase } from '@immich/sql-tool
 import { Injectable } from '@nestjs/common';
 import AsyncLock from 'async-lock';
 import { IsolationLevel, Kysely, sql } from 'kysely';
-import { FileMigrationProvider, Migrator } from 'kysely/migration';
+import { Migrator } from 'kysely/migration';
 import { InjectKysely } from 'nestjs-kysely';
-import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { diff } from 'semver';
 import {
   EXTENSION_NAMES,
@@ -30,6 +28,7 @@ import 'src/schema/index.js'; // make sure all schema definitions are imported f
 import { DB } from 'src/schema/index.js';
 import type { ExtensionVersion, VectorExtension } from 'src/types.js';
 import { vectorIndexQuery } from 'src/utils/database.js';
+import { CompositeMigrationProvider, migrationFolders } from 'src/utils/migration.js';
 
 export let cachedVectorExtension: VectorExtension | undefined;
 export async function getVectorExtension(runner: Kysely<DB>): Promise<VectorExtension> {
@@ -496,14 +495,11 @@ export class DatabaseRepository {
     return new Migrator({
       db: this.db,
       migrationLockTableName: 'kysely_migrations_lock',
-      allowUnorderedMigrations: this.configRepository.isDev(),
+      // the fork's migrations (src/schema/migrations-aero) carry timestamps that upstream keeps
+      // adding migrations after, so pending migrations must be allowed to sort before applied ones
+      allowUnorderedMigrations: true,
       migrationTableName: 'kysely_migrations',
-      provider: new FileMigrationProvider({
-        fs: { readdir },
-        path: { join },
-        import: (filePath) => import(filePath),
-        migrationFolder: join(import.meta.dirname, '..', 'schema/migrations'),
-      }),
+      provider: new CompositeMigrationProvider(migrationFolders),
     });
   }
 }
