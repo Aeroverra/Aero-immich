@@ -64,6 +64,11 @@
       missingText: $t('missing'),
       disabled: !machineLearning.facialRecognition.enabled,
     },
+    [QueueName.FaceAttributes]: {
+      allText: $t('all'),
+      missingText: $t('missing'),
+      disabled: !machineLearning.faceAttributes.enabled,
+    },
     [QueueName.Ocr]: {
       allText: $t('all'),
       missingText: $t('missing'),
