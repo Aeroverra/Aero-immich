@@ -42,6 +42,7 @@ import { ClusterGroupRepository } from 'src/repositories/cluster-group.repositor
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
+import { CustomViewRepository } from 'src/repositories/custom-view.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
@@ -440,16 +441,22 @@ export class SyncTestContext extends MediumTestContext<typeof SyncService> {
   constructor(database: Kysely<DB>) {
     super(SyncService, {
       database,
-      real: [DatabaseRepository, SyncRepository, SyncCheckpointRepository, SessionRepository],
+      real: [DatabaseRepository, SyncRepository, SyncCheckpointRepository, SessionRepository, CustomViewRepository],
       mock: [LoggingRepository],
     });
   }
 
-  async syncStream(auth: AuthDto, types: SyncRequestType[], shouldReset?: boolean, includePrivate?: boolean) {
+  async syncStream(
+    auth: AuthDto,
+    types: SyncRequestType[],
+    shouldReset?: boolean,
+    includePrivate?: boolean,
+    includeViews?: boolean,
+  ) {
     const stream = mediumFactory.syncStream();
     // Wait for 2ms to ensure all updates are available and account for setTimeout inaccuracy
     await wait(2);
-    await this.sut.stream(auth, stream, { types, reset: shouldReset, includePrivate });
+    await this.sut.stream(auth, stream, { types, reset: shouldReset, includePrivate, includeViews });
 
     return stream.getResponse();
   }
@@ -471,7 +478,8 @@ export class SyncTestContext extends MediumTestContext<typeof SyncService> {
     const acks: Record<string, string> = {};
     const syncAcks: string[] = [];
     for (const { type, ack } of response) {
-      if (type === SyncEntityType.SyncAckV1) {
+      // a checkpoint event can carry the ack of another stream (see write in the sync service)
+      if (type === SyncEntityType.SyncAckV1 || !ack.startsWith(`${type}|`)) {
         syncAcks.push(ack);
         continue;
       }
@@ -708,6 +716,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case AssetUploadRepository:
     case AutoStackRepository:
     case ClusterGroupRepository:
+    case CustomViewRepository:
     case DuplicateRepository:
     case IntegrityRepository:
     case MemoryRepository:
@@ -802,6 +811,7 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
     case AuthChallengeRepository:
     case AutoStackRepository:
     case ConfigRepository:
+    case CustomViewRepository:
     case CryptoRepository:
     case LibraryRepository:
     case MemoryRepository:

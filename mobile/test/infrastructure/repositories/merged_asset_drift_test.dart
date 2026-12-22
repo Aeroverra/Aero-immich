@@ -1,10 +1,14 @@
 import 'package:drift/drift.dart' hide isNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/query/merged_asset.drift.dart';
+import 'package:immich_mobile/data/db/util/private_mode_filter.dart';
+import 'package:immich_mobile/domain/models/private_mode.model.dart';
 import 'package:immich_mobile/domain/models/stack.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 
 import '../../medium/repository_context.dart';
+
+PrivateModeFilter _filter(bool enabled, String userId) => PrivateModeFilter(enabled: enabled, userId: userId);
 
 void main() {
   late MediumRepositoryContext ctx;
@@ -29,8 +33,10 @@ void main() {
         .mergedBucket(
           groupBy: groupBy.index,
           userIds: [userId],
-          privateMode: false,
-          currentUserId: userId,
+          viewActive: false,
+          showLocal: true,
+          member_filter: (_, _, member) => member.privateFilter(_filter(false, userId)),
+          asset_filter: (asset, _) => asset.privateFilter(_filter(false, userId)),
           groupAutoStacks: true,
         )
         .get();
@@ -38,8 +44,10 @@ void main() {
         .mergedAsset(
           userIds: [userId],
           limit: (_) => Limit(1000, 0),
-          privateMode: false,
-          currentUserId: userId,
+          viewActive: false,
+          showLocal: true,
+          member_filter: (_, _, member) => member.privateFilter(_filter(false, userId)),
+          asset_filter: (asset, _) => asset.privateFilter(_filter(false, userId)),
           groupAutoStacks: true,
         )
         .get();
@@ -75,8 +83,10 @@ void main() {
         .mergedAsset(
           userIds: [userId],
           limit: (_) => Limit(10, 0),
-          privateMode: false,
-          currentUserId: userId,
+          viewActive: false,
+          showLocal: true,
+          member_filter: (_, _, member) => member.privateFilter(_filter(false, userId)),
+          asset_filter: (asset, _) => asset.privateFilter(_filter(false, userId)),
           groupAutoStacks: groupAutoStacks,
         )
         .get();
@@ -86,8 +96,10 @@ void main() {
           .mergedBucket(
             groupBy: GroupAssetsBy.day.index,
             userIds: [userId],
-            privateMode: false,
-            currentUserId: userId,
+            viewActive: false,
+            showLocal: true,
+            member_filter: (_, _, member) => member.privateFilter(_filter(false, userId)),
+            asset_filter: (asset, _) => asset.privateFilter(_filter(false, userId)),
             groupAutoStacks: groupAutoStacks,
           )
           .get();
@@ -121,8 +133,10 @@ void main() {
           .mergedAsset(
             userIds: userIds,
             limit: (_) => Limit(10, 0),
-            privateMode: privateMode,
-            currentUserId: userId,
+            viewActive: false,
+            showLocal: true,
+            member_filter: (_, _, member) => member.privateFilter(_filter(privateMode, userId)),
+            asset_filter: (asset, _) => asset.privateFilter(_filter(privateMode, userId)),
             groupAutoStacks: true,
           )
           .get();
@@ -134,8 +148,10 @@ void main() {
           .mergedBucket(
             groupBy: GroupAssetsBy.day.index,
             userIds: [userId],
-            privateMode: privateMode,
-            currentUserId: userId,
+            viewActive: false,
+            showLocal: true,
+            member_filter: (_, _, member) => member.privateFilter(_filter(privateMode, userId)),
+            asset_filter: (asset, _) => asset.privateFilter(_filter(privateMode, userId)),
             groupAutoStacks: true,
           )
           .get();
@@ -156,8 +172,10 @@ void main() {
           .mergedAsset(
             userIds: [userId],
             limit: (_) => Limit(10, 0),
-            privateMode: true,
-            currentUserId: userId,
+            viewActive: false,
+            showLocal: true,
+            member_filter: (_, _, member) => member.privateFilter(_filter(true, userId)),
+            asset_filter: (asset, _) => asset.privateFilter(_filter(true, userId)),
             groupAutoStacks: true,
           )
           .get();
@@ -194,8 +212,10 @@ void main() {
         .mergedBucket(
           groupBy: GroupAssetsBy.day.index,
           userIds: [userId],
-          privateMode: false,
-          currentUserId: userId,
+          viewActive: false,
+          showLocal: true,
+          member_filter: (_, _, member) => member.privateFilter(_filter(false, userId)),
+          asset_filter: (asset, _) => asset.privateFilter(_filter(false, userId)),
           groupAutoStacks: true,
         )
         .get();

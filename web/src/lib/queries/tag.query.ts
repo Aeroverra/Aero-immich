@@ -32,6 +32,14 @@ export const getTagByIdQuery = (id: string) =>
 
 export const upsertTagsMutation = () => asMutation(upsertTags, { onSuccess: invalidateTags });
 
+// upsert cannot hide a tag, so a hidden tag is hidden right after it is created
+const createTag = async ({ value, isHidden }: { value: string; isHidden: boolean }) => {
+  const [tag] = await upsertTags({ tagUpsertDto: { tags: [value] } });
+  return isHidden && !tag.isHidden ? updateTag({ id: tag.id, tagUpdateDto: { isHidden } }) : tag;
+};
+
+export const createTagMutation = () => asMutation(createTag, { onSuccess: invalidateTags });
+
 export const updateTagMutation = () => asMutation(updateTag, { onSuccess: invalidateTags });
 
 export const deleteTagMutation = () =>

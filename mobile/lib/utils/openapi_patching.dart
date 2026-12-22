@@ -47,6 +47,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'stacks': StacksResponse(groupAuto: true).toJson(),
     'autoStack': AutoStackResponse(enabled: false).toJson(),
     'stackActions': StackActionsResponse(mode: StackActionMode.ask).toJson(),
+    'customViews': CustomViewsResponse(lockTrigger: LockTrigger.screenOff).toJson(),
   },
   'PublicConfigDto': {
     'map': PublicConfigMapDto(
@@ -57,6 +58,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'ffmpeg': PublicConfigFFmpegDto(realtime: PublicConfigFFmpegRealtimeDto(enabled: false)).toJson(),
     'passkey': {'enabled': false},
   },
+  'PrivateModeResponse': {'lockTrigger': LockTrigger.appPause.toJson()},
   'ServerConfigDto': {
     'mapLightStyleUrl': 'https://tiles.immich.cloud/v1/style/light.json',
     'mapDarkStyleUrl': 'https://tiles.immich.cloud/v1/style/dark.json',
@@ -77,7 +79,9 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'faceAttributes': false,
     'realtimeTranscoding': false,
     'videoFrameAnalysis': false,
+    'customViews': false,
   },
+  'TagResponseDto': {'isHidden': false},
   'SearchAssetResponseDto': {'nextCursor': null},
   'StackResponseDto': {'source': 'manual'},
   'AssetStackResponseDto': {'source': 'manual'},
