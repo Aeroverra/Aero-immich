@@ -17,12 +17,14 @@ import { TagBulkAssetsDto, TagUpsertDto } from 'src/dtos/tag.dto.js';
 import { WorkflowPreviewDto, WorkflowPreviewResponseDto } from 'src/dtos/workflow.dto.js';
 import {
   BootstrapEventPriority,
+  CronJob,
   DatabaseLock,
   ImmichEnvironment,
   ImmichWorker,
   JobName,
   JobStatus,
   QueueName,
+  SystemMetadataKey,
   WorkflowResult,
   WorkflowType,
 } from 'src/enum.js';
@@ -33,7 +35,7 @@ import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import type { JobOf } from 'src/types.js';
-import { batched } from 'src/utils/misc.js';
+import { batched, handlePromiseError } from 'src/utils/misc.js';
 import { isAllowedHost } from 'src/utils/workflow.js';
 
 const dummy = () => {
@@ -56,6 +58,15 @@ type WorkflowStepForRun = WorkflowForRun['steps'][number];
 const RUN_BATCH_SIZE = 500;
 /** a preview stops after this long and reports what it found so far */
 const PREVIEW_TIME_LIMIT_MS = 15_000;
+/** how often face and person changes are looked up for the AssetPeopleChanged trigger */
+const PEOPLE_CHANGE_CRON = '*/15 * * * * *';
+/** how many changed assets are queued at once */
+const PEOPLE_CHANGE_BATCH_SIZE = 1000;
+/**
+how many looks back the changes are read again: a statement that was still running during a look (a merge of people
+with many faces, a reset of face recognition) commits rows with ids from before that look
+*/
+const PEOPLE_CHANGE_LOOKBACK = 8;
 
 type HostContext = {
   allowedHosts: string[];
@@ -63,6 +74,11 @@ type HostContext = {
 
 export class WorkflowExecutionService extends BaseService {
   private jwtSecret!: string;
+  /** up to where the last looks for people changes went, oldest first; not set before the first look */
+  private peopleChangeCheckpoints?: string[];
+  /** the newest change and the number of changes of the assets of the last look, which the next one reads again */
+  private peopleChangesSeen = new Map<string, string>();
+  private isCheckingPeopleChanges = false;
 
   @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.PluginSync, workers: [ImmichWorker.Microservices] })
   async onPluginSync() {
@@ -120,6 +136,9 @@ export class WorkflowExecutionService extends BaseService {
     const bulkTagAssets = this.wrap<[dto: TagBulkAssetsDto]>((authDto, ctx, args) =>
       tagService.bulkTagAssets(authDto, ...args),
     );
+    const bulkUntagAssets = this.wrap<[dto: TagBulkAssetsDto]>((authDto, ctx, args) =>
+      tagService.bulkUntagAssets(authDto, ...args),
+    );
     const upsertTags = this.wrap<[dto: TagUpsertDto]>((authDto, ctx, args) => tagService.upsert(authDto, ...args));
 
     const functions = {
@@ -129,6 +148,7 @@ export class WorkflowExecutionService extends BaseService {
       addAssetsToAlbums,
       httpRequest,
       bulkTagAssets,
+      bulkUntagAssets,
       upsertTags,
     };
 
@@ -169,6 +189,7 @@ export class WorkflowExecutionService extends BaseService {
       addAssetsToAlbums: dummy,
       httpRequest: dummy,
       bulkTagAssets: dummy,
+      bulkUntagAssets: dummy,
       upsertTags: dummy,
     };
 
@@ -366,6 +387,103 @@ export class WorkflowExecutionService extends BaseService {
   @OnEvent({ name: 'AssetTag' })
   onAssetTagged({ assetId, userId }: ArgOf<'AssetTag'>) {
     return this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetTagged });
+  }
+
+  @OnEvent({ name: 'ConfigInit', workers: [ImmichWorker.Microservices] })
+  async onConfigInit() {
+    // only one microservices worker looks for people changes
+    if (await this.databaseRepository.tryLock(DatabaseLock.WorkflowPeopleChange)) {
+      this.cronRepository.create({
+        name: CronJob.WorkflowPeopleChange,
+        expression: PEOPLE_CHANGE_CRON,
+        onTick: () => handlePromiseError(this.handlePeopleChanges(), this.logger),
+      });
+    }
+  }
+
+  /**
+  Queues the AssetPeopleChanged workflows for the assets whose faces or people changed since the last look. Every way
+  a person gets into or out of an asset (face recognition, the people and face endpoints, merges, imports) ends in
+  asset_face, asset_face_audit or person_audit rows with time ordered ids, so those are read instead of hooking each
+  of them. A workflow run reads the people of the asset as they are by then, so running twice for an asset is harmless.
+  */
+  async handlePeopleChanges() {
+    if (this.isCheckingPeopleChanges) {
+      return;
+    }
+
+    this.isCheckingPeopleChanges = true;
+    try {
+      const workflows = await this.workflowRepository.getEnabledByTrigger(WorkflowTrigger.AssetPeopleChanged);
+      if (workflows.length === 0) {
+        // the checkpoints stay, so a workflow that is enabled again catches up with what changed meanwhile
+        return;
+      }
+
+      const untilId = await this.workflowRepository.getPeopleChangeCheckpoint();
+      if (!this.peopleChangeCheckpoints) {
+        const state = await this.systemMetadataRepository.get(SystemMetadataKey.WorkflowPeopleChangeState);
+        if (!state?.checkpoint) {
+          // the first workflow with the trigger ever: changes made before it existed are not its business
+          await this.systemMetadataRepository.set(SystemMetadataKey.WorkflowPeopleChangeState, { checkpoint: untilId });
+          this.peopleChangeCheckpoints = [untilId];
+          return;
+        }
+
+        // after a restart: continue where the previous process stopped
+        this.peopleChangeCheckpoints = [state.checkpoint];
+      }
+
+      const workflowIds = new Map<string, string[]>();
+      for (const { id, ownerId } of workflows) {
+        workflowIds.set(ownerId, [...(workflowIds.get(ownerId) ?? []), id]);
+      }
+
+      const [afterId] = this.peopleChangeCheckpoints;
+      const changes = await this.workflowRepository.getAssetsWithPeopleChanges({
+        afterId,
+        untilId,
+        ownerIds: workflowIds.keys().toArray(),
+      });
+
+      const seen = new Map<string, string>();
+      const assets: Array<{ assetId: string; ownerId: string }> = [];
+      for (const { assetId, ownerId, lastChangeId, changes: count } of changes) {
+        const signature = `${lastChangeId}:${count}`;
+        seen.set(assetId, signature);
+        // an earlier look already queued the asset for exactly these changes
+        if (this.peopleChangesSeen.get(assetId) !== signature) {
+          assets.push({ assetId, ownerId });
+        }
+      }
+
+      for (let i = 0; i < assets.length; i += PEOPLE_CHANGE_BATCH_SIZE) {
+        await this.jobRepository.queueAll(
+          assets.slice(i, i + PEOPLE_CHANGE_BATCH_SIZE).flatMap(({ assetId, ownerId }) =>
+            (workflowIds.get(ownerId) ?? []).map((workflowId) => ({
+              name: JobName.WorkflowAssetTrigger,
+              data: { workflowId, assetId, trigger: WorkflowTrigger.AssetPeopleChanged },
+            })),
+          ),
+        );
+      }
+
+      this.peopleChangesSeen = seen;
+      this.peopleChangeCheckpoints.push(untilId);
+      if (this.peopleChangeCheckpoints.length > PEOPLE_CHANGE_LOOKBACK) {
+        this.peopleChangeCheckpoints.shift();
+      }
+
+      if (assets.length > 0) {
+        // where the next look starts, also after a restart; without changes there is nothing new to remember
+        await this.systemMetadataRepository.set(SystemMetadataKey.WorkflowPeopleChangeState, {
+          checkpoint: this.peopleChangeCheckpoints[0],
+        });
+        this.logger.debug(`People changed in ${assets.length} asset(s), queued their workflows`);
+      }
+    } finally {
+      this.isCheckingPeopleChanges = false;
+    }
   }
 
   private async onAssetTrigger({ userId, assetId, trigger }: AssetTrigger) {

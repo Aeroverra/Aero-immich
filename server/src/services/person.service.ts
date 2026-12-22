@@ -1075,6 +1075,11 @@ export class PersonService extends BaseService {
       await this.personRepository.deleteDuplicateWholeAssetFaces(targetId);
     }
 
+    for (const { ownerId, id } of merged) {
+      // workflow steps set up with a merged person keep working with the person it became
+      await this.workflowRepository.replacePersonInSteps(ownerId, id, targetId);
+    }
+
     await this.personRepository.deleteEmptyGroups();
 
     if (merged.length > 0) {

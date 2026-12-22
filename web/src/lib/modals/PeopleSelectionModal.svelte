@@ -21,10 +21,11 @@
   type Props = {
     people: PersonResponseDto[];
     selectedPeople?: PersonResponseDto[];
+    title?: string;
     onClose: (people?: PersonResponseDto[]) => void;
   };
 
-  let { people, onClose, selectedPeople = $bindable<PersonResponseDto[]>([]) }: Props = $props();
+  let { people, title, onClose, selectedPeople = $bindable<PersonResponseDto[]>([]) }: Props = $props();
 
   let searchName = $state('');
 
@@ -59,7 +60,7 @@
   });
 </script>
 
-<Modal title={$t('manage_people')} {onClose} size="medium">
+<Modal title={title ?? $t('manage_people')} {onClose} size="medium">
   <ModalBody class="flex min-h-0 flex-col">
     {#if people.length > 0}
       <div class="flex min-h-0 grow flex-col gap-4">

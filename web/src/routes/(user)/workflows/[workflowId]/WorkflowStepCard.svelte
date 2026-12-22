@@ -3,6 +3,7 @@
   import { pluginManager } from '#lib/managers/plugin-manager.svelte.ts';
   import { getAlbumQuery } from '#lib/queries/album.query.ts';
   import { queryClient } from '#lib/queries/client.ts';
+  import { getPersonQuery } from '#lib/queries/person.query.ts';
   import { getTagByIdQuery } from '#lib/queries/tag.query.ts';
   import type { JSONSchemaProperty } from '#lib/types.ts';
   import { formatWorkflowConfigValue, isFilterGroupSchema, truncateWorkflowValue } from '#lib/utils/workflow.ts';
@@ -209,6 +210,16 @@
                     {@render badge($t('album'), '…')}
                   {:then albumName}
                     {@render badge($t('album'), `"${truncate(albumName)}"`)}
+                  {/await}
+                {/each}
+              {:else if getUiHint(key) === 'PersonId'}
+                {#each toIds(value) as personId (personId)}
+                  {#await queryClient.query(getPersonQuery(personId))}
+                    {@render badge($t('person'), '…')}
+                  {:then person}
+                    {@render badge($t('person'), `"${truncate(person.name || $t('no_name'))}"`)}
+                  {:catch}
+                    {@render badge($t('person'), `"${$t('unknown')}"`)}
                   {/await}
                 {/each}
               {:else if getUiHint(key) === 'TagId'}

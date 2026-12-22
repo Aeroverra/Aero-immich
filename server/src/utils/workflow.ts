@@ -8,6 +8,7 @@ export const triggerMap: Record<WorkflowTrigger, WorkflowType[]> = {
   [WorkflowTrigger.AssetMetadataExtraction]: [WorkflowType.AssetV1],
   [WorkflowTrigger.AssetOcrExtraction]: [WorkflowType.AssetV1],
   [WorkflowTrigger.AssetTagged]: [WorkflowType.AssetV1],
+  [WorkflowTrigger.AssetPeopleChanged]: [WorkflowType.AssetV1],
 };
 
 export const getWorkflowTriggers = () =>

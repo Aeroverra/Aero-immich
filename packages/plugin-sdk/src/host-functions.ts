@@ -29,8 +29,7 @@ type HostFunctionErrorResult = {
   message: string;
 };
 type HostFunctionResult<T> =
-  | HostFunctionSuccessResult<T>
-  | HostFunctionErrorResult;
+  HostFunctionSuccessResult<T> | HostFunctionErrorResult;
 
 type QueryParams<T extends (...args: any) => any> = Parameters<T>[0];
 type AlbumSearchDto = QueryParams<typeof getAllAlbums>;
@@ -52,6 +51,7 @@ export const availableFunctions = [
   'addAssetsToAlbums',
   'httpRequest',
   'bulkTagAssets',
+  'bulkUntagAssets',
   'upsertTags',
 ] as const;
 
@@ -105,6 +105,12 @@ export const hostFunctions = (authToken: string) => {
     bulkTagAssets: (dto: TagBulkAssetsDto) =>
       call<[TagBulkAssetsDto], TagBulkAssetsResponseDto>(
         'bulkTagAssets',
+        authToken,
+        [dto],
+      ),
+    bulkUntagAssets: (dto: TagBulkAssetsDto) =>
+      call<[TagBulkAssetsDto], TagBulkAssetsResponseDto>(
+        'bulkUntagAssets',
         authToken,
         [dto],
       ),
