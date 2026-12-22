@@ -78,6 +78,7 @@ import { SyncCheckpointRepository } from 'src/repositories/sync-checkpoint.repos
 import { SyncRepository } from 'src/repositories/sync.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
+import { TakeoutRepository } from 'src/repositories/takeout.repository.js';
 import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
@@ -310,6 +311,7 @@ export type ServiceOverrides = {
   syncCheckpoint: SyncCheckpointRepository;
   systemMetadata: SystemMetadataRepository;
   tag: TagRepository;
+  takeout: TakeoutRepository;
   telemetry: TelemetryRepository;
   trash: TrashRepository;
   user: UserRepository;
@@ -411,6 +413,7 @@ export const getMocks = () => {
     // systemMetadata: automock(SystemMetadataRepository, { strict: false }),
     // eslint-disable-next-line no-sparse-arrays
     tag: automock(TagRepository, { args: [, loggerMock], strict: false }),
+    takeout: automock(TakeoutRepository, { strict: false }),
     telemetry: newTelemetryRepositoryMock(),
     trash: automock(TrashRepository),
     user: automock(UserRepository, { strict: false }),
@@ -514,6 +517,7 @@ export const newTestService = <T extends BaseService>(
     overrides.webAuthn || (mocks.webAuthn as As<WebAuthnRepository>),
     overrides.websocket || (mocks.websocket as As<WebsocketRepository>),
     overrides.workflow || (mocks.workflow as As<WorkflowRepository>),
+    overrides.takeout || (mocks.takeout as As<TakeoutRepository>),
   );
 
   return {

@@ -17,6 +17,7 @@
     mdiFileCheckOutline,
     mdiFileDocumentOutline,
     mdiFolderOutline,
+    mdiFolderZipOutline,
     mdiImageOutline,
     mdiLockOutline,
     mdiMapMarkerOutline,
@@ -46,6 +47,7 @@
   import NightlyTasksSettings from './NightlyTasksSettings.svelte';
   import NotificationSettings from './NotificationSettings.svelte';
   import ServerSettings from './ServerSettings.svelte';
+  import TakeoutSettings from './TakeoutSettings.svelte';
   import ThemeSettings from './ThemeSettings.svelte';
   import TrashSettings from './TrashSettings.svelte';
   import UserSettings from './UserSettings.svelte';
@@ -163,6 +165,13 @@
       subtitle: $t('admin.storage_template_settings_description'),
       key: 'storage-template',
       icon: mdiFolderOutline,
+    },
+    {
+      component: TakeoutSettings,
+      title: $t('admin.takeout_settings'),
+      subtitle: $t('admin.takeout_settings_description'),
+      key: 'takeout',
+      icon: mdiFolderZipOutline,
     },
     {
       component: ThemeSettings,

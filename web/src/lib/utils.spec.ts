@@ -1,12 +1,113 @@
 import en from '#i18n/en.json';
-import { getAssetUrl, getLinkProps, memoryLaneTitle, semverToName } from '#lib/utils.ts';
+import { AbortError, getAssetUrl, getLinkProps, memoryLaneTitle, semverToName, uploadRequest } from '#lib/utils.ts';
 import { validThumbhash } from '#test/common/factories.ts';
 import { factory } from '#test/unit/factories.ts';
 import { AssetTypeEnum, MemoryType, type MemoryResponseDto } from '@immich/sdk';
 import { addMessages, init } from 'svelte-i18n';
 import { get } from 'svelte/store';
 
+class FakeXhr {
+  static instances: FakeXhr[] = [];
+  method?: string;
+  url?: string;
+  responseType = '';
+  response: unknown;
+  status = 200;
+  readyState = 4;
+  statusText = 'OK';
+  sentBody: unknown;
+  requestHeaders: Record<string, string> = {};
+  aborted = false;
+  upload = { addEventListener: vi.fn() };
+  #listeners: Record<string, (event: unknown) => void> = {};
+
+  constructor() {
+    FakeXhr.instances.push(this);
+  }
+
+  addEventListener(type: string, handler: (event: unknown) => void) {
+    this.#listeners[type] = handler;
+  }
+
+  setRequestHeader(name: string, value: string) {
+    this.requestHeaders[name] = value;
+  }
+
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+
+  send(body: unknown) {
+    this.sentBody = body;
+  }
+
+  abort() {
+    this.aborted = true;
+    this.#listeners.abort?.({});
+  }
+
+  emitLoad(response: unknown, status = 200) {
+    this.status = status;
+    this.response = response;
+    this.#listeners.load?.({});
+  }
+}
+
 describe('utils', () => {
+  describe(uploadRequest.name, () => {
+    beforeEach(() => {
+      FakeXhr.instances = [];
+      vi.stubGlobal('XMLHttpRequest', FakeXhr as unknown as typeof XMLHttpRequest);
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('sends custom headers and a Blob body', async () => {
+      const blob = new Blob(['chunk'], { type: 'application/octet-stream' });
+      const promise = uploadRequest({
+        url: '/takeouts/uploads/1',
+        method: 'PUT',
+        data: blob,
+        headers: { 'Content-Type': 'application/octet-stream', 'Upload-Offset': '10' },
+      });
+
+      const xhr = FakeXhr.instances[0];
+      expect(xhr.method).toBe('PUT');
+      expect(xhr.requestHeaders['Content-Type']).toBe('application/octet-stream');
+      expect(xhr.requestHeaders['Upload-Offset']).toBe('10');
+      expect(xhr.sentBody).toBe(blob);
+
+      xhr.emitLoad({ offset: 15 });
+      await expect(promise).resolves.toEqual({ data: { offset: 15 }, status: 200 });
+    });
+
+    it('rejects with AbortError when its signal aborts', async () => {
+      const controller = new AbortController();
+      const promise = uploadRequest({
+        url: '/takeouts/uploads/1',
+        method: 'PUT',
+        data: new Blob(['x']),
+        signal: controller.signal,
+      });
+
+      const xhr = FakeXhr.instances[0];
+      controller.abort();
+      expect(xhr.aborted).toBe(true);
+      await expect(promise).rejects.toBeInstanceOf(AbortError);
+    });
+
+    it('rejects immediately when the signal is already aborted', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        uploadRequest({ url: '/x', method: 'PUT', data: new Blob(['x']), signal: controller.signal }),
+      ).rejects.toBeInstanceOf(AbortError);
+    });
+  });
+
   describe(getAssetUrl.name, () => {
     const image = { originalPath: 'image.jpg', originalMimeType: 'image/jpeg', type: AssetTypeEnum.Image };
     const gif = { originalPath: 'image.gif', originalMimeType: 'image/gif', type: AssetTypeEnum.Image };

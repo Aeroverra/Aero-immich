@@ -107,6 +107,15 @@ import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { TagAuditTable } from 'src/schema/tables/tag-audit.table.js';
 import { TagClosureTable } from 'src/schema/tables/tag-closure.table.js';
 import { TagTable } from 'src/schema/tables/tag.table.js';
+import { TakeoutEntryTable } from 'src/schema/tables/takeout-entry.table.js';
+import { TakeoutExportTable } from 'src/schema/tables/takeout-export.table.js';
+import { TakeoutFolderTable } from 'src/schema/tables/takeout-folder.table.js';
+import { TakeoutLargerVersionTable } from 'src/schema/tables/takeout-larger-version.table.js';
+import { TakeoutPartTable } from 'src/schema/tables/takeout-part.table.js';
+import { TakeoutRunFileTable } from 'src/schema/tables/takeout-run-file.table.js';
+import { TakeoutRunTable } from 'src/schema/tables/takeout-run.table.js';
+import { TakeoutSettingsTable } from 'src/schema/tables/takeout-settings.table.js';
+import { TakeoutUploadTable } from 'src/schema/tables/takeout-upload.table.js';
 import { UserAuditTable } from 'src/schema/tables/user-audit.table.js';
 import { UserMetadataAuditTable } from 'src/schema/tables/user-metadata-audit.table.js';
 import { UserMetadataTable } from 'src/schema/tables/user-metadata.table.js';
@@ -192,6 +201,15 @@ export class ImmichDatabase {
     TagAssetTable,
     TagAssetAuditTable,
     TagClosureTable,
+    TakeoutFolderTable,
+    TakeoutSettingsTable,
+    TakeoutUploadTable,
+    TakeoutExportTable,
+    TakeoutPartTable,
+    TakeoutEntryTable,
+    TakeoutRunTable,
+    TakeoutRunFileTable,
+    TakeoutLargerVersionTable,
     UserAuditTable,
     UserMetadataTable,
     UserMetadataAuditTable,
@@ -355,6 +373,16 @@ export interface DB {
   tag_asset: TagAssetTable;
   tag_asset_audit: TagAssetAuditTable;
   tag_closure: TagClosureTable;
+
+  takeout_folder: TakeoutFolderTable;
+  takeout_settings: TakeoutSettingsTable;
+  takeout_upload: TakeoutUploadTable;
+  takeout_export: TakeoutExportTable;
+  takeout_part: TakeoutPartTable;
+  takeout_entry: TakeoutEntryTable;
+  takeout_run: TakeoutRunTable;
+  takeout_run_file: TakeoutRunFileTable;
+  takeout_larger_version: TakeoutLargerVersionTable;
 
   user: UserTable;
   user_audit: UserAuditTable;
