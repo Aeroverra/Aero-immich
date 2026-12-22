@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type Insertable, type Kysely } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import type { ViewFilter } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetStatus, DeletedReimportMode } from 'src/enum.js';
 import type { DB } from 'src/schema/index.js';
 import type { AssetDeletedChecksumTable } from 'src/schema/tables/asset-deleted-checksum.table.js';
+import { isViewUnrestricted, viewAssetPredicate } from 'src/utils/database.js';
 
 @Injectable()
 export class AssetDeletedChecksumRepository {
@@ -111,9 +113,12 @@ export class AssetDeletedChecksumRepository {
       .execute();
   }
 
-  /** Forget the checksums of every trashed asset of the owner, before the whole trash is restored */
+  /**
+  Forget the checksums of every trashed asset of the owner, before the whole trash is restored; with a view, only of
+  the trashed assets the view shows, which are the ones the restore brings back
+  */
   @GenerateSql({ params: [DummyValue.UUID] })
-  async forgetTrashed(ownerId: string) {
+  async forgetTrashed(ownerId: string, view?: ViewFilter | null) {
     await this.db
       .deleteFrom('asset_deleted_checksum')
       .using('asset')
@@ -121,6 +126,7 @@ export class AssetDeletedChecksumRepository {
       .where('asset.ownerId', '=', ownerId)
       .where('asset.status', '=', AssetStatus.Trashed)
       .where('asset_deleted_checksum.ownerId', '=', ownerId)
+      .$if(!isViewUnrestricted(view), (qb) => qb.where((eb) => viewAssetPredicate(eb, view!)))
       .execute();
   }
 

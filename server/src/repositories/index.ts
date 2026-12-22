@@ -17,6 +17,7 @@ import { ClusterGroupRepository } from 'src/repositories/cluster-group.repositor
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
+import { CustomViewRepository } from 'src/repositories/custom-view.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
@@ -84,6 +85,7 @@ export const repositories = [
   ConfigRepository,
   CronRepository,
   CryptoRepository,
+  CustomViewRepository,
   DatabaseRepository,
   DownloadRepository,
   DuplicateRepository,

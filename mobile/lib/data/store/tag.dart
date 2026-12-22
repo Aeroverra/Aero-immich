@@ -3,6 +3,7 @@ import 'package:immich_mobile/data/server/tag.dart';
 import 'package:immich_mobile/data/store/util/cache.dart';
 import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/private_mode.provider.dart';
 import 'package:logging/logging.dart';
 
 final _log = Logger("TagStore");
@@ -26,6 +27,8 @@ extension type const TagStore._(Provider<TagMutations> _provider) implements Pro
 }
 
 final _allProvider = FutureProvider.autoDispose<List<Tag>>((ref) async {
+  // the server leaves hidden tags out while private mode is locked
+  ref.watch(privateModeProvider);
   try {
     return await ref.watch(tagApiRepositoryProvider).getAll();
   } catch (error, stack) {
@@ -34,9 +37,11 @@ final _allProvider = FutureProvider.autoDispose<List<Tag>>((ref) async {
   }
 });
 
-final _forAssetProvider = FutureProvider.autoDispose.family<List<Tag>, String>(
-  (ref, assetId) => ref.watch(assetServiceProvider).getTags(assetId),
-);
+final _forAssetProvider = FutureProvider.autoDispose.family<List<Tag>, String>((ref, assetId) {
+  // the server leaves hidden tags out while private mode is locked
+  ref.watch(privateModeProvider);
+  return ref.watch(assetServiceProvider).getTags(assetId);
+});
 
 class TagMutations extends StoreMutations {
   const TagMutations._(super.ref);

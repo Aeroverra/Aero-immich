@@ -12,6 +12,7 @@ import { ClusterGroupController } from 'src/controllers/cluster-group.controller
 import { ConfigAdminController } from 'src/controllers/config-admin.controller.js';
 import { ConfigPublicController } from 'src/controllers/config-public.controller.js';
 import { ConfigUserController } from 'src/controllers/config-user.controller.js';
+import { CustomViewController } from 'src/controllers/custom-view.controller.js';
 import { DatabaseBackupController } from 'src/controllers/database-backup.controller.js';
 import { DownloadController } from 'src/controllers/download.controller.js';
 import { DuplicateController } from 'src/controllers/duplicate.controller.js';
@@ -59,6 +60,7 @@ export const controllers = [
   AuthController,
   AuthAdminController,
   ClusterGroupController,
+  CustomViewController,
   ConfigUserController,
   ConfigAdminController,
   ConfigPublicController,
