@@ -163,6 +163,15 @@ export class PersonSearchDto extends createZodDto({
   name: z.string().optional().describe('Filter by person name'),
 }) {}
 
+export class PersonThumbnailDto extends createZodDto({
+  assetId: z
+    .uuidv4()
+    .optional()
+    .describe(
+      'Asset the thumbnail is shown with. When the feature photo is hidden from the caller (private mode, active view), the face of the person on this asset is used instead',
+    ),
+}) {}
+
 export class PersonResponseDto extends createZodDto(PersonResponseSchema) {}
 
 export class PeopleUserResponseDto extends createZodDto(PeopleUserResponseSchema) {}
