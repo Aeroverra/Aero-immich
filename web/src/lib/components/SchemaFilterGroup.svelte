@@ -19,11 +19,12 @@
     getFilterGroupConfig,
     getWorkflowConfigEntries,
     getWorkflowDefaultConfig,
+    isFilterGroupInverse,
     isFilterGroupSchema,
     type FilterGroupFilter,
     type FilterGroupMode,
   } from '#lib/utils/workflow.ts';
-  import { Badge, Button, Icon, IconButton, Text, modalManager } from '@immich/ui';
+  import { Badge, Button, Field, Icon, IconButton, Switch, Text, modalManager } from '@immich/ui';
   import {
     mdiChevronDown,
     mdiChevronUp,
@@ -44,7 +45,7 @@
 
   const group = $derived(getFilterGroupConfig(config));
 
-  const setGroup = (changes: { mode?: FilterGroupMode; filters?: FilterGroupFilter[] }) => {
+  const setGroup = (changes: { mode?: FilterGroupMode; filters?: FilterGroupFilter[]; inverse?: boolean }) => {
     // read the config again: after a dialog on top, this component may no longer be mounted (see openFilters)
     const { mode, filters } = getFilterGroupConfig(config);
     config = { ...config, mode, filters, ...changes };
@@ -134,6 +135,10 @@
     </div>
     <Text size="small" color="muted">{modeDescriptions[group.mode]}</Text>
   </div>
+
+  <Field label={$t('filter_group_inverse')} description={$t('filter_group_inverse_description')}>
+    <Switch bind:checked={() => isFilterGroupInverse(config), (inverse) => setGroup({ inverse })} />
+  </Field>
 
   {#if group.filters.length === 0}
     <Text size="small" color="muted" class="rounded-xl border border-dashed border-light-300 p-3">

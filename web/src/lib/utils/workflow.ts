@@ -119,6 +119,13 @@ export const getFilterGroupConfig = (config: SchemaConfig): FilterGroupConfig =>
   return { mode, filters };
 };
 
+/** a group that lets through what it would stop, see inverse of assetFilterGroup in the core plugin */
+export const isFilterGroupInverse = (config: SchemaConfig) => config?.inverse === true;
+
+/** the mode of a group as plain text for the summaries */
+export const getFilterGroupModeText = (config: SchemaConfig) =>
+  `${getFilterGroupConfig(config).mode}${isFilterGroupInverse(config) ? ', inverse' : ''}`;
+
 const getPluginName = (methodKey: string) => methodKey.split('#', 1)[0];
 
 /** a group runs the filters of its own plugin, including other groups */
@@ -177,9 +184,8 @@ export const getFilterGroupSummaryLines = (
 
   for (const filter of filters) {
     if (options.isGroup(filter.method)) {
-      const { mode } = getFilterGroupConfig(filter.config);
       lines.push(
-        `${indent}· ${options.getLabel(filter.method)} (${mode})`,
+        `${indent}· ${options.getLabel(filter.method)} (${getFilterGroupModeText(filter.config)})`,
         ...getFilterGroupSummaryLines(filter.config, { ...options, indent: `${indent}    ` }),
       );
       continue;

@@ -1,6 +1,6 @@
 {
   "name": "immich-plugin-core",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "title": "Immich Core Plugin",
   "description": "Core workflow capabilities for Immich",
   "author": "Immich Team",
@@ -458,6 +458,15 @@
                 "minimum": 0
               }
             }
+          },
+          "inverse": {
+            "type": "boolean",
+            "default": false,
+            "title": "Inverse",
+            "description": "Let through the assets this filter would stop: assets taken somewhere else and assets without a location",
+            "uiHint": {
+              "order": 1
+            }
           }
         }
       },
@@ -549,6 +558,15 @@
             "uiHint": {
               "order": 3
             }
+          },
+          "inverse": {
+            "type": "boolean",
+            "default": false,
+            "title": "Inverse",
+            "description": "Let through the assets taken outside the dates instead",
+            "uiHint": {
+              "order": 4
+            }
           }
         },
         "required": ["recurring", "startDate", "endDate"]
@@ -569,6 +587,15 @@
             "type": "string",
             "array": true,
             "enum": ["IMAGE", "VIDEO", "AUDIO", "OTHER"]
+          },
+          "inverse": {
+            "type": "boolean",
+            "default": false,
+            "title": "Inverse",
+            "description": "Let through every asset type except the chosen ones",
+            "uiHint": {
+              "order": 1
+            }
           }
         },
         "required": ["allowedTypes"]
@@ -596,7 +623,7 @@
           "tagName": {
             "type": "string",
             "title": "Tag name",
-            "description": "Use a tag with this name if one exists, otherwise create it (use / for nested tags, for example Downloads/TikTok)"
+            "description": "Use a tag with this name if one exists, otherwise create it (use / for nested tags, for example Downloads/TikTok). Placeholders are filled in per asset, for example Trips/{year}/{city}: {year} {month} {day} {city} {state} {country} {type} {camera} {person} {personAdded} {personRemoved}. Several people give one tag each, an asset without a value gets no tag. Other text in braces stays as it is"
           }
         },
         "required": ["tags"]
@@ -711,6 +738,15 @@
             "uiHint": {
               "order": 3
             }
+          },
+          "inverse": {
+            "type": "boolean",
+            "default": false,
+            "title": "Inverse",
+            "description": "Let through the assets this filter would stop, for example assets that do not have all of the listed tags",
+            "uiHint": {
+              "order": 4
+            }
           }
         },
         "required": ["matching"]
@@ -742,6 +778,15 @@
             "enum": ["all", "any", "none"],
             "uiHint": {
               "order": 2
+            }
+          },
+          "inverse": {
+            "type": "boolean",
+            "default": false,
+            "title": "Inverse",
+            "description": "Let through the assets this filter would stop, for example assets that do not have all of the listed people",
+            "uiHint": {
+              "order": 3
             }
           }
         },
@@ -784,6 +829,15 @@
             "default": false,
             "uiHint": {
               "order": 3
+            }
+          },
+          "inverse": {
+            "type": "boolean",
+            "default": false,
+            "title": "Inverse",
+            "description": "Let through the assets this filter would stop, for example assets where none of the listed people was added",
+            "uiHint": {
+              "order": 4
             }
           }
         },
@@ -1018,6 +1072,12 @@
                 "description": "Configuration of the filter"
               }
             }
+          },
+          "inverse": {
+            "type": "boolean",
+            "default": false,
+            "title": "Inverse",
+            "description": "Let through the assets the group would stop, for example assets that do not match all of its filters"
           }
         },
         "required": ["mode", "filters"]
@@ -1109,7 +1169,7 @@
           "albumName": {
             "type": "string",
             "title": "Album name",
-            "description": "Use an album with this name if one exists, otherwise create a new one"
+            "description": "Use an album with this name if one exists, otherwise create a new one. Placeholders are filled in per asset, for example Trips {year} {city}: {year} {month} {day} {city} {state} {country} {type} {camera} {person} {personAdded} {personRemoved}. Several people give one album each, an asset without a value gets no album. Other text in braces stays as it is"
           }
         },
         "required": ["albumIds"]
