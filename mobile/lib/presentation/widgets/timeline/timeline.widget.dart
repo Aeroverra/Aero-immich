@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/events.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
+import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/domain/utils/event_stream.dart';
 import 'package:immich_mobile/extensions/asyncvalue_extensions.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
@@ -21,6 +22,7 @@ import 'package:immich_mobile/presentation/widgets/timeline/sliver_segmented_lis
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.state.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_drag_selection.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_pinch_zoom.dart';
+import 'package:immich_mobile/presentation/widgets/timeline/timeline_scroll_anchor.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
@@ -31,7 +33,7 @@ import 'package:immich_mobile/utils/debounce.dart';
 import 'package:immich_mobile/widgets/common/immich_sliver_app_bar.dart';
 import 'package:immich_mobile/widgets/common/selection_sliver_app_bar.dart';
 
-class Timeline extends ConsumerWidget {
+class Timeline extends ConsumerStatefulWidget {
   const Timeline({
     super.key,
     this.topSliverWidget,
@@ -62,7 +64,14 @@ class Timeline extends ConsumerWidget {
   final Widget? loadingWidget;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<Timeline> createState() => _TimelineState();
+}
+
+class _TimelineState extends ConsumerState<Timeline> {
+  final _scrollAnchor = _ScrollAnchorCarrier();
+
+  @override
+  Widget build(BuildContext context) {
     final columnCount = ref.watch(appConfigProvider.select((config) => config.timeline.tilesPerRow));
     final timelineService = ref.watch(timelineServiceProvider);
     return LayoutBuilder(
@@ -77,28 +86,35 @@ class Timeline extends ConsumerWidget {
                 maxWidth: constraints.maxWidth,
                 maxHeight: constraints.maxHeight,
                 columnCount: columnCount,
-                showStorageIndicator: showStorageIndicator,
-                withStack: withStack,
-                groupBy: groupBy,
+                showStorageIndicator: widget.showStorageIndicator,
+                withStack: widget.withStack,
+                groupBy: widget.groupBy,
               ),
             ),
-            if (readOnly) readonlyModeProvider.overrideWith(() => _AlwaysReadOnlyNotifier()),
+            if (widget.readOnly) readonlyModeProvider.overrideWith(() => _AlwaysReadOnlyNotifier()),
           ],
           child: _SliverTimeline(
-            topSliverWidget: topSliverWidget,
-            bottomSliverWidget: bottomSliverWidget,
-            appBar: appBar,
-            bottomSheet: bottomSheet,
-            withScrubber: withScrubber,
-            persistentBottomBar: persistentBottomBar,
-            snapToMonth: snapToMonth,
+            topSliverWidget: widget.topSliverWidget,
+            bottomSliverWidget: widget.bottomSliverWidget,
+            appBar: widget.appBar,
+            bottomSheet: widget.bottomSheet,
+            withScrubber: widget.withScrubber,
+            persistentBottomBar: widget.persistentBottomBar,
+            snapToMonth: widget.snapToMonth,
             maxWidth: constraints.maxWidth,
-            loadingWidget: loadingWidget,
+            loadingWidget: widget.loadingWidget,
+            scrollAnchor: _scrollAnchor,
           ),
         );
       },
     );
   }
+}
+
+/// Hands the scroll anchor of a timeline to the one replacing it: the timeline below [Timeline] is rebuilt from scratch
+/// whenever its service changes (private mode toggled, partners changed), see [TimelineScrollAnchor]
+class _ScrollAnchorCarrier {
+  TimelineScrollAnchor? anchor;
 }
 
 class _AlwaysReadOnlyNotifier extends ReadOnlyModeNotifier {
@@ -123,6 +139,7 @@ class _SliverTimeline extends ConsumerStatefulWidget {
     this.snapToMonth = true,
     this.maxWidth,
     this.loadingWidget,
+    required this.scrollAnchor,
   });
 
   final Widget? topSliverWidget;
@@ -134,6 +151,7 @@ class _SliverTimeline extends ConsumerStatefulWidget {
   final bool snapToMonth;
   final double? maxWidth;
   final Widget? loadingWidget;
+  final _ScrollAnchorCarrier scrollAnchor;
 
   @override
   ConsumerState createState() => _SliverTimelineState();
@@ -146,6 +164,13 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
 
   int? _restoreAssetIndex;
 
+  // Brings back the photos the user was looking at before the service was replaced, see [TimelineScrollAnchor]
+  TimelineScrollAnchor? _pendingAnchor;
+  // The segments last shown, the segment provider may already be rebuilding when the anchor is captured
+  List<Segment>? _displayedSegments;
+  bool _isRestoringAnchor = false;
+  int _anchorGeneration = 0;
+
   final Debouncer _fastScrollDebouncer = Debouncer(interval: const Duration(milliseconds: 100));
 
   @override
@@ -156,6 +181,90 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
     _eventSubscription = EventStream.shared.listen(_onEvent);
 
     ref.listenManual(multiSelectProvider.select((s) => s.isEnabled), _onMultiSelectionToggled);
+
+    _pendingAnchor = widget.scrollAnchor.anchor;
+    widget.scrollAnchor.anchor = null;
+    // Read from the outgoing service while its buffer is still loaded, the new timeline restores it
+    ref.listenManual(timelineServiceProvider, (previous, _) => widget.scrollAnchor.anchor = _captureAnchor(previous));
+    ref.listenManual(timelineSegmentProvider, (_, next) {
+      if (next.hasValue && !next.isLoading) {
+        unawaited(_restoreAnchor(next.requireValue));
+      }
+    }, fireImmediately: true);
+  }
+
+  /// Distance from the start of the scroll view to the first segment (app bar, top sliver widget)
+  double get _segmentsLeadingExtent {
+    final renderObject = _segmentedListKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderSliver) {
+      return 0;
+    }
+    try {
+      return renderObject.constraints.precedingScrollExtent;
+    } on StateError {
+      // not laid out yet
+      return 0;
+    }
+  }
+
+  TimelineScrollAnchor? _captureAnchor(TimelineService? service) {
+    final segments = _displayedSegments;
+    if (service == null || segments == null || !_scrollController.hasClients) {
+      return null;
+    }
+    return TimelineScrollAnchor.capture(
+      segments: segments,
+      scrollOffset: _scrollController.offset - _segmentsLeadingExtent,
+      columnCount: ref.read(timelineArgsProvider).columnCount,
+      assetAt: service.getAssetSafe,
+    );
+  }
+
+  Future<void> _restoreAnchor(List<Segment> segments) async {
+    final anchor = _pendingAnchor;
+    // the anchor waits for segments built after it was captured
+    if (anchor == null || identical(segments, anchor.segments)) {
+      return;
+    }
+    _pendingAnchor = null;
+    final generation = ++_anchorGeneration;
+    // hidden until it is back in place, otherwise the new list flashes at the top first
+    _isRestoringAnchor = true;
+
+    double? offset;
+    try {
+      offset = await anchor.resolve(
+        segments: segments,
+        columnCount: ref.read(timelineArgsProvider).columnCount,
+        loadAssets: ref.read(timelineServiceProvider).fetchAssets,
+      );
+    } catch (_) {
+      offset = null;
+    }
+
+    void jump([int attempt = 0]) {
+      if (!mounted || generation != _anchorGeneration) {
+        return;
+      }
+      if (!_scrollController.hasClients && attempt < 10) {
+        // the list attaches once the new segments are built
+        WidgetsBinding.instance.addPostFrameCallback((_) => jump(attempt + 1));
+        WidgetsBinding.instance.ensureVisualUpdate();
+        return;
+      }
+      if (offset != null && _scrollController.hasClients) {
+        final position = _scrollController.position;
+        _scrollController.jumpTo((_segmentsLeadingExtent + offset).clamp(0.0, position.maxScrollExtent));
+      }
+      setState(() => _isRestoringAnchor = false);
+    }
+
+    if (!mounted || generation != _anchorGeneration) {
+      return;
+    }
+    // one frame after layout, so the new extents are known
+    WidgetsBinding.instance.addPostFrameCallback((_) => jump());
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
@@ -424,6 +533,7 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
             body: asyncSegments.widgetWhen(
               onLoading: widget.loadingWidget != null ? () => widget.loadingWidget! : null,
               onData: (segments) {
+                _displayedSegments = segments;
                 final childCount = (segments.lastOrNull?.lastIndex ?? -1) + 1;
                 final systemUiOverScrubber = _systemUiOverScrubber(context, systemOcclusions, maxHeight);
                 final topPadding = math.max(
@@ -499,7 +609,8 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
                         children: [
                           NotificationListener<ScrollNotification>(
                             onNotification: _onScrollVelocityNotification,
-                            child: timeline,
+                            // always wrapped, so toggling the opacity never remounts the scroll view
+                            child: Opacity(opacity: _isRestoringAnchor ? 0 : 1, child: timeline),
                           ),
                           if (isBottomWidgetVisible)
                             Positioned(

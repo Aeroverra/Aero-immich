@@ -3,7 +3,7 @@ import { ShallowDehydrateObject } from 'kysely';
 import z from 'zod';
 import { AlbumUser, AuthSharedLink } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
-import { BulkIdErrorReasonSchema } from 'src/dtos/asset-ids.response.dto.js';
+import { BulkIdErrorReasonSchema, BulkIdsSchema } from 'src/dtos/asset-ids.response.dto.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { UserResponseSchema, mapUser } from 'src/dtos/user.dto.js';
@@ -91,6 +91,7 @@ export const AlbumResponseSchema = z
     isPinned: z.boolean().describe('Is album pinned'),
     order: AssetOrderSchema.optional(),
     contributorCounts: z.array(ContributorCountResponseSchema).optional(),
+    isPrivate: z.boolean().describe('Album contains at least one private asset'),
   })
   .meta({ id: 'AlbumResponseDto' });
 
@@ -109,6 +110,10 @@ export class AlbumUserParamDto extends createZodDto({
 
 export class AddUsersDto extends createZodDto({
   albumUsers: z.array(AlbumUserAddSchema).min(1).describe('Album users to add'),
+  confirmPrivate: z
+    .boolean()
+    .optional()
+    .describe('Required to be true when the album contains private assets, acknowledging they will be shared'),
 }) {}
 
 export class AlbumUserCreateDto extends createZodDto(AlbumUserCreateSchema) {}
@@ -127,11 +132,32 @@ export class CreateAlbumDto extends createZodDto({
     ),
   albumUsers: z.array(AlbumUserCreateSchema).optional().describe('Album users'),
   assetIds: z.array(z.uuidv4()).optional().describe('Initial asset IDs'),
+  confirmPrivate: z
+    .boolean()
+    .optional()
+    .describe(
+      'Required to be true when the album is created with other users and contains private assets, acknowledging they will be shared',
+    ),
 }) {}
+
+export class AlbumAddAssetsDto extends createZodDto(
+  BulkIdsSchema.extend({
+    confirmPrivate: z
+      .boolean()
+      .optional()
+      .describe(
+        'Required to be true when private assets are added to a shared album, acknowledging they will be shared',
+      ),
+  }).meta({ id: 'AlbumAddAssetsDto' }),
+) {}
 
 export class AlbumsAddAssetsDto extends createZodDto({
   albumIds: z.array(z.uuidv4()).describe('Album IDs'),
   assetIds: z.array(z.uuidv4()).describe('Asset IDs'),
+  confirmPrivate: z
+    .boolean()
+    .optional()
+    .describe('Required to be true when private assets are added to a shared album, acknowledging they will be shared'),
 }) {}
 
 export class AlbumsAddAssetsResponseDto extends createZodDto({
@@ -196,6 +222,7 @@ export type MapAlbumDto = {
   isActivityEnabled: boolean;
   isPinned: boolean;
   order: AssetOrder;
+  isPrivate: boolean;
 };
 
 export const mapAlbum = (entity: MaybeDehydrated<MapAlbumDto>, { auth }: { auth?: AuthDto } = {}): AlbumResponseDto => {
@@ -239,5 +266,6 @@ export const mapAlbum = (entity: MaybeDehydrated<MapAlbumDto>, { auth }: { auth?
     isActivityEnabled: entity.isActivityEnabled,
     isPinned: entity.isPinned,
     order: entity.order,
+    isPrivate: entity.isPrivate,
   };
 };
