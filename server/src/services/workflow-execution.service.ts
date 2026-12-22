@@ -30,12 +30,16 @@ import {
   WorkflowType,
 } from 'src/enum.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { WorkflowRepository } from 'src/repositories/workflow.repository.js';
+import type {
+  WorkflowAssetPeopleUpdate,
+  WorkflowPerson,
+  WorkflowRepository,
+} from 'src/repositories/workflow.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { TagService } from 'src/services/tag.service.js';
-import type { JobOf } from 'src/types.js';
+import type { JobItem, JobOf } from 'src/types.js';
 import { batched, handlePromiseError } from 'src/utils/misc.js';
 import { isAllowedHost } from 'src/utils/workflow.js';
 
@@ -61,7 +65,7 @@ const RUN_BATCH_SIZE = 500;
 const PREVIEW_TIME_LIMIT_MS = 15_000;
 /** how often face and person changes are looked up for the AssetPeopleChanged trigger */
 const PEOPLE_CHANGE_CRON = '*/15 * * * * *';
-/** how many changed assets are queued at once */
+/** of how many changed assets the people are compared and stored at once */
 const PEOPLE_CHANGE_BATCH_SIZE = 1000;
 /**
 how many looks back the changes are read again: a statement that was still running during a look (a merge of people
@@ -79,6 +83,8 @@ export class WorkflowExecutionService extends BaseService {
   private peopleChangeCheckpoints?: string[];
   /** the newest change and the number of changes of the assets of the last look, which the next one reads again */
   private peopleChangesSeen = new Map<string, string>();
+  /** no workflow listened at the last look, and that is stored */
+  private isPeopleChangeIdle = false;
   private isCheckingPeopleChanges = false;
 
   @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.PluginSync, workers: [ImmichWorker.Microservices] })
@@ -425,10 +431,13 @@ export class WorkflowExecutionService extends BaseService {
   }
 
   /**
-  Queues the AssetPeopleChanged workflows for the assets whose faces or people changed since the last look. Every way
+  Queues the AssetPeopleChanged workflows for the assets that got a person or lost one since the last look. Every way
   a person gets into or out of an asset (face recognition, the people and face endpoints, merges, imports) ends in
   asset_face, asset_face_audit or person_audit rows with time ordered ids, so those are read instead of hooking each
-  of them. A workflow run reads the people of the asset as they are by then, so running twice for an asset is harmless.
+  of them. They only tell where to look: a face without a person, a second face of someone or a tag change touch the
+  same rows. The people of each of those assets are compared with the people its workflows last heard about
+  (workflow_asset_person), and only an asset with someone added or removed gets a run, which is told who. That also
+  keeps a workflow that tags from starting itself again.
   */
   async handlePeopleChanges() {
     if (this.isCheckingPeopleChanges) {
@@ -439,17 +448,21 @@ export class WorkflowExecutionService extends BaseService {
     try {
       const workflows = await this.workflowRepository.getEnabledByTrigger(WorkflowTrigger.AssetPeopleChanged);
       if (workflows.length === 0) {
-        // the checkpoints stay, so a workflow that is enabled again catches up with what changed meanwhile
+        await this.pausePeopleChanges();
         return;
       }
 
+      this.isPeopleChangeIdle = false;
       const untilId = await this.workflowRepository.getPeopleChangeCheckpoint();
       if (!this.peopleChangeCheckpoints) {
         const state = await this.systemMetadataRepository.get(SystemMetadataKey.WorkflowPeopleChangeState);
-        if (!state?.checkpoint) {
-          // the first workflow with the trigger ever: changes made before it existed are not its business
+        if (!state?.checkpoint || state.idle) {
+          // the first workflow with the trigger, or the first one after a time without: the changes made meanwhile
+          // were not followed and are not its business, so it starts from the people that are in the assets now
+          await this.workflowRepository.resetAssetPeople();
           await this.systemMetadataRepository.set(SystemMetadataKey.WorkflowPeopleChangeState, { checkpoint: untilId });
           this.peopleChangeCheckpoints = [untilId];
+          this.peopleChangesSeen = new Map();
           return;
         }
 
@@ -462,33 +475,62 @@ export class WorkflowExecutionService extends BaseService {
         workflowIds.set(ownerId, [...(workflowIds.get(ownerId) ?? []), id]);
       }
 
+      // the assets of every user are looked at, also of the ones without such a workflow: the stored people have to
+      // stay true for the day they make one
       const [afterId] = this.peopleChangeCheckpoints;
-      const changes = await this.workflowRepository.getAssetsWithPeopleChanges({
-        afterId,
-        untilId,
-        ownerIds: workflowIds.keys().toArray(),
-      });
+      const changes = await this.workflowRepository.getAssetsWithPeopleChanges({ afterId, untilId });
 
       const seen = new Map<string, string>();
-      const assets: Array<{ assetId: string; ownerId: string }> = [];
-      for (const { assetId, ownerId, lastChangeId, changes: count } of changes) {
+      const assetIds: string[] = [];
+      for (const { assetId, lastChangeId, changes: count } of changes) {
         const signature = `${lastChangeId}:${count}`;
         seen.set(assetId, signature);
-        // an earlier look already queued the asset for exactly these changes
+        // an earlier look already compared the people of the asset after exactly these changes
         if (this.peopleChangesSeen.get(assetId) !== signature) {
-          assets.push({ assetId, ownerId });
+          assetIds.push(assetId);
         }
       }
 
-      for (let i = 0; i < assets.length; i += PEOPLE_CHANGE_BATCH_SIZE) {
-        await this.jobRepository.queueAll(
-          assets.slice(i, i + PEOPLE_CHANGE_BATCH_SIZE).flatMap(({ assetId, ownerId }) =>
-            (workflowIds.get(ownerId) ?? []).map((workflowId) => ({
-              name: JobName.WorkflowAssetTrigger,
-              data: { workflowId, assetId, trigger: WorkflowTrigger.AssetPeopleChanged },
-            })),
-          ),
+      let queued = 0;
+      for (let i = 0; i < assetIds.length; i += PEOPLE_CHANGE_BATCH_SIZE) {
+        const assets = await this.workflowRepository.getAssetPeopleChanges(
+          assetIds.slice(i, i + PEOPLE_CHANGE_BATCH_SIZE),
         );
+        const jobs: JobItem[] = [];
+        const updates: WorkflowAssetPeopleUpdate[] = [];
+        for (const { assetId, ownerId, isActive, people, previous } of assets) {
+          const before = new Map(previous.map((person) => [person.id, person]));
+          const now = new Set(people.map(({ id }) => id));
+          const peopleAdded = people.filter(({ id }) => !before.has(id));
+          const peopleRemoved = previous.filter(({ id }) => !now.has(id)).map(({ id, name }) => ({ id, name }));
+          // a new name is stored without telling anyone: the people of the asset are the same
+          const renamed = people.filter(({ id, name }) => before.has(id) && before.get(id)!.storedName !== name);
+          if (peopleAdded.length + peopleRemoved.length + renamed.length === 0) {
+            continue;
+          }
+
+          updates.push({ assetId, upsert: [...peopleAdded, ...renamed], remove: peopleRemoved.map(({ id }) => id) });
+
+          // what changes in the trash or in a hidden asset is stored, and is no news when the asset comes back
+          if (!isActive || peopleAdded.length + peopleRemoved.length === 0) {
+            continue;
+          }
+
+          for (const workflowId of workflowIds.get(ownerId) ?? []) {
+            jobs.push({
+              name: JobName.WorkflowAssetTrigger,
+              data: { workflowId, assetId, trigger: WorkflowTrigger.AssetPeopleChanged, peopleAdded, peopleRemoved },
+            });
+          }
+        }
+
+        // queued before the people are stored: when the server stops in between, the next look finds the same
+        // changes and queues them again, instead of never telling the workflows
+        if (jobs.length > 0) {
+          await this.jobRepository.queueAll(jobs);
+        }
+        await this.workflowRepository.updateAssetPeople(updates);
+        queued += jobs.length;
       }
 
       this.peopleChangesSeen = seen;
@@ -497,16 +539,51 @@ export class WorkflowExecutionService extends BaseService {
         this.peopleChangeCheckpoints.shift();
       }
 
-      if (assets.length > 0) {
+      if (assetIds.length > 0) {
         // where the next look starts, also after a restart; without changes there is nothing new to remember
         await this.systemMetadataRepository.set(SystemMetadataKey.WorkflowPeopleChangeState, {
           checkpoint: this.peopleChangeCheckpoints[0],
         });
-        this.logger.debug(`People changed in ${assets.length} asset(s), queued their workflows`);
+      }
+
+      if (queued > 0) {
+        this.logger.debug(`People changed in assets, queued ${queued} workflow run(s)`);
       }
     } finally {
       this.isCheckingPeopleChanges = false;
     }
+  }
+
+  /** without a workflow that listens the people changes are not followed; that is stored, so the next one starts fresh */
+  private async pausePeopleChanges() {
+    if (this.isPeopleChangeIdle) {
+      return;
+    }
+
+    const state = await this.systemMetadataRepository.get(SystemMetadataKey.WorkflowPeopleChangeState);
+    if (!state?.idle) {
+      await this.systemMetadataRepository.set(SystemMetadataKey.WorkflowPeopleChangeState, { ...state, idle: true });
+    }
+
+    this.isPeopleChangeIdle = true;
+    this.peopleChangeCheckpoints = undefined;
+    this.peopleChangesSeen = new Map();
+  }
+
+  /**
+  An AssetPeopleChanged workflow is told who was added to the asset and who was removed. A run that no people change
+  started (a manual run over existing assets, a preview) counts everyone in the asset as added.
+  */
+  private withPeopleChange<T extends { people: WorkflowPerson[] }>(
+    asset: T,
+    trigger: WorkflowTrigger,
+    change?: { peopleAdded?: WorkflowPerson[]; peopleRemoved?: WorkflowPerson[] },
+  ) {
+    if (trigger !== WorkflowTrigger.AssetPeopleChanged) {
+      return asset;
+    }
+
+    return { ...asset, peopleAdded: change?.peopleAdded ?? asset.people, peopleRemoved: change?.peopleRemoved ?? [] };
   }
 
   private async onAssetTrigger({ userId, assetId, trigger }: AssetTrigger) {
@@ -628,7 +705,7 @@ export class WorkflowExecutionService extends BaseService {
           type,
           config: step.config ?? {},
           workflow: { id: workflow.id, authToken: '', stepId: step.id },
-          data: { asset } as any,
+          data: { asset: this.withPeopleChange(asset, workflow.trigger) } as any,
         };
         const result = await this.pluginRepository.callMethod<WorkflowResponse<WorkflowType>>(
           { pluginKey: this.getPluginKey({ id: step.pluginId, hostFunctions: false }), methodName: step.methodName },
@@ -661,9 +738,17 @@ export class WorkflowExecutionService extends BaseService {
   }
 
   @OnJob({ name: JobName.WorkflowAssetTrigger, queue: QueueName.Workflow })
-  handleAssetTrigger({ workflowId, assetId, trigger, manualRunId }: JobOf<JobName.WorkflowAssetTrigger>) {
+  handleAssetTrigger({
+    workflowId,
+    assetId,
+    trigger,
+    manualRunId,
+    peopleAdded,
+    peopleRemoved,
+  }: JobOf<JobName.WorkflowAssetTrigger>) {
     return this.execute(workflowId, { manualRunId }, (type) => {
       const assetService = BaseService.create(AssetService, this);
+      const peopleChange = manualRunId ? undefined : { peopleAdded, peopleRemoved };
 
       switch (type) {
         case WorkflowType.AssetV1: {
@@ -671,7 +756,7 @@ export class WorkflowExecutionService extends BaseService {
             read: async () => {
               const asset = await this.workflowRepository.getForAssetV1(assetId, trigger);
               return {
-                data: { asset } as any,
+                data: { asset: this.withPeopleChange(asset, trigger, peopleChange) } as any,
                 authUserId: asset.ownerId,
                 entityId: asset.id,
               };
