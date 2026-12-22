@@ -10,6 +10,7 @@ import { CacheControl, ImmichWorker, Permission } from 'src/enum.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { VideoPacketInfo, VideoStreamInfo } from 'src/types.js';
+import { getEditRotation, getVideoDisplayRotation } from 'src/utils/editor.js';
 import { PendingEvents } from 'src/utils/event.js';
 import { ImmichFileResponse } from 'src/utils/file.js';
 import { getCodecString, getOutputSize } from 'src/utils/media.js';
@@ -59,6 +60,15 @@ export class HlsService extends BaseService {
     const asset = await this.videoStreamRepository.getForMainPlaylist(assetId);
     if (!asset) {
       throw new NotFoundException('Asset metadata is not yet ready for streaming');
+    }
+
+    // variants of a rotated video have the turned size
+    const rotation = getEditRotation(await this.assetEditRepository.getAll(assetId));
+    if (rotation !== 0) {
+      asset.videoStream = {
+        ...asset.videoStream,
+        rotation: getVideoDisplayRotation(asset.videoStream.rotation, rotation),
+      };
     }
 
     // Sharing the sessionId allows only one microservices worker to successfully insert to the session table.

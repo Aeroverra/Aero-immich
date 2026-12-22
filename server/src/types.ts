@@ -149,6 +149,8 @@ export interface HlsCommandOptions {
   timeBase: number;
   timeBaseNum: number;
   totalDuration: number;
+  /** overrides the rotation of the input (ffmpeg -display_rotation), for rotated videos */
+  displayRotation?: number;
 }
 
 export interface BitrateDistribution {
