@@ -12861,6 +12861,36 @@
           },
           {
             "deprecated": true,
+            "description": "Leave out assets that show any of these people",
+            "in": "query",
+            "name": "excludePersonIds",
+            "required": false,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          {
+            "deprecated": true,
             "description": "Leave out assets with any of these tags or their child tags",
             "in": "query",
             "name": "excludeTagIds",
@@ -29230,6 +29260,31 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "excludePersonIds": {
+            "deprecated": true,
+            "description": "Leave out assets that show any of these people",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "excludeTagIds": {
             "deprecated": true,
             "description": "Leave out assets with any of these tags or their child tags",
@@ -32695,6 +32750,31 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "excludePersonIds": {
+            "deprecated": true,
+            "description": "Leave out assets that show any of these people",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "excludeTagIds": {
             "deprecated": true,
             "description": "Leave out assets with any of these tags or their child tags",
@@ -35252,6 +35332,31 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "excludePersonIds": {
+            "deprecated": true,
+            "description": "Leave out assets that show any of these people",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
           "excludeTagIds": {
             "deprecated": true,
             "description": "Leave out assets with any of these tags or their child tags",
@@ -36317,6 +36422,31 @@
           "excludeAlbumIds": {
             "deprecated": true,
             "description": "Leave out assets in any of these albums",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v1"
+              },
+              {
+                "state": "Stable",
+                "version": "v2"
+              },
+              {
+                "state": "Deprecated",
+                "version": "v3.2.0"
+              }
+            ],
+            "x-immich-state": "Deprecated"
+          },
+          "excludePersonIds": {
+            "deprecated": true,
+            "description": "Leave out assets that show any of these people",
             "items": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
