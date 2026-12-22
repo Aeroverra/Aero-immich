@@ -5,6 +5,7 @@
   import ButtonContextMenu from '#lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
   import GalleryViewer from '#lib/components/shared-components/gallery-viewer/GalleryViewer.svelte';
   import SearchBar from '#lib/components/shared-components/search-bar/SearchBar.svelte';
+  import { formatVideoLength } from '#lib/components/shared-components/search-bar/search-bar-utils.ts';
   import AssetSelectControlBar from '#lib/components/timeline/AssetSelectControlBar.svelte';
   import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAction.svelte';
   import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
@@ -194,6 +195,8 @@
       personIds: $t('people'),
       tagIds: $t('tags'),
       excludeTagIds: $t('search_exclude_tags'),
+      minDuration: $t('search_videos_at_least'),
+      maxDuration: $t('search_videos_at_most'),
       originalFileName: $t('file_name_text'),
       originalPath: $t('full_path_or_folder'),
       description: $t('description'),
@@ -301,6 +304,8 @@
                 {#await getTagNames(value) then tagNames}
                   {tagNames}
                 {/await}
+              {:else if (searchKey === 'minDuration' || searchKey === 'maxDuration') && typeof value === 'number'}
+                {formatVideoLength(value)}
               {:else if searchKey === 'rating'}
                 {$t('rating_count', { values: { count: value ?? 0 } })}
               {:else if value === null || value === ''}

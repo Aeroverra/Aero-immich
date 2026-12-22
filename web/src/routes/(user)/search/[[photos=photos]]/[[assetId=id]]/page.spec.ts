@@ -10,7 +10,7 @@ import type { MockRouter } from '#test/unit/mocks/router.ts';
 import { AssetVisibility, StackSource, type AssetResponseDto } from '@immich/sdk';
 import { Settings } from 'luxon';
 import { afterEach, beforeEach, describe, expect } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
 
@@ -61,6 +61,19 @@ test('leaves out the excluded tags and removing their chip keeps the included on
   expect(searchManager.filter.excludeTagIds.size).toBe(0);
   expect([...(searchManager.filter.tagIds ?? [])]).toEqual([holiday.id]);
   expect(app.search.tags.section().element().contains(document.activeElement)).toBe(true);
+});
+
+test('searches by video length and shows the bounds as lengths', async ({ router, render, settle, api }) => {
+  await router.goto(Route.search({ minDuration: 30_000, maxDuration: 300_000 }));
+
+  await render(Page, load);
+  await settle();
+
+  expect(api.searchAssets).toHaveBeenCalledWith({
+    body: expect.objectContaining({ minDuration: 30_000, maxDuration: 300_000 }),
+  });
+  await expect.element(page.getByText('0:30', { exact: true })).toBeVisible();
+  await expect.element(page.getByText('5:00', { exact: true })).toBeVisible();
 });
 
 test('untagged replaces the tags and toggling it off restores none', async ({ router, render, settle, app }) => {
