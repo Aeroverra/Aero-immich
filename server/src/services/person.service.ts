@@ -26,6 +26,7 @@ import {
   PersonSearchDto,
   PersonStatisticsResponseDto,
   PersonThumbnailDto,
+  PersonUnassignResponseDto,
   PersonUpdateDto,
   PersonUserRole,
   PersonUsersDeleteDto,
@@ -858,8 +859,13 @@ export class PersonService extends BaseService {
         ]);
 
         // compared as dates: the database writes its date in another format than the one the last run is stored in
-        if (state?.lastRun && latestFaceDate && new Date(state.lastRun) > new Date(latestFaceDate)) {
-          this.logger.debug('Skipping facial recognition nightly since no face has been added since the last run');
+        const lastRun = state?.lastRun ? new Date(state.lastRun) : undefined;
+        const hasUnassignedFaces =
+          !!lastRun && !!state?.facesUnassignedAt && new Date(state.facesUnassignedAt) >= lastRun;
+        if (lastRun && latestFaceDate && lastRun > new Date(latestFaceDate) && !hasUnassignedFaces) {
+          this.logger.debug(
+            'Skipping facial recognition nightly since no face has been added or unassigned since the last run',
+          );
           return JobStatus.Skipped;
         }
       }
@@ -892,7 +898,9 @@ export class PersonService extends BaseService {
         );
       }
 
-      await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { lastRun });
+      // faces can be unassigned while this one queues, so that date is read again and kept
+      const state = await this.systemMetadataRepository.get(SystemMetadataKey.FacialRecognitionState);
+      await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { ...state, lastRun });
 
       return JobStatus.Success;
     });
@@ -1415,6 +1423,66 @@ export class PersonService extends BaseService {
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.faces()] });
 
     return results;
+  }
+
+  /**
+  Takes a person off assets without deleting the faces: their faces there (in the picture and in video frames) lose
+  the person and wait for the next facial recognition run, their whole-asset marks are deleted. Nothing is remembered
+  about who the faces were, so recognition may match them to the same person again. A person left without any face on
+  any asset of their owner is deleted. Only the caller's own assets and the caller's own person are changed.
+  */
+  async unassignFaces(auth: AuthDto, personGroupId: string, { ids }: BulkIdsDto): Promise<PersonUnassignResponseDto> {
+    const ownerId = auth.user.id;
+    await this.requirePersonAccess({ auth, permission: Permission.PersonUpdate, ids: [{ personGroupId, ownerId }] });
+    const person = await this.findOrFail(auth, personGroupId);
+
+    const allowedIds = await this.checkAccess({ auth, permission: Permission.AssetUpdate, ids });
+    const faces =
+      allowedIds.size === 0
+        ? []
+        : await this.personRepository.unassignPersonFaces({ ownerId, personGroupId }, [...allowedIds]);
+
+    const pending = new Set(faces.map(({ assetId }) => assetId));
+    const results = ids.map((id): BulkIdResponseDto => {
+      if (!allowedIds.has(id)) {
+        return { id, success: false, error: BulkIdErrorReason.NO_PERMISSION };
+      }
+      return pending.delete(id) ? { id, success: true } : { id, success: false, error: BulkIdErrorReason.NOT_FOUND };
+    });
+
+    if (faces.length === 0) {
+      return { results, personDeleted: false, unmatchableFaces: 0 };
+    }
+
+    const located = faces.filter(({ isWholeAsset }) => !isWholeAsset);
+    const unmatchableFaces = located.filter(({ sourceType }) => sourceType !== SourceType.MachineLearning).length;
+    if (located.length > unmatchableFaces) {
+      // the nightly run is skipped while there is nothing new, and these faces are not new
+      const state = await this.systemMetadataRepository.get(SystemMetadataKey.FacialRecognitionState);
+      await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, {
+        ...state,
+        facesUnassignedAt: new Date().toISOString(),
+      });
+    }
+
+    const personDeleted = !(await this.personRepository.hasFaces({ ownerId, personGroupId }));
+    if (personDeleted) {
+      // faces hidden by an edit of their asset do not keep a person, and must not come back pointing at a deleted one
+      await this.personRepository.unassignPersonFaces({ ownerId, personGroupId });
+      await this.deleteAll(auth, { ids: [personGroupId] });
+    } else {
+      if (person.faceAssetId && faces.some(({ id }) => id === person.faceAssetId)) {
+        await this.createNewFeaturePhoto([person]);
+      }
+
+      this.resourceRepository.send({
+        userIds: await this.getOwnerIds([personGroupId]),
+        changed: [Resource.person({ id: personGroupId })],
+      });
+    }
+    this.resourceRepository.send({ userIds: [ownerId], changed: [Resource.faces()] });
+
+    return { results, personDeleted, unmatchableFaces };
   }
 
   async getAssetCounts(auth: AuthDto, { assetIds }: PersonAssetCountsDto): Promise<PersonAssetCountResponseDto[]> {

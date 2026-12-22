@@ -14,6 +14,7 @@ import {
   reassignFaces,
   removePersonFromAssets,
   removeUsersFromPeople,
+  unassignFaces,
   updatePeople,
   updatePerson,
   upsertPeopleUsers,
@@ -131,25 +132,104 @@ export const getPersonAssetCountsQuery = (assetIds: string[]) =>
     gcTime: 0,
   });
 
-/** Adds and takes off people on the assets, one request per person; the results of each side */
+/** a person can be on tens of thousands of assets, so they are unassigned a part at a time */
+const UNASSIGN_BATCH_SIZE = 1000;
+
+type UnassignFacesOptions = {
+  id: string;
+  assetIds: string[];
+  /** how many of the assets are done, after each part */
+  onProgress?: (count: number) => void;
+  /** asked before each part */
+  isStopped?: () => boolean;
+};
+
+/** Takes a person off their faces on the assets. What was done before a part failed is returned along with the error. */
+const unassignFacesInBatches = async ({ id, assetIds, onProgress, isStopped }: UnassignFacesOptions) => {
+  const result = {
+    assetIds: [] as string[],
+    results: [] as BulkIdResponseDto[],
+    personDeleted: false,
+    unmatchableFaces: 0,
+    error: undefined as unknown,
+  };
+
+  try {
+    for (let start = 0; start < assetIds.length && !result.personDeleted && !isStopped?.();) {
+      const ids = assetIds.slice(start, start + UNASSIGN_BATCH_SIZE);
+      const { results, personDeleted, unmatchableFaces } = await unassignFaces({ id, bulkIdsDto: { ids } });
+      result.results.push(...results);
+      result.assetIds.push(...results.filter(({ success }) => success).map(({ id }) => id));
+      result.personDeleted = personDeleted;
+      result.unmatchableFaces += unmatchableFaces;
+      start += ids.length;
+      onProgress?.(start);
+    }
+  } catch (error) {
+    result.error = error;
+  }
+
+  if (result.assetIds.length > 0) {
+    eventManager.emit('AssetsPeopleUpdate', result.assetIds);
+    eventManager.emit('PersonUnassign', { id, assetIds: result.assetIds, personDeleted: result.personDeleted });
+  }
+  return result;
+};
+
+/** a deleted person is left alone: it can still be on the page, and asking for it again would fail */
+const invalidatePeopleExcept = (deletedIds: string[]) =>
+  Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: QueryKeys.people(),
+      predicate: ({ queryKey }) => !deletedIds.includes(queryKey[1] as string),
+    }),
+    queryClient.invalidateQueries({ queryKey: QueryKeys.faces() }),
+  ]);
+
+export const unassignFacesMutation = () =>
+  asMutation(unassignFacesInBatches, {
+    onSettled: (result, _error, [{ id }]) => invalidatePeopleExcept(result?.personDeleted ? [id] : []),
+  });
+
+/**
+Adds and takes off people on the assets, one request per person; the results of each side. A removal leaves the faces
+found in the picture alone, unless they are to be unassigned too.
+*/
 const updateAssetPeople = async ({
   assetIds,
   addIds,
   removeIds,
+  unassign = false,
 }: {
   assetIds: string[];
   addIds: string[];
   removeIds: string[];
+  unassign?: boolean;
 }) => {
   const added: BulkIdResponseDto[] = [];
   for (const id of addIds) {
     added.push(...(await addPersonToAssets({ id, bulkIdsDto: { ids: assetIds } })));
   }
   const removed: BulkIdResponseDto[] = [];
+  const deletedIds: string[] = [];
+  let unmatchableFaces = 0;
   for (const id of removeIds) {
-    removed.push(...(await removePersonFromAssets({ id, bulkIdsDto: { ids: assetIds } })));
+    if (!unassign) {
+      removed.push(...(await removePersonFromAssets({ id, bulkIdsDto: { ids: assetIds } })));
+      continue;
+    }
+
+    const result = await unassignFacesInBatches({ id, assetIds });
+    if (result.error) {
+      throw result.error;
+    }
+    removed.push(...result.results);
+    unmatchableFaces += result.unmatchableFaces;
+    if (result.personDeleted) {
+      deletedIds.push(id);
+    }
   }
-  return { added, removed };
+  return { added, removed, deletedIds, unmatchableFaces };
 };
 
 export const updateAssetPeopleMutation = () =>
@@ -160,5 +240,5 @@ export const updateAssetPeopleMutation = () =>
         eventManager.emit('AssetsPeopleUpdate', [...changedIds]);
       }
     },
-    onSettled: () => Promise.all([invalidatePeople(), queryClient.invalidateQueries({ queryKey: QueryKeys.faces() })]),
+    onSettled: (result) => invalidatePeopleExcept(result?.deletedIds ?? []),
   });

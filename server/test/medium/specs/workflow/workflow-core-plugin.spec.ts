@@ -2722,6 +2722,32 @@ describe('core plugin', () => {
       }
     });
 
+    it('should say once that a person was unassigned, also when it is deleted with its last face', async () => {
+      const { user, asset1, asset2, runs, settle } = await setupPeopleTrigger();
+      const person = await newPersonIn(user.id, [asset1.id, asset1.id, asset2.id], 'Laura');
+      await settle();
+      const repository = ctx.get(PersonRepository);
+      const owner = { ownerId: user.id, personGroupId: person.id };
+      const peopleRemoved = [{ id: person.id, name: 'Laura' }];
+
+      let checkpoint = await newCheckpoint();
+      await repository.unassignPersonFaces(owner, [asset1.id]);
+      const partial = await runs(checkpoint);
+      expect(partial).toHaveLength(1);
+      expect(partial[0]).toMatchObject({ assetId: asset1.id, peopleAdded: [], peopleRemoved });
+
+      checkpoint = await newCheckpoint();
+      await repository.unassignPersonFaces(owner, [asset2.id]);
+      await expect(repository.hasFaces(owner)).resolves.toBe(false);
+      await repository.delete([person.id], user.id);
+      await repository.deleteEmptyGroups();
+      const full = await runs(checkpoint);
+      expect(full).toHaveLength(1);
+      expect(full[0]).toMatchObject({ assetId: asset2.id, peopleAdded: [], peopleRemoved });
+
+      await expect(runs(checkpoint)).resolves.toEqual([]);
+    });
+
     it('should not run when a person is hidden or renamed, and remember the new name', async () => {
       const { user, asset1, runs, settle } = await setupPeopleTrigger();
       const person = await newPersonIn(user.id, [asset1.id], 'Lara');

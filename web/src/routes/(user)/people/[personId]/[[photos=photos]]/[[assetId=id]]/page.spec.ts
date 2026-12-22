@@ -1,6 +1,8 @@
+import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
 import { queryClient } from '#lib/queries/client.ts';
 import { getPersonQuery } from '#lib/queries/person.query.ts';
 import { Route } from '#lib/route.ts';
+import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
 import type { MockData } from '#test/common/data.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
@@ -8,7 +10,7 @@ import type { Mock } from '#test/unit/mocks/mock.ts';
 import type { MockRouter } from '#test/unit/mocks/router.ts';
 import { PersonUserRole, type PersonResponseDto } from '@immich/sdk';
 import { expect, onTestFinished } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
 
@@ -303,6 +305,67 @@ test('reassigns selected assets to an existing person', async ({ data, router, r
   });
   expect(api.createPerson).not.toHaveBeenCalled();
   expect(api.getPersonStatistics.calls).toHaveLength(2);
+});
+
+test('unassigning everything deletes the person and goes back to the people', async ({
+  data,
+  router,
+  render,
+  settle,
+  api,
+  app,
+}) => {
+  const person = factory.person({ name: 'Alice' });
+  const assets = [factory.personAsset(person), factory.personAsset(person)];
+  data.addAssets(assets);
+  api.on({
+    unassignFaces: ({ body }) => ({
+      json: { results: body.ids.map((id) => ({ id, success: true })), personDeleted: true, unmatchableFaces: 0 },
+    }),
+  });
+  await showPerson({ data, router, render, settle }, person);
+
+  await app.gallery.selectAll();
+  await app.person.selectionMenuButton.click();
+  await app.person.menuItem('unassign_faces').click();
+  await expect.element(page.getByRole('dialog').getByText('unassign_faces_deletes_named_person')).toBeVisible();
+  expect(api.unassignFaces).not.toHaveBeenCalled();
+  await app.dialogButton('unassign_faces').click();
+  await settle();
+
+  expect(api.unassignFaces.calls).toHaveLength(1);
+  expect(api.unassignFaces).toHaveBeenCalledWith({
+    params: { id: person.id },
+    body: { ids: expect.toSatisfy((ids: string[]) => assets.every(({ id }) => ids.includes(id))) },
+  });
+  expect(router.url.pathname).toBe('/people');
+});
+
+test('unassigning some items stays on the page', async ({ data, router, render, settle, api, app }) => {
+  const person = factory.person({ name: 'Alice' });
+  const [first, second] = [factory.personAsset(person), factory.personAsset(person)];
+  data.addAssets([first, second]);
+  api.on({
+    unassignFaces: ({ body }) => ({
+      json: { results: body.ids.map((id) => ({ id, success: true })), personDeleted: false, unmatchableFaces: 0 },
+    }),
+  });
+  await showPerson({ data, router, render, settle }, person);
+
+  assetMultiSelectManager.selectAsset(toTimelineAsset(first));
+  await app.person.selectionMenuButton.click();
+  await app.person.menuItem('unassign_faces').click();
+  await expect.element(page.getByRole('dialog').getByText('unassign_faces_last_hint')).toBeVisible();
+  await expect
+    .element(page.getByRole('dialog').getByText('unassign_faces_deletes_named_person'))
+    .not.toBeInTheDocument();
+  await app.dialogButton('unassign_faces').click();
+  await settle();
+
+  expect(api.unassignFaces).toHaveBeenCalledWith({ params: { id: person.id }, body: { ids: [first.id] } });
+  expect(router.url.pathname).toBe(`/people/${person.id}`);
+  expect(assetMultiSelectManager.selectionActive).toBe(false);
+  expect(api.getPersonStatistics.calls.length).toBeGreaterThan(1);
 });
 
 test('grants a cluster group user access', async ({ data, router, render, settle, api, app }) => {

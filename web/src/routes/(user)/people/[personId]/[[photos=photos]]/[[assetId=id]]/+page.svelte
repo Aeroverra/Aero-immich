@@ -24,13 +24,16 @@
   import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
   import PersonEditModal from '#lib/modals/PersonEditModal.svelte';
   import PersonMergeSuggestionModal from '#lib/modals/PersonMergeSuggestionModal.svelte';
+  import PersonUnassignFacesModal from '#lib/modals/PersonUnassignFacesModal.svelte';
   import { createPreloadedQuery, createQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
   import { getPersonSuggestionStatisticsQuery } from '#lib/queries/person-suggestion.query.ts';
   import { getPersonQuery, getPersonStatisticsQuery, updatePersonMutation } from '#lib/queries/person.query.ts';
+  import { QueryKeys } from '#lib/queries/query-keys.ts';
   import { searchPersonQuery } from '#lib/queries/search.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
   import { getPersonActions } from '#lib/services/person.service.ts';
+  import { resolveStackSelection } from '#lib/services/stack-selection.service.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { withUpdateStrategy } from '#lib/utils/person.ts';
@@ -49,6 +52,7 @@
   import {
     mdiAccountBoxOutline,
     mdiAccountMultipleCheckOutline,
+    mdiAccountOffOutline,
     mdiAccountQuestionOutline,
     mdiArrowLeft,
     mdiDotsVertical,
@@ -308,6 +312,45 @@
     await updateAssetCount();
   };
 
+  const handleUnassignFaces = async () => {
+    const isEverything = assetMultiSelectManager.assets.length >= timelineManager.assetCount;
+    // the faces on assets of a partner are theirs
+    const assetIds = await resolveStackSelection(assetMultiSelectManager.ownedAssets);
+    if (!assetIds) {
+      return;
+    }
+
+    if (await modalManager.show(PersonUnassignFacesModal, { person, assetIds, isEverything })) {
+      assetMultiSelectManager.clear();
+    }
+  };
+
+  const handlePersonUnassign = async ({
+    id,
+    assetIds,
+    personDeleted,
+  }: {
+    id: string;
+    assetIds: string[];
+    personDeleted: boolean;
+  }) => {
+    if (id !== person.id) {
+      return;
+    }
+
+    if (personDeleted) {
+      await goto(Route.people());
+      queryClient.removeQueries({ queryKey: QueryKeys.person({ id }) });
+      return;
+    }
+
+    timelineManager.removeAssets(assetIds);
+    for (const assetId of assetIds) {
+      assetMultiSelectManager.removeAssetFromMultiselectGroup(assetId);
+    }
+    await updateAssetCount();
+  };
+
   const { Edit, Favorite, Unfavorite, HidePerson, ShowPerson, Access } = $derived(
     getPersonActions($t, person, { onHide: () => void goto(previousRoute) }),
   );
@@ -333,6 +376,7 @@
 
 <OnEvents
   onPersonAssetDelete={handlePersonAssetDelete}
+  onPersonUnassign={handlePersonUnassign}
   onAssetsDelete={updateAssetCount}
   onAssetsRestore={updateAssetCount}
   onAssetsArchive={updateAssetCount}
@@ -519,6 +563,9 @@
           text={$t('fix_incorrect_match')}
           onClick={handleReassignAssets}
         />
+        {#if assetMultiSelectManager.ownedAssets.length > 0}
+          <MenuOption icon={mdiAccountOffOutline} text={$t('unassign_faces')} onClick={handleUnassignFaces} />
+        {/if}
         <ActionMenuItem action={Actions.ChangeDate} />
         <ActionMenuItem action={Actions.ChangeDescription} />
         <ActionMenuItem action={Actions.ChangeLocation} />

@@ -35,6 +35,46 @@ where
   and "asset_face"."sourceType" = $2
   and "user"."clusterGroupId" = $3
 
+-- PersonRepository.unassignPersonFaces
+begin
+delete from "asset_face"
+where
+  "asset_face"."personGroupId" = $1
+  and "asset_face"."ownerId" = $2
+  and "asset_face"."isWholeAsset" = $3
+  and "asset_face"."assetId" = any ($4::uuid[])
+returning
+  "asset_face"."id",
+  "asset_face"."assetId",
+  "asset_face"."sourceType",
+  "asset_face"."isWholeAsset"
+update "asset_face"
+set
+  "personGroupId" = $1
+where
+  "asset_face"."personGroupId" = $2
+  and "asset_face"."ownerId" = $3
+  and "asset_face"."assetId" = any ($4::uuid[])
+returning
+  "asset_face"."id",
+  "asset_face"."assetId",
+  "asset_face"."sourceType",
+  "asset_face"."isWholeAsset"
+commit
+
+-- PersonRepository.hasFaces
+select
+  "asset_face"."id"
+from
+  "asset_face"
+where
+  "asset_face"."personGroupId" = $1
+  and "asset_face"."ownerId" = $2
+  and "asset_face"."deletedAt" is null
+  and "asset_face"."isVisible" is true
+limit
+  $3
+
 -- PersonRepository.delete
 delete from "person"
 where

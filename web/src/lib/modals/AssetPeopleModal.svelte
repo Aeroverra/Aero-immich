@@ -16,7 +16,7 @@
     type PersonAssetCountResponseDto,
     type PersonResponseDto,
   } from '@immich/sdk';
-  import { FormModal, Icon, IconButton, Input, LoadingSpinner, Text, toastManager } from '@immich/ui';
+  import { Checkbox, FormModal, Icon, IconButton, Input, Label, LoadingSpinner, Text, toastManager } from '@immich/ui';
   import { mdiAccount, mdiAccountMultipleOutline, mdiCheck, mdiClose, mdiMagnify, mdiMinus, mdiPlus } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -36,6 +36,8 @@
   let counts = $state<Record<string, PersonAssetCountResponseDto>>({});
   let loading = $state(true);
   let searchName = $state('');
+  // whether a removal also takes the people off the faces found in the picture
+  let unassign = $state(false);
   const updatePeople = createMutation(updateAssetPeopleMutation);
   // the people to add to every asset (true) or to take off every asset (false)
   const changes = new SvelteMap<string, boolean>();
@@ -57,6 +59,9 @@
   );
   const added = $derived(people.filter(({ id }) => changes.get(id) === true));
   const removed = $derived(people.filter(({ id }) => changes.get(id) === false));
+  // on how many items the person has a face in the picture, which a removal leaves alone
+  const locatedCountOf = (personId: string) => countOf(personId) - (counts[personId]?.removableCount ?? 0);
+  const canUnassign = $derived(removed.some(({ id }) => locatedCountOf(id) > 0));
 
   onMount(async () => {
     try {
@@ -155,7 +160,14 @@
     const addedPeople = added;
     const removedPeople = removed;
     updatePeople.mutate(
-      [{ assetIds, addIds: addedPeople.map(({ id }) => id), removeIds: removedPeople.map(({ id }) => id) }],
+      [
+        {
+          assetIds,
+          addIds: addedPeople.map(({ id }) => id),
+          removeIds: removedPeople.map(({ id }) => id),
+          unassign: canUnassign && unassign,
+        },
+      ],
       {
         onSuccess: (results) => {
           const addedIds = idsWhere(results.added, ({ success }) => success);
@@ -177,6 +189,14 @@
           }
           if (keptIds.length > 0) {
             toastManager.info($t('people_kept_on_faces', { values: { count: keptIds.length } }));
+          }
+          for (const { id, name } of removedPeople) {
+            if (results.deletedIds.includes(id)) {
+              toastManager.info($t('unassigned_faces_person_deleted', { values: { name: name || null } }));
+            }
+          }
+          if (results.unmatchableFaces > 0) {
+            toastManager.info($t('unassigned_faces_unmatchable', { values: { count: results.unmatchableFaces } }));
           }
           if (changedCount === 0 && keptIds.length === 0) {
             toastManager.warning($t('people_nothing_changed'));
@@ -320,13 +340,25 @@
     {#if removed.length > 0}
       {@render changeChips(removed, 'people-changes-remove', $t('people_changes_remove'))}
       {#each removed as person (person.id)}
-        {const kept = $derived(countOf(person.id) - (counts[person.id]?.removableCount ?? 0))}
-        {#if kept > 0}
+        {const kept = $derived(locatedCountOf(person.id))}
+        {#if kept > 0 && !unassign}
           <Text size="tiny" color="muted">
             {$t('people_stay_on_faces', { values: { name: person.name || $t('unknown'), count: kept } })}
           </Text>
         {/if}
       {/each}
+      {#if canUnassign}
+        <div class="flex gap-2">
+          <Checkbox id="people-unassign" bind:checked={unassign} size="small" />
+          <div class="flex flex-col gap-1">
+            <Label label={$t('people_unassign_located_faces')} for="people-unassign" />
+            <Text size="tiny" color="muted">
+              {$t('unassign_faces_description')}
+              {$t('unassign_faces_last_hint')}
+            </Text>
+          </div>
+        </div>
+      {/if}
     {/if}
   </div>
 </FormModal>

@@ -12436,6 +12436,73 @@
         "x-immich-state": "Stable"
       }
     },
+    "/people/{id}/unassign": {
+      "put": {
+        "description": "Take a person off assets without deleting the faces. Every face of the person located on the assets, in the picture or in a frame of a video, stays without a person until facial recognition runs again; it may match them to the same person. Whole-asset marks of the person have no picture to recognize and are deleted. A person without any face left is deleted. Only assets owned by the caller are changed: others are reported as no_permission, assets without the person as not_found.",
+        "operationId": "unassignFaces",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonUnassignResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Unassign faces",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Beta",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "person.reassign",
+        "x-immich-state": "Beta"
+      }
+    },
     "/plugins": {
       "get": {
         "description": "Retrieve a list of plugins available to the authenticated user.",
@@ -32694,6 +32761,33 @@
           "hasNextPage",
           "suggestions",
           "total"
+        ],
+        "type": "object"
+      },
+      "PersonUnassignResponseDto": {
+        "properties": {
+          "personDeleted": {
+            "description": "Whether the person was deleted because they have no face left. When false after unassigning everything in view, the person still has faces on other assets (archived, locked, private or in the trash)",
+            "type": "boolean"
+          },
+          "results": {
+            "description": "The result for each asset",
+            "items": {
+              "$ref": "#/components/schemas/BulkIdResponseDto"
+            },
+            "type": "array"
+          },
+          "unmatchableFaces": {
+            "description": "How many of the unassigned faces were drawn by hand or read from file metadata. Facial recognition only matches faces it detected itself, so these stay without a person until they are assigned by hand",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "personDeleted",
+          "results",
+          "unmatchableFaces"
         ],
         "type": "object"
       },

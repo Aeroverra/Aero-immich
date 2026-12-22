@@ -2620,6 +2620,14 @@ export type PersonStatisticsResponseDto = {
     /** Number of assets */
     assets: number;
 };
+export type PersonUnassignResponseDto = {
+    /** Whether the person was deleted because they have no face left. When false after unassigning everything in view, the person still has faces on other assets (archived, locked, private or in the trash) */
+    personDeleted: boolean;
+    /** The result for each asset */
+    results: BulkIdResponseDto[];
+    /** How many of the unassigned faces were drawn by hand or read from file metadata. Facial recognition only matches faces it detected itself, so these stay without a person until they are assigned by hand */
+    unmatchableFaces: number;
+};
 export type PluginMethodResponseDto = {
     /** Description */
     description: string;
@@ -8255,6 +8263,22 @@ export function getPersonThumbnail({ assetId, id }: {
     }))}`, {
         ...opts
     }));
+}
+/**
+ * Unassign faces
+ */
+export function unassignFaces({ id, bulkIdsDto }: {
+    id: string;
+    bulkIdsDto: BulkIdsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PersonUnassignResponseDto;
+    }>(`/people/${encodeURIComponent(id)}/unassign`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: bulkIdsDto
+    })));
 }
 /**
  * List all plugins

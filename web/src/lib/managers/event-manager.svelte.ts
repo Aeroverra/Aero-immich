@@ -35,6 +35,8 @@ export type Events = {
   PersonThumbnailReady: [{ id: string }];
   PersonAssetDelete: [{ id: string; assetId: string }];
   AssetsPeopleUpdate: [string[]];
+  /** The person was taken off their faces on the assets, and deleted when no face was left */
+  PersonUnassign: [{ id: string; assetIds: string[]; personDeleted: boolean }];
 
   BackupUpload: [{ progress: number; isComplete: boolean }];
 
