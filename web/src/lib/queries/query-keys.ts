@@ -125,6 +125,7 @@ export const QueryKeys = {
   peopleUsers: (params: Parameters<typeof getUsersForPeople>[0]) => [...QueryKeys.people(), 'users', params],
   person: ({ id }: IdParams) => [...QueryKeys.people(), id],
   personStatistics: ({ id }: IdParams) => [...QueryKeys.person({ id }), 'statistics'],
+  personAssetCounts: (params: { assetIds: string[] }) => [...QueryKeys.people(), 'assets', 'counts', params],
 
   // plugins
   pluginMethods: (params: { trigger?: WorkflowTrigger }) => ['plugins', 'methods', params],

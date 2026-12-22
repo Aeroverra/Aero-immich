@@ -341,6 +341,7 @@ export type AssetFace = {
   assetVisibility: AssetVisibility;
   assetDeletedAt: Date | null;
   frameTimestamp: number | null;
+  isWholeAsset: boolean;
 };
 
 export type Plugin = Selectable<PluginTable>;
