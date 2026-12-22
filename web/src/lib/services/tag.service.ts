@@ -1,13 +1,20 @@
+import { rememberRecentTags } from '#lib/components/tags/tag-picker.svelte.ts';
+import { tagChangeConfirmationThreshold } from '#lib/constants.ts';
+import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
 import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
+import { viewManager } from '#lib/managers/view-manager.svelte.ts';
 import TagCreateModal from '#lib/modals/TagCreateModal.svelte';
 import TagEditModal from '#lib/modals/TagEditModal.svelte';
+import { getAssetInfoQuery } from '#lib/queries/asset.query.ts';
 import { executeMutation, queryClient } from '#lib/queries/client.ts';
 import { getCustomViewsQuery } from '#lib/queries/custom-view.query.ts';
-import { deleteTagMutation, updateTagPathMutation } from '#lib/queries/tag.query.ts';
+import { deleteTagMutation, updateAssetTagsMutation, updateTagPathMutation } from '#lib/queries/tag.query.ts';
 import { Route } from '#lib/route.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
 import type { TreeNode } from '#lib/utils/tree-utils.ts';
-import type { TagUpdateDto } from '@immich/sdk';
+import { getViewDeparture } from '#lib/utils/view-departures.ts';
+import type { TagResponseDto, TagUpdateDto } from '@immich/sdk';
 import { modalManager, toastManager, type ActionItem } from '@immich/ui';
 import { mdiPencil, mdiPlus, mdiTrashCanOutline } from '@mdi/js';
 import { type MessageFormatter } from 'svelte-i18n';
@@ -71,6 +78,98 @@ export const getTagActions = ($t: MessageFormatter, tag: TreeNode) => {
   return { Create, Update, Delete };
 };
 
+/** how many assets are looked up at once to find the ones a tag change took out of the view */
+const VIEW_CHECK_CONCURRENCY = 6;
+
+/** The assets of [assetIds] the session cannot read anymore, looked up one by one */
+const findUnreadableAssets = async (assetIds: string[]) => {
+  const unreadable: string[] = [];
+  const queue = [...assetIds];
+  const worker = async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) {
+      try {
+        await queryClient.query(getAssetInfoQuery({ id }));
+      } catch {
+        unreadable.push(id);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(VIEW_CHECK_CONCURRENCY, queue.length) }, worker));
+  return unreadable;
+};
+
+/**
+A tag change can take assets out of the view the session sees, like adding a tag the view excludes. Those assets
+leave the selection, and what is on screen reloads the way it does when the view changes, so they disappear from the
+page instead of staying behind as assets the server refuses to read.
+*/
+export const removeAssetsLeavingView = async (
+  assetIds: string[],
+  tags: TagResponseDto[],
+  changes: { addIds: string[]; removeIds: string[] },
+) => {
+  const departure = getViewDeparture(viewManager.active.view, tags, changes);
+  if (departure === 'none') {
+    return;
+  }
+
+  const changed = new Set(assetIds);
+  const selected = assetMultiSelectManager.assets.filter(({ id }) => changed.has(id)).map(({ id }) => id);
+  let leaving = departure === 'all' ? assetIds : [];
+  if (departure === 'unknown') {
+    try {
+      leaving = await findUnreadableAssets(selected);
+    } catch (error) {
+      console.warn('Could not check which assets left the view', error);
+    }
+  }
+  if (leaving.length === 0) {
+    return;
+  }
+
+  for (const id of leaving) {
+    assetMultiSelectManager.removeAssetFromMultiselectGroup(id);
+  }
+  privateModeManager.invalidate();
+};
+
+/**
+Adds the tags [addIds] to every asset of [assetIds] and takes the tags [removeIds] off every one of them: the save of
+the pinned tags in the selection bar, like the save of the tag dialog. [tags] are the tags of the user, to tell whether
+the change takes assets out of the view the session sees. Resolves to whether the tags were saved.
+*/
+export const handleTagAssetsChanges = async ({
+  assetIds,
+  addIds,
+  removeIds,
+  tags,
+}: {
+  assetIds: string[];
+  addIds: string[];
+  removeIds: string[];
+  tags: TagResponseDto[];
+}) => {
+  const $t = await getFormatter();
+  const result = await executeMutation(updateAssetTagsMutation, [{ assetIds, tagIds: addIds, untagIds: removeIds }], {
+    confirm:
+      assetIds.length > tagChangeConfirmationThreshold
+        ? { prompt: $t('modify_tags_confirmation', { values: { count: assetIds.length } }) }
+        : undefined,
+  });
+  if (!result) {
+    return false;
+  }
+
+  rememberRecentTags(addIds);
+  if (result.taggedCount) {
+    toastManager.primary($t('tagged_assets', { values: { count: result.taggedCount } }));
+  }
+  if (result.untaggedCount) {
+    toastManager.primary($t('removed_tagged_assets', { values: { count: result.untaggedCount } }));
+  }
+  await removeAssetsLeavingView(assetIds, tags, { addIds, removeIds });
+  return true;
+};
 /** The parts of a tag path the user typed, without stray slashes or spaces around them */
 export const parseTagPath = (path: string) =>
   path
