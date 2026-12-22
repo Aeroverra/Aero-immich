@@ -1,4 +1,5 @@
 import { eventManager } from '#lib/managers/event-manager.svelte.ts';
+import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
 import { getTimelineMonthByDate } from '#lib/managers/timeline-manager/internal/search-support.svelte.ts';
 import { websocketEvents } from '#lib/stores/websocket.ts';
 import { fromISODateTimeUTCToObject, fromTimelinePlainDateTime } from '#lib/utils/timeline-util.ts';
@@ -16,6 +17,7 @@ import { Settings } from 'luxon';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
 import { TimelineManager } from './timeline-manager.svelte';
+import type { TimelineMonth } from './timeline-month.svelte';
 import type { TimelineAsset } from './types';
 
 async function getAssets(timelineManager: TimelineManager) {
@@ -36,6 +38,7 @@ const toResponseDto = (...timelineAsset: TimelineAsset[]) => {
     isFavorite: [],
     isImage: [],
     isTrashed: [],
+    isPrivate: [],
     livePhotoVideoId: [],
     fileCreatedAt: [],
     localOffsetHours: [],
@@ -56,6 +59,7 @@ const toResponseDto = (...timelineAsset: TimelineAsset[]) => {
     bucketAssets.isFavorite.push(asset.isFavorite);
     bucketAssets.isImage.push(asset.isImage);
     bucketAssets.isTrashed.push(asset.isTrashed);
+    bucketAssets.isPrivate.push(asset.isPrivate);
     bucketAssets.livePhotoVideoId.push(asset.livePhotoVideoId!);
     bucketAssets.fileCreatedAt.push(fileCreatedAt);
     bucketAssets.ownerId.push(asset.ownerId);
@@ -67,6 +71,17 @@ const toResponseDto = (...timelineAsset: TimelineAsset[]) => {
 
   return bucketAssets;
 };
+
+// a class instance, so the manager's $state field does not wrap it in a proxy
+class FakeScrollable {
+  scrollTop = 0;
+  scrollTo({ top }: { top: number }) {
+    this.scrollTop = top;
+  }
+  scrollBy(_: number, y: number) {
+    this.scrollTop += y;
+  }
+}
 
 function deriveLocalDateTimeFromFileCreatedAt(arg: TimelineAsset): TimelineAsset {
   return {
@@ -590,6 +605,365 @@ describe('TimelineManager', () => {
 
       expect(timelineManager.assetCount).toEqual(1);
       expect(timelineManager.months[0].getFirstAsset().isFavorite).toEqual(true);
+    });
+  });
+
+  describe('private mode', () => {
+    let timelineManager: TimelineManager;
+
+    // the getTimeBuckets params of every request made after a given number of earlier requests
+    const timeBucketsParams = (api: Mock['api'], since: number) =>
+      api.getTimeBuckets.calls.slice(since).map(({ params }) => params);
+
+    beforeEach<Context>(async ({ api }) => {
+      privateModeManager.enabled = false;
+      timelineManager = new TimelineManager();
+      api.on({ getTimeBuckets: () => ({ json: [] }) });
+
+      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+      await timelineManager.updateOptions({ visibility: AssetVisibility.Timeline });
+    });
+
+    afterEach(() => {
+      privateModeManager.enabled = false;
+      timelineManager.destroy();
+    });
+
+    test('does not refetch through updateOptions when the options are unchanged', async ({ api }) => {
+      const since = api.getTimeBuckets.calls.length;
+
+      await timelineManager.updateOptions({ visibility: AssetVisibility.Timeline });
+
+      expect(timeBucketsParams(api, since)).toHaveLength(0);
+    });
+
+    test('refetches with the same options on reset', async ({ api }) => {
+      const since = api.getTimeBuckets.calls.length;
+
+      await timelineManager.reset();
+
+      const params = timeBucketsParams(api, since);
+      expect(params).toHaveLength(1);
+      expect(params[0]).toMatchObject({ visibility: AssetVisibility.Timeline });
+    });
+
+    test('resets when private mode changes', async ({ api }) => {
+      const reset = vi.spyOn(timelineManager, 'reset');
+      const since = api.getTimeBuckets.calls.length;
+
+      eventManager.emit('PrivateModeChange', true);
+
+      await vi.waitFor(() => expect(reset).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(timeBucketsParams(api, since).length).toBeGreaterThan(0));
+    });
+
+    test('drops private assets while the mode is off', () => {
+      const asset = deriveLocalDateTimeFromFileCreatedAt(
+        factory.timelineAsset({ isPrivate: true, visibility: AssetVisibility.Timeline }),
+      );
+
+      timelineManager.upsertAssets([asset]);
+
+      expect(timelineManager.isExcluded(asset)).toBe(true);
+      expect(timelineManager.assetCount).toEqual(0);
+    });
+
+    test('keeps private assets while the mode is on', () => {
+      privateModeManager.enabled = true;
+      const asset = deriveLocalDateTimeFromFileCreatedAt(
+        factory.timelineAsset({ isPrivate: true, visibility: AssetVisibility.Timeline }),
+      );
+
+      timelineManager.upsertAssets([asset]);
+
+      expect(timelineManager.isExcluded(asset)).toBe(false);
+      expect(timelineManager.assetCount).toEqual(1);
+    });
+
+    test('removes an asset that becomes private through an AssetUpdate event while the mode is off', () => {
+      const existing = deriveLocalDateTimeFromFileCreatedAt(
+        factory.timelineAsset({ isPrivate: false, visibility: AssetVisibility.Timeline }),
+      );
+      timelineManager.upsertAssets([existing]);
+      expect(timelineManager.assetCount).toEqual(1);
+
+      eventManager.emit(
+        'AssetUpdate',
+        factory.asset({
+          id: existing.id,
+          ownerId: existing.ownerId,
+          isPrivate: true,
+          isFavorite: existing.isFavorite,
+          isTrashed: existing.isTrashed,
+          visibility: existing.visibility,
+        }),
+      );
+
+      expect(timelineManager.assetCount).toEqual(0);
+    });
+
+    test('removes assets marked private through an AssetsUpdate event while the mode is off', () => {
+      const existing = deriveLocalDateTimeFromFileCreatedAt(
+        factory.timelineAsset({ isPrivate: false, visibility: AssetVisibility.Timeline }),
+      );
+      timelineManager.upsertAssets([existing]);
+
+      eventManager.emit('AssetsUpdate', { ids: [existing.id], isPrivate: true });
+
+      expect(timelineManager.assetCount).toEqual(0);
+    });
+
+    test('keeps assets marked private through an AssetsUpdate event while the mode is on', () => {
+      privateModeManager.enabled = true;
+      const existing = deriveLocalDateTimeFromFileCreatedAt(
+        factory.timelineAsset({ isPrivate: false, visibility: AssetVisibility.Timeline }),
+      );
+      timelineManager.upsertAssets([existing]);
+
+      eventManager.emit('AssetsUpdate', { ids: [existing.id], isPrivate: true });
+
+      expect(timelineManager.assetCount).toEqual(1);
+      expect(timelineManager.months[0].getFirstAsset().isPrivate).toBe(true);
+    });
+
+    test('only keeps private assets on a private-only timeline', async () => {
+      privateModeManager.enabled = true;
+      await timelineManager.updateOptions({ isPrivate: true });
+
+      const plain = deriveLocalDateTimeFromFileCreatedAt(factory.timelineAsset({ isPrivate: false }));
+      const secret = deriveLocalDateTimeFromFileCreatedAt(factory.timelineAsset({ isPrivate: true }));
+
+      expect(timelineManager.isExcluded(plain)).toBe(true);
+      expect(timelineManager.isExcluded(secret)).toBe(false);
+    });
+
+    test('does not reload a private-only timeline once the mode is off', async ({ api }) => {
+      privateModeManager.enabled = true;
+      await timelineManager.updateOptions({ isPrivate: true });
+      const since = api.getTimeBuckets.calls.length;
+
+      privateModeManager.enabled = false;
+      await timelineManager.reset();
+
+      expect(timeBucketsParams(api, since)).toHaveLength(0);
+    });
+
+    test('refetches on PrivateModeChange for every live instance', async ({ api }) => {
+      // e.g. the favorites page after navigating away from the photos page
+      const favorites = new TimelineManager();
+      await favorites.updateViewport({ width: 1588, height: 1000 });
+      await favorites.updateOptions({ isFavorite: true, withStacked: true });
+      const since = api.getTimeBuckets.calls.length;
+
+      eventManager.emit('PrivateModeChange', true);
+
+      // managers from other describes may still be subscribed, so only look for these two option sets
+      await vi.waitFor(() =>
+        expect(timeBucketsParams(api, since)).toContainEqual(
+          expect.objectContaining({ visibility: AssetVisibility.Timeline }),
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(timeBucketsParams(api, since)).toContainEqual(
+          expect.objectContaining({ isFavorite: true, withStacked: true }),
+        ),
+      );
+      favorites.destroy();
+    });
+
+    test('still refetches on a manager created before an older one was destroyed (page navigation)', async ({
+      api,
+    }) => {
+      // the new page's manager subscribes first, then the old page's manager is destroyed
+      const older = timelineManager;
+      const newer = new TimelineManager();
+      await newer.updateViewport({ width: 1588, height: 1000 });
+      await newer.updateOptions({ isFavorite: true });
+      older.destroy();
+      const since = api.getTimeBuckets.calls.length;
+
+      eventManager.emit('PrivateModeChange', false);
+
+      await vi.waitFor(() =>
+        expect(timeBucketsParams(api, since)).toContainEqual(expect.objectContaining({ isFavorite: true })),
+      );
+      expect(timeBucketsParams(api, since)).not.toContainEqual(
+        expect.objectContaining({ visibility: AssetVisibility.Timeline }),
+      );
+      newer.destroy();
+      timelineManager = new TimelineManager();
+    });
+
+    test('does not let months discarded by a reset shift the new layout', async ({ api }) => {
+      // the first bucket request (the only month, so it is in the viewport) stays in flight across the reset
+      let finishStaleLoad: (response: { json: TimeBucketAssetResponseDto }) => void = () => {};
+      let staleLoadPending = true;
+      api.on({
+        getTimeBuckets: () => ({ json: [{ count: 100, timeBucket: '2024-02-01T00:00:00.000Z' }] }),
+        getTimeBucket: () => {
+          if (staleLoadPending) {
+            staleLoadPending = false;
+            return new Promise<{ json: TimeBucketAssetResponseDto }>((resolve) => (finishStaleLoad = resolve));
+          }
+          return { json: toResponseDto() };
+        },
+      });
+      await timelineManager.reset();
+      const stale = getTimelineMonthByDate(timelineManager, { year: 2024, month: 2 })!;
+      expect(stale.loader?.loading).toBe(true);
+
+      await timelineManager.reset();
+
+      const fresh = getTimelineMonthByDate(timelineManager, { year: 2024, month: 2 })!;
+      expect(fresh).not.toBe(stale);
+      const freshTops = timelineManager.months.map((month) => month.top);
+
+      // the reset cancelled the stale load, and even a late layout of the stale month leaves the new months alone
+      expect(stale.loader?.loading).toBe(false);
+      finishStaleLoad({
+        json: toResponseDto(
+          ...factory
+            .many(100, () => factory.timelineAsset())
+            .map((asset) =>
+              deriveLocalDateTimeFromFileCreatedAt({
+                ...asset,
+                fileCreatedAt: fromISODateTimeUTCToObject('2024-02-01T00:00:00.000Z'),
+              }),
+            ),
+        ),
+      });
+      await tick();
+      stale.height += 5000;
+
+      expect(stale.isLoaded).toBe(false);
+      expect(timelineManager.months.map((month) => month.top)).toEqual(freshTops);
+    });
+
+    test('stays initialized across repeated resets', async ({ api }) => {
+      // the init task re-arms without releasing the websocket, so connect() used to throw on the second run
+      const since = api.getTimeBuckets.calls.length;
+
+      await timelineManager.reset();
+      await timelineManager.reset();
+
+      expect(timelineManager.initTask.executed).toBe(true);
+      expect(timelineManager.isInitialized).toBe(true);
+      expect(timeBucketsParams(api, since)).toHaveLength(2);
+    });
+  });
+
+  describe('scroll anchor across resets', () => {
+    let timelineManager: TimelineManager;
+    let hiddenAssetId: string | undefined;
+    const scrollable = new FakeScrollable();
+    const monthAssets = (count: number, timeBucket: string) =>
+      factory
+        .many(count, () => factory.timelineAsset())
+        .map((asset) =>
+          deriveLocalDateTimeFromFileCreatedAt({ ...asset, fileCreatedAt: fromISODateTimeUTCToObject(timeBucket) }),
+        );
+    const bucketAssets: Record<string, TimelineAsset[]> = {
+      '2024-03-01T00:00:00.000Z': monthAssets(1, '2024-03-01T00:00:00.000Z'),
+      '2024-02-01T00:00:00.000Z': monthAssets(100, '2024-02-01T00:00:00.000Z'),
+      '2024-01-01T00:00:00.000Z': monthAssets(3, '2024-01-01T00:00:00.000Z'),
+    };
+
+    // the first asset whose box crosses the viewport top, and how far below the viewport top it starts
+    const findAnchor = (month: TimelineMonth, viewportTop: number) => {
+      for (const asset of month.assetsIterator()) {
+        const position = month.findAssetAbsolutePosition(asset.id)!;
+        if (position.top + position.height > viewportTop) {
+          return { id: asset.id, offset: position.top - viewportTop };
+        }
+      }
+      throw new Error('no asset intersects the viewport top');
+    };
+
+    beforeEach<Context>(async ({ api }) => {
+      privateModeManager.enabled = false;
+      hiddenAssetId = undefined;
+      scrollable.scrollTop = 0;
+      timelineManager = new TimelineManager();
+      timelineManager.scrollableElement = scrollable as unknown as HTMLElement;
+      api.on({
+        getTimeBuckets: () => ({
+          json: [
+            { count: 1, timeBucket: '2024-03-01T00:00:00.000Z' },
+            { count: 100, timeBucket: '2024-02-01T00:00:00.000Z' },
+            { count: 3, timeBucket: '2024-01-01T00:00:00.000Z' },
+          ],
+        }),
+        getTimeBucket: ({ params }) => ({
+          json: toResponseDto(...bucketAssets[params.timeBucket].filter((asset) => asset.id !== hiddenAssetId)),
+        }),
+      });
+
+      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+      await timelineManager.updateOptions({ visibility: AssetVisibility.Timeline });
+      await timelineManager.loadTimelineMonth({ year: 2024, month: 2 });
+
+      // scroll into the middle of February, then let the manager see the new position
+      scrollable.scrollTop = 2000;
+      timelineManager.updateSlidingWindow();
+    });
+
+    afterEach(() => {
+      timelineManager.destroy();
+    });
+
+    test('keeps the anchored asset at the same offset after a reset', async () => {
+      const before = getTimelineMonthByDate(timelineManager, { year: 2024, month: 2 })!;
+      const anchor = findAnchor(before, 2000);
+
+      await timelineManager.reset();
+
+      const after = getTimelineMonthByDate(timelineManager, { year: 2024, month: 2 })!;
+      expect(after).not.toBe(before);
+      expect(after.isLoaded).toBe(true);
+      const position = after.findAssetAbsolutePosition(anchor.id)!;
+      expect(position.top - timelineManager.scrollTop).toBe(anchor.offset);
+      expect(timelineManager.scrollTop).toBe(2000);
+    });
+
+    test('falls back to the same relative position in the month when the anchored asset is gone', async () => {
+      const before = getTimelineMonthByDate(timelineManager, { year: 2024, month: 2 })!;
+      const anchor = findAnchor(before, 2000);
+      const viewportTopRatioInMonth = (2000 - before.top) / before.height;
+      // the anchored asset became hidden (e.g. it is private and the mode turned off)
+      hiddenAssetId = anchor.id;
+
+      await timelineManager.reset();
+
+      const after = getTimelineMonthByDate(timelineManager, { year: 2024, month: 2 })!;
+      expect(after.isLoaded).toBe(true);
+      expect(after.findAssetById({ id: anchor.id })).toBeUndefined();
+      expect(timelineManager.scrollTop).toBeCloseTo(after.top + after.height * viewportTopRatioInMonth, 5);
+      expect(timelineManager.scrollTop).not.toBe(2000);
+    });
+
+    test('restores the anchor after a reset while scrolled to the bottom with every month loaded', async () => {
+      for (const month of timelineManager.months) {
+        await timelineManager.loadTimelineMonth(month.yearMonth);
+      }
+      const bottom = timelineManager.totalViewerHeight - 1000;
+      timelineManager.scrollTo(bottom);
+      const before = timelineManager.months.find((month) => month.isInViewport)!;
+      const anchor = findAnchor(before, bottom);
+
+      await timelineManager.reset();
+
+      const after = getTimelineMonthByDate(timelineManager, before.yearMonth)!;
+      expect(after).not.toBe(before);
+      const position = after.findAssetAbsolutePosition(anchor.id)!;
+      expect(position.top - timelineManager.scrollTop).toBe(anchor.offset);
+    });
+
+    test('leaves a timeline scrolled to the top alone', async () => {
+      timelineManager.scrollTo(0);
+
+      await timelineManager.reset();
+
+      expect(timelineManager.scrollTop).toBe(0);
     });
   });
 

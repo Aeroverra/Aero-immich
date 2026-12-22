@@ -77,6 +77,7 @@ const preferences = (overrides: Partial<UserPreferencesResponseDto> = {}): UserP
   sharedLinks: { enabled: true, sidebarWeb: false },
   tags: { enabled: false, sidebarWeb: false },
   recentlyAdded: { sidebarWeb: false },
+  privateMode: { sidebarWeb: false, timeoutMinutes: 30, includeInMemories: false },
   ...overrides,
 });
 const memories = (assets: AssetResponseDto[], years: MemoryYearSpec[], seed = 42): MemoryResponseDto[] => {
@@ -133,6 +134,7 @@ const asset = (overrides: Partial<AssetResponseDto> = {}): AssetResponseDto => {
     isFavorite: false,
     isArchived: false,
     isTrashed: false,
+    isPrivate: false,
     isOffline: false,
     isEdited: false,
     hasMetadata: true,
@@ -227,6 +229,7 @@ const album = ({
     hasSharedLink: false,
     isActivityEnabled: true,
     isPinned: false,
+    isPrivate: false,
     shared: members.length > 1,
     order: AssetOrder.Desc,
     ...overrides,
@@ -462,6 +465,7 @@ const authStatus = (overrides: Partial<AuthStatusResponseDto> = {}): AuthStatusR
   pinCode: false,
   password: true,
   isElevated: false,
+  privateMode: false,
   ...overrides,
 });
 

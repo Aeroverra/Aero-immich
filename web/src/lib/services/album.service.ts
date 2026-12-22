@@ -14,6 +14,7 @@ import {
 } from '#lib/queries/album.query.ts';
 import { executeMutation } from '#lib/queries/client.ts';
 import { Route } from '#lib/route.ts';
+import { confirmAddPrivateAssets } from '#lib/services/private-mode.service.ts';
 import { createAlbumAndRedirect } from '#lib/utils/album-utils.ts';
 import { downloadArchive } from '#lib/utils/asset-utils.ts';
 import { openFileUploadDialog } from '#lib/utils/file-uploader.ts';
@@ -66,7 +67,7 @@ export const getAlbumActions = ($t: MessageFormatter, album: AlbumResponseDto) =
       modalManager.show(AddUsersModal, {
         excludedUserIds: album.albumUsers.map(({ user: { id } }) => id),
         // TODO that explicit UserResponseDto[] shouldn't be necessary, but svelte's types seem to be messed up right now and AlbumAddUsersModal has a bad type
-        onAddUsers: (users: UserResponseDto[]) => handleAddUsersToAlbum(album, users),
+        onAddUsers: async (users: UserResponseDto[]) => !!(await handleAddUsersToAlbum(album, users)),
       }),
   };
 
@@ -74,7 +75,7 @@ export const getAlbumActions = ($t: MessageFormatter, album: AlbumResponseDto) =
     title: $t('create_link'),
     icon: mdiLink,
     color: 'primary',
-    onAction: () => modalManager.show(SharedLinkCreateModal, { albumId: album.id }),
+    onAction: () => modalManager.show(SharedLinkCreateModal, { albumId: album.id, hasPrivate: album.isPrivate }),
   };
 
   const Delete: ActionItem = {
@@ -146,7 +147,11 @@ export const getAlbumAssetsActions = ($t: MessageFormatter, album: AlbumResponse
     icon: mdiPlusBoxOutline,
     $if: () => assets.length > 0,
     onAction: () =>
-      executeMutation(addAssetsToAlbumsMutation, { albumIds: [album.id], assetIds: assets.map(({ id }) => id) }),
+      handleAddAssetsToAlbums(
+        [album.id],
+        assets.map(({ id }) => id),
+        { hasPrivate: assets.some((asset) => asset.isPrivate), albums: [album] },
+      ),
   };
 
   const Upload: ActionItem = {
@@ -157,6 +162,33 @@ export const getAlbumAssetsActions = ($t: MessageFormatter, album: AlbumResponse
   };
 
   return { AddAssets, Upload };
+};
+
+/**
+Adds assets to albums. Private assets turn a non-private album private and are exposed in a shared one, so the user
+acknowledges that first (unless the caller already did).
+*/
+export const handleAddAssetsToAlbums = async (
+  albumIds: string[],
+  assetIds: string[],
+  {
+    hasPrivate = false,
+    albums = [],
+    onSuccess,
+  }: {
+    /** whether any of the assets is private */
+    hasPrivate?: boolean;
+    /** the target albums, when known: a non-private one turns private, a shared one exposes the assets */
+    albums?: AlbumResponseDto[];
+    onSuccess?: () => void;
+  } = {},
+) => {
+  const confirmPrivate = hasPrivate ? await confirmAddPrivateAssets(albums) : undefined;
+  if (confirmPrivate === false) {
+    return;
+  }
+
+  await executeMutation(addAssetsToAlbumsMutation, { albumIds, assetIds, confirmPrivate }, { onSuccess });
 };
 
 const leaveAlbumPage = (album: AlbumResponseDto) => {
@@ -175,12 +207,35 @@ export const handleUpdateUserAlbumRole = ({
   role: AlbumUserRole;
 }) => executeMutation(updateAlbumUserMutation, [{ id: albumId, userId, updateAlbumUserDto: { role } }]);
 
-const handleAddUsersToAlbum = (album: AlbumResponseDto, users: UserResponseDto[], onSuccess?: () => void) =>
-  executeMutation(
+export const handleAddUsersToAlbum = async (
+  album: AlbumResponseDto,
+  users: UserResponseDto[],
+  onSuccess?: () => void,
+) => {
+  const $t = await getFormatter();
+
+  // sharing a private album exposes its private assets to the new users
+  return executeMutation(
     addUsersToAlbumMutation,
-    [{ id: album.id, addUsersDto: { albumUsers: users.map(({ id }) => ({ userId: id })) } }],
-    { onSuccess },
+    [
+      {
+        id: album.id,
+        addUsersDto: {
+          albumUsers: users.map(({ id }) => ({ userId: id })),
+          confirmPrivate: album.isPrivate || undefined,
+        },
+      },
+    ],
+    {
+      confirm: album.isPrivate && {
+        title: $t('private_mode'),
+        prompt: $t('share_private_album_confirmation'),
+        confirmText: $t('share'),
+      },
+      onSuccess,
+    },
   );
+};
 
 export const handleRemoveUserFromAlbum = async (album: AlbumResponseDto, albumUser: UserResponseDto) => {
   const $t = await getFormatter();
@@ -241,4 +296,17 @@ export const handleDeleteAlbum = async (album: AlbumResponseDto, options?: { pro
 
 export const handleDownloadAlbum = async (album: AlbumResponseDto) => {
   await downloadArchive(album.albumName, { albumId: album.id });
+};
+
+/**
+A private album is hidden as a whole while private mode is off, so its page cannot stay open.
+Returns true when the user was sent back to the albums list.
+*/
+export const handleAlbumPrivateModeChange = async (album: AlbumResponseDto, enabled: boolean) => {
+  if (enabled || !album.isPrivate) {
+    return false;
+  }
+
+  await goto(Route.albums());
+  return true;
 };

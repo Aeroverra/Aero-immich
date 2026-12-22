@@ -3,6 +3,7 @@
   import RecentAlbums from '#lib/components/shared-components/side-bar/RecentAlbums.svelte';
   import Sidebar from '#lib/components/sidebar/Sidebar.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import { createPreloadedQuery } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { Route } from '#lib/route.ts';
@@ -25,6 +26,8 @@
     mdiImageMultipleOutline,
     mdiLink,
     mdiLock,
+    mdiLockOpenVariant,
+    mdiLockOpenVariantOutline,
     mdiLockOutline,
     mdiMagnify,
     mdiMap,
@@ -114,6 +117,15 @@
   />
 
   <NavbarItem title={$t('locked_folder')} href={Route.locked()} icon={mdiLockOutline} activeIcon={mdiLock} />
+
+  {#if authManager.preferences.privateMode.sidebarWeb && privateModeManager.enabled}
+    <NavbarItem
+      title={$t('private_photos')}
+      href={Route.private()}
+      icon={mdiLockOpenVariantOutline}
+      activeIcon={mdiLockOpenVariant}
+    />
+  {/if}
 
   {#if config.trash.enabled}
     <NavbarItem title={$t('trash')} href={Route.trash()} icon={mdiTrashCanOutline} activeIcon={mdiTrashCan} />

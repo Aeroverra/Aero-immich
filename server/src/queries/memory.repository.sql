@@ -8,6 +8,16 @@ from
 where
   "deletedAt" is null
   and "ownerId" = $1
+  and not exists (
+    select
+      $2 as "one"
+    from
+      "memory_asset"
+      inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+    where
+      "memory_asset"."memoriesId" = "memory"."id"
+      and "asset"."isPrivate" = $3
+  )
 
 -- MemoryRepository.statistics (date filter)
 select
@@ -25,6 +35,16 @@ where
   )
   and "deletedAt" is null
   and "ownerId" = $3
+  and not exists (
+    select
+      $4 as "one"
+    from
+      "memory_asset"
+      inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+    where
+      "memory_asset"."memoriesId" = "memory"."id"
+      and "asset"."isPrivate" = $5
+  )
 
 -- MemoryRepository.search
 select
@@ -42,6 +62,7 @@ select
           "memory_asset"."memoriesId" = "memory"."id"
           and "asset"."visibility" = 'timeline'
           and "asset"."deletedAt" is null
+          and "asset"."isPrivate" = $1
           and not exists (
             select
               1 as "one"
@@ -51,7 +72,7 @@ select
               and "person"."ownerId" = "asset"."ownerId"
             where
               "asset_face"."assetId" = "asset"."id"
-              and "person"."isHidden" = $1
+              and "person"."isHidden" = $2
           )
         order by
           "asset"."fileCreatedAt" asc
@@ -62,7 +83,17 @@ from
   "memory"
 where
   "deletedAt" is null
-  and "ownerId" = $2
+  and "ownerId" = $3
+  and not exists (
+    select
+      $4 as "one"
+    from
+      "memory_asset"
+      inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+    where
+      "memory_asset"."memoriesId" = "memory"."id"
+      and "asset"."isPrivate" = $5
+  )
 order by
   "showAt" desc nulls last,
   "memoryAt" desc
@@ -83,6 +114,7 @@ select
           "memory_asset"."memoriesId" = "memory"."id"
           and "asset"."visibility" = 'timeline'
           and "asset"."deletedAt" is null
+          and "asset"."isPrivate" = $1
           and not exists (
             select
               1 as "one"
@@ -92,7 +124,7 @@ select
               and "person"."ownerId" = "asset"."ownerId"
             where
               "asset_face"."assetId" = "asset"."id"
-              and "person"."isHidden" = $1
+              and "person"."isHidden" = $2
           )
         order by
           "asset"."fileCreatedAt" asc
@@ -104,14 +136,24 @@ from
 where
   (
     "showAt" is null
-    or "showAt" <= $2
+    or "showAt" <= $3
   )
   and (
     "hideAt" is null
-    or "hideAt" >= $3
+    or "hideAt" >= $4
   )
   and "deletedAt" is null
-  and "ownerId" = $4
+  and "ownerId" = $5
+  and not exists (
+    select
+      $6 as "one"
+    from
+      "memory_asset"
+      inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+    where
+      "memory_asset"."memoriesId" = "memory"."id"
+      and "asset"."isPrivate" = $7
+  )
 order by
   "showAt" desc nulls last,
   "memoryAt" desc
@@ -132,6 +174,7 @@ select
           "memory_asset"."memoriesId" = "memory"."id"
           and "asset"."visibility" = 'timeline'
           and "asset"."deletedAt" is null
+          and "asset"."isPrivate" = $1
           and not exists (
             select
               1 as "one"
@@ -141,7 +184,7 @@ select
               and "person"."ownerId" = "asset"."ownerId"
             where
               "asset_face"."assetId" = "asset"."id"
-              and "person"."isHidden" = $1
+              and "person"."isHidden" = $2
           )
         order by
           "asset"."fileCreatedAt" asc
@@ -151,9 +194,19 @@ select
 from
   "memory"
 where
-  "showAt" > $2
+  "showAt" > $3
   and "deletedAt" is null
-  and "ownerId" = $3
+  and "ownerId" = $4
+  and not exists (
+    select
+      $5 as "one"
+    from
+      "memory_asset"
+      inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+    where
+      "memory_asset"."memoriesId" = "memory"."id"
+      and "asset"."isPrivate" = $6
+  )
 order by
   "showAt" desc nulls last,
   "memoryAt" desc
@@ -174,6 +227,7 @@ select
           "memory_asset"."memoriesId" = "memory"."id"
           and "asset"."visibility" = 'timeline'
           and "asset"."deletedAt" is null
+          and "asset"."isPrivate" = $1
           and not exists (
             select
               1 as "one"
@@ -183,7 +237,7 @@ select
               and "person"."ownerId" = "asset"."ownerId"
             where
               "asset_face"."assetId" = "asset"."id"
-              and "person"."isHidden" = $1
+              and "person"."isHidden" = $2
           )
         order by
           "asset"."fileCreatedAt" asc
@@ -195,10 +249,20 @@ from
 where
   (
     "showAt" is null
-    or "showAt" <= $2
+    or "showAt" <= $3
   )
   and "deletedAt" is null
-  and "ownerId" = $3
+  and "ownerId" = $4
+  and not exists (
+    select
+      $5 as "one"
+    from
+      "memory_asset"
+      inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+    where
+      "memory_asset"."memoriesId" = "memory"."id"
+      and "asset"."isPrivate" = $6
+  )
 order by
   "showAt" desc nulls last,
   "memoryAt" desc
@@ -215,13 +279,14 @@ where
   "asset"."ownerId" = $1
   and "asset"."visibility" = $2
   and "asset"."deletedAt" is null
+  and "asset"."isPrivate" = $3
   and exists (
     select
     from
       "asset_face"
     where
       "asset_face"."assetId" = "asset"."id"
-      and "asset_face"."personGroupId" = $3
+      and "asset_face"."personGroupId" = $4
       and "asset_face"."deletedAt" is null
       and "asset_face"."isVisible" is true
   )
@@ -231,18 +296,18 @@ where
       "asset_file"
     where
       "asset_file"."assetId" = "asset"."id"
-      and "asset_file"."type" = $4
+      and "asset_file"."type" = $5
   )
   and date_part(
     'month',
     (asset."localDateTime" at time zone 'UTC')::date
-  )::int = $5
+  )::int = $6
   and date_part(
     'day',
     (asset."localDateTime" at time zone 'UTC')::date
-  )::int = $6
-  and (asset."localDateTime" at time zone 'UTC')::date >= make_date($7::int, $8::int, $9::int)
-  and (asset."localDateTime" at time zone 'UTC')::date < make_date($10::int, $11::int, $12::int)
+  )::int = $7
+  and (asset."localDateTime" at time zone 'UTC')::date >= make_date($8::int, $9::int, $10::int)
+  and (asset."localDateTime" at time zone 'UTC')::date < make_date($11::int, $12::int, $13::int)
 order by
   year desc
 
@@ -255,13 +320,14 @@ where
   "asset"."ownerId" = $1
   and "asset"."visibility" = $2
   and "asset"."deletedAt" is null
+  and "asset"."isPrivate" = $3
   and exists (
     select
     from
       "asset_face"
     where
       "asset_face"."assetId" = "asset"."id"
-      and "asset_face"."personGroupId" = $3
+      and "asset_face"."personGroupId" = $4
       and "asset_face"."deletedAt" is null
       and "asset_face"."isVisible" is true
   )
@@ -271,13 +337,13 @@ where
       "asset_file"
     where
       "asset_file"."assetId" = "asset"."id"
-      and "asset_file"."type" = $4
+      and "asset_file"."type" = $5
   )
-  and (asset."localDateTime" at time zone 'UTC')::date = make_date($5::int, $6::int, $7::int)
+  and (asset."localDateTime" at time zone 'UTC')::date = make_date($6::int, $7::int, $8::int)
 order by
   "asset"."localDateTime" desc
 limit
-  $8
+  $9
 
 -- MemoryRepository.get
 select
@@ -296,6 +362,7 @@ select
           "memory_asset"."memoriesId" = "memory"."id"
           and "asset"."visibility" = 'timeline'
           and "asset"."deletedAt" is null
+          and "asset"."isPrivate" = $1
         order by
           "asset"."fileCreatedAt" asc
       ) as agg
@@ -303,8 +370,18 @@ select
 from
   "memory"
 where
-  "id" = $1
+  "id" = $2
   and "deletedAt" is null
+  and not exists (
+    select
+      $3 as "one"
+    from
+      "memory_asset"
+      inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+    where
+      "memory_asset"."memoriesId" = "memory"."id"
+      and "asset"."isPrivate" = $4
+  )
 
 -- MemoryRepository.update
 update "memory"
@@ -329,6 +406,7 @@ select
           "memory_asset"."memoriesId" = "memory"."id"
           and "asset"."visibility" = 'timeline'
           and "asset"."deletedAt" is null
+          and "asset"."isPrivate" = $1
         order by
           "asset"."fileCreatedAt" asc
       ) as agg
@@ -336,7 +414,7 @@ select
 from
   "memory"
 where
-  "id" = $1
+  "id" = $2
   and "deletedAt" is null
 
 -- MemoryRepository.delete

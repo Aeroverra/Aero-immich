@@ -171,7 +171,16 @@ with
             where
               "person"."ownerId" = $1
           )
-          and "asset_face"."ownerId" = any ($2::uuid[])
+          and not exists (
+            select
+              1 as "one"
+            from
+              "asset"
+            where
+              "asset"."id" = "asset_face"."assetId"
+              and "asset"."isPrivate" = $2
+          )
+          and "asset_face"."ownerId" = any ($3::uuid[])
         union all
         select
           "asset_face"."personGroupId"
@@ -188,9 +197,18 @@ with
             from
               "person"
             where
-              "person"."ownerId" = $3
+              "person"."ownerId" = $4
           )
-          and not "asset_face"."ownerId" = any ($4::uuid[])
+          and not exists (
+            select
+              1 as "one"
+            from
+              "asset"
+            where
+              "asset"."id" = "asset_face"."assetId"
+              and "asset"."isPrivate" = $5
+          )
+          and not "asset_face"."ownerId" = any ($6::uuid[])
           and exists (
             select
               1 as "exists"
@@ -199,7 +217,7 @@ with
               inner join "album" on "album"."id" = "album_asset"."albumId"
               and "album"."deletedAt" is null
               inner join "album_user" on "album_user"."albumId" = "album"."id"
-              and "album_user"."userId" = $5
+              and "album_user"."userId" = $7
             where
               "album_asset"."assetId" = "asset_face"."assetId"
           )
@@ -215,9 +233,9 @@ with
       "person"
       inner join "faces" on "faces"."personGroupId" = "person"."personGroupId"
     where
-      "person"."ownerId" = $6
+      "person"."ownerId" = $8
       and (
-        "person"."name" != $7
+        "person"."name" != $9
         or "faces"."faceCount" >= coalesce(
           (
             select
@@ -225,7 +243,7 @@ with
             from
               "user_metadata"
             where
-              "userId" = $8
+              "userId" = $10
               and "key" = 'preferences'
           ),
           3
@@ -238,226 +256,10 @@ with
     from
       "people"
     where
-      "people"."isHidden" = $9
+      "people"."isHidden" = $11
     order by
       "people"."isHidden" asc,
       "people"."isFavorite" desc,
-      "people"."name" = '',
-      "people"."faceCount" desc,
-      "people"."name",
-      "people"."createdAt",
-      "people"."personGroupId"
-    limit
-      $10
-    offset
-      $11
-  )
-select
-  "counts"."total",
-  "counts"."hidden",
-  (
-    select
-      coalesce(json_agg(agg), '[]')
-    from
-      (
-        select
-          "person".*,
-          (
-            select
-              coalesce(json_agg(agg), '[]')
-            from
-              (
-                select
-                  "person_user"."sharedById",
-                  "person_user"."role",
-                  "other"."name",
-                  "other"."birthDate"
-                from
-                  "person" as "other"
-                  inner join "person_user" on "person_user"."personGroupId" = "other"."personGroupId"
-                  and "person_user"."sharedById" = "other"."ownerId"
-                  and "person_user"."sharedWithId" = $12
-                where
-                  "other"."personGroupId" = "person"."personGroupId"
-              ) as agg
-          ) as "otherPeople",
-          (
-            select
-              coalesce(json_agg(agg), '[]')
-            from
-              (
-                select
-                  "id",
-                  "name",
-                  "email",
-                  "avatarColor",
-                  "profileImagePath",
-                  "profileChangedAt",
-                  "person_user"."role"
-                from
-                  "person_user"
-                  inner join "user" on "user"."id" = "person_user"."sharedById"
-                  and "user"."deletedAt" is null
-                where
-                  "person_user"."personGroupId" = "person"."personGroupId"
-                  and "person_user"."sharedWithId" = $13
-                order by
-                  "user"."name"
-              ) as agg
-          ) as "sharedBy",
-          (
-            select
-              coalesce(json_agg(agg), '[]')
-            from
-              (
-                select
-                  "id",
-                  "name",
-                  "email",
-                  "avatarColor",
-                  "profileImagePath",
-                  "profileChangedAt",
-                  "person_user"."role"
-                from
-                  "person_user"
-                  inner join "user" on "user"."id" = "person_user"."sharedWithId"
-                  and "user"."deletedAt" is null
-                where
-                  "person_user"."personGroupId" = "person"."personGroupId"
-                  and "person_user"."sharedById" = $14
-                order by
-                  "user"."name"
-              ) as agg
-          ) as "sharedWith"
-        from
-          "page" as "person"
-      ) as agg
-  ) as "people"
-from
-  (
-    select
-      count(*) as "total",
-      count(*) filter (
-        where
-          "people"."isHidden" = $15
-      ) as "hidden"
-    from
-      "people"
-  ) as "counts"
-
--- PersonRepository.getAllForUser (closest person)
-with
-  "faces" as (
-    select
-      "visible"."personGroupId",
-      count(*) as "faceCount"
-    from
-      (
-        select
-          "asset_face"."personGroupId"
-        from
-          "asset_face"
-        where
-          "asset_face"."deletedAt" is null
-          and "asset_face"."isVisible" is true
-          and "asset_face"."assetVisibility" = 'timeline'
-          and "asset_face"."assetDeletedAt" is null
-          and "asset_face"."personGroupId" in (
-            select
-              "person"."personGroupId"
-            from
-              "person"
-            where
-              "person"."ownerId" = $1
-          )
-          and "asset_face"."ownerId" = any ($2::uuid[])
-        union all
-        select
-          "asset_face"."personGroupId"
-        from
-          "asset_face"
-        where
-          "asset_face"."deletedAt" is null
-          and "asset_face"."isVisible" is true
-          and "asset_face"."assetVisibility" = 'timeline'
-          and "asset_face"."assetDeletedAt" is null
-          and "asset_face"."personGroupId" in (
-            select
-              "person"."personGroupId"
-            from
-              "person"
-            where
-              "person"."ownerId" = $3
-          )
-          and not "asset_face"."ownerId" = any ($4::uuid[])
-          and exists (
-            select
-              1 as "exists"
-            from
-              "album_asset"
-              inner join "album" on "album"."id" = "album_asset"."albumId"
-              and "album"."deletedAt" is null
-              inner join "album_user" on "album_user"."albumId" = "album"."id"
-              and "album_user"."userId" = $5
-            where
-              "album_asset"."assetId" = "asset_face"."assetId"
-          )
-      ) as "visible"
-    group by
-      "visible"."personGroupId"
-  ),
-  "people" as (
-    select
-      "person".*,
-      "faces"."faceCount"
-    from
-      "person"
-      inner join "faces" on "faces"."personGroupId" = "person"."personGroupId"
-    where
-      "person"."ownerId" = $6
-      and (
-        "person"."name" != $7
-        or "faces"."faceCount" >= coalesce(
-          (
-            select
-              cast(value -> 'people' ->> 'minimumFaces' as integer) as "value"
-            from
-              "user_metadata"
-            where
-              "userId" = $8
-              and "key" = 'preferences'
-          ),
-          3
-        )
-      )
-  ),
-  "page" as (
-    select
-      "people".*
-    from
-      "people"
-    where
-      "people"."isHidden" = $9
-    order by
-      "people"."isHidden" asc,
-      "people"."isFavorite" desc,
-      (
-        select
-          "face_search"."embedding"
-        from
-          "face_search"
-        where
-          "face_search"."faceId" = "people"."faceAssetId"
-      ) <=> (
-        select
-          "face_search"."embedding"
-        from
-          "face_search"
-          inner join "person" as "closest" on "closest"."faceAssetId" = "face_search"."faceId"
-        where
-          "closest"."ownerId" = $10
-          and "closest"."personGroupId" = $11
-      ),
       "people"."name" = '',
       "people"."faceCount" desc,
       "people"."name",
@@ -556,6 +358,240 @@ from
       count(*) filter (
         where
           "people"."isHidden" = $17
+      ) as "hidden"
+    from
+      "people"
+  ) as "counts"
+
+-- PersonRepository.getAllForUser (closest person)
+with
+  "faces" as (
+    select
+      "visible"."personGroupId",
+      count(*) as "faceCount"
+    from
+      (
+        select
+          "asset_face"."personGroupId"
+        from
+          "asset_face"
+        where
+          "asset_face"."deletedAt" is null
+          and "asset_face"."isVisible" is true
+          and "asset_face"."assetVisibility" = 'timeline'
+          and "asset_face"."assetDeletedAt" is null
+          and "asset_face"."personGroupId" in (
+            select
+              "person"."personGroupId"
+            from
+              "person"
+            where
+              "person"."ownerId" = $1
+          )
+          and not exists (
+            select
+              1 as "one"
+            from
+              "asset"
+            where
+              "asset"."id" = "asset_face"."assetId"
+              and "asset"."isPrivate" = $2
+          )
+          and "asset_face"."ownerId" = any ($3::uuid[])
+        union all
+        select
+          "asset_face"."personGroupId"
+        from
+          "asset_face"
+        where
+          "asset_face"."deletedAt" is null
+          and "asset_face"."isVisible" is true
+          and "asset_face"."assetVisibility" = 'timeline'
+          and "asset_face"."assetDeletedAt" is null
+          and "asset_face"."personGroupId" in (
+            select
+              "person"."personGroupId"
+            from
+              "person"
+            where
+              "person"."ownerId" = $4
+          )
+          and not exists (
+            select
+              1 as "one"
+            from
+              "asset"
+            where
+              "asset"."id" = "asset_face"."assetId"
+              and "asset"."isPrivate" = $5
+          )
+          and not "asset_face"."ownerId" = any ($6::uuid[])
+          and exists (
+            select
+              1 as "exists"
+            from
+              "album_asset"
+              inner join "album" on "album"."id" = "album_asset"."albumId"
+              and "album"."deletedAt" is null
+              inner join "album_user" on "album_user"."albumId" = "album"."id"
+              and "album_user"."userId" = $7
+            where
+              "album_asset"."assetId" = "asset_face"."assetId"
+          )
+      ) as "visible"
+    group by
+      "visible"."personGroupId"
+  ),
+  "people" as (
+    select
+      "person".*,
+      "faces"."faceCount"
+    from
+      "person"
+      inner join "faces" on "faces"."personGroupId" = "person"."personGroupId"
+    where
+      "person"."ownerId" = $8
+      and (
+        "person"."name" != $9
+        or "faces"."faceCount" >= coalesce(
+          (
+            select
+              cast(value -> 'people' ->> 'minimumFaces' as integer) as "value"
+            from
+              "user_metadata"
+            where
+              "userId" = $10
+              and "key" = 'preferences'
+          ),
+          3
+        )
+      )
+  ),
+  "page" as (
+    select
+      "people".*
+    from
+      "people"
+    where
+      "people"."isHidden" = $11
+    order by
+      "people"."isHidden" asc,
+      "people"."isFavorite" desc,
+      (
+        select
+          "face_search"."embedding"
+        from
+          "face_search"
+        where
+          "face_search"."faceId" = "people"."faceAssetId"
+      ) <=> (
+        select
+          "face_search"."embedding"
+        from
+          "face_search"
+          inner join "person" as "closest" on "closest"."faceAssetId" = "face_search"."faceId"
+        where
+          "closest"."ownerId" = $12
+          and "closest"."personGroupId" = $13
+      ),
+      "people"."name" = '',
+      "people"."faceCount" desc,
+      "people"."name",
+      "people"."createdAt",
+      "people"."personGroupId"
+    limit
+      $14
+    offset
+      $15
+  )
+select
+  "counts"."total",
+  "counts"."hidden",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "person".*,
+          (
+            select
+              coalesce(json_agg(agg), '[]')
+            from
+              (
+                select
+                  "person_user"."sharedById",
+                  "person_user"."role",
+                  "other"."name",
+                  "other"."birthDate"
+                from
+                  "person" as "other"
+                  inner join "person_user" on "person_user"."personGroupId" = "other"."personGroupId"
+                  and "person_user"."sharedById" = "other"."ownerId"
+                  and "person_user"."sharedWithId" = $16
+                where
+                  "other"."personGroupId" = "person"."personGroupId"
+              ) as agg
+          ) as "otherPeople",
+          (
+            select
+              coalesce(json_agg(agg), '[]')
+            from
+              (
+                select
+                  "id",
+                  "name",
+                  "email",
+                  "avatarColor",
+                  "profileImagePath",
+                  "profileChangedAt",
+                  "person_user"."role"
+                from
+                  "person_user"
+                  inner join "user" on "user"."id" = "person_user"."sharedById"
+                  and "user"."deletedAt" is null
+                where
+                  "person_user"."personGroupId" = "person"."personGroupId"
+                  and "person_user"."sharedWithId" = $17
+                order by
+                  "user"."name"
+              ) as agg
+          ) as "sharedBy",
+          (
+            select
+              coalesce(json_agg(agg), '[]')
+            from
+              (
+                select
+                  "id",
+                  "name",
+                  "email",
+                  "avatarColor",
+                  "profileImagePath",
+                  "profileChangedAt",
+                  "person_user"."role"
+                from
+                  "person_user"
+                  inner join "user" on "user"."id" = "person_user"."sharedWithId"
+                  and "user"."deletedAt" is null
+                where
+                  "person_user"."personGroupId" = "person"."personGroupId"
+                  and "person_user"."sharedById" = $18
+                order by
+                  "user"."name"
+              ) as agg
+          ) as "sharedWith"
+        from
+          "page" as "person"
+      ) as agg
+  ) as "people"
+from
+  (
+    select
+      count(*) as "total",
+      count(*) filter (
+        where
+          "people"."isHidden" = $19
       ) as "hidden"
     from
       "people"
@@ -957,13 +993,23 @@ select
     where
       "person"."personGroupId" = "person_group"."id"
       and "person"."thumbnailPath" != $3
+      and not exists (
+        select
+          1 as "one"
+        from
+          "asset_face"
+          inner join "asset" on "asset"."id" = "asset_face"."assetId"
+        where
+          "asset_face"."id" = "person"."faceAssetId"
+          and "asset"."isPrivate" = $4
+      )
     limit
-      $4
+      $5
   ) as "sharedThumbnailPath"
 from
   "person_group"
 where
-  "person_group"."id" = $5
+  "person_group"."id" = $6
 
 -- PersonRepository.getByName
 select
@@ -1077,7 +1123,16 @@ from
       and "asset_face"."assetVisibility" = 'timeline'
       and "asset_face"."assetDeletedAt" is null
       and "asset_face"."personGroupId" = $1
-      and "asset_face"."ownerId" = any ($2::uuid[])
+      and not exists (
+        select
+          1 as "one"
+        from
+          "asset"
+        where
+          "asset"."id" = "asset_face"."assetId"
+          and "asset"."isPrivate" = $2
+      )
+      and "asset_face"."ownerId" = any ($3::uuid[])
     union all
     select
       "asset_face"."assetId"
@@ -1088,8 +1143,17 @@ from
       and "asset_face"."isVisible" is true
       and "asset_face"."assetVisibility" = 'timeline'
       and "asset_face"."assetDeletedAt" is null
-      and "asset_face"."personGroupId" = $3
-      and not "asset_face"."ownerId" = any ($4::uuid[])
+      and "asset_face"."personGroupId" = $4
+      and not exists (
+        select
+          1 as "one"
+        from
+          "asset"
+        where
+          "asset"."id" = "asset_face"."assetId"
+          and "asset"."isPrivate" = $5
+      )
+      and not "asset_face"."ownerId" = any ($6::uuid[])
       and exists (
         select
           1 as "exists"
@@ -1098,7 +1162,7 @@ from
           inner join "album" on "album"."id" = "album_asset"."albumId"
           and "album"."deletedAt" is null
           inner join "album_user" on "album_user"."albumId" = "album"."id"
-          and "album_user"."userId" = $5
+          and "album_user"."userId" = $7
         where
           "album_asset"."assetId" = "asset_face"."assetId"
       )
@@ -1319,10 +1383,24 @@ select
   "asset_face".*
 from
   "asset_face"
+  inner join "asset" on "asset"."id" = "asset_face"."assetId"
 where
   "asset_face"."personGroupId" = $1
   and "asset_face"."deletedAt" is null
   and "asset_face"."isVisible" is true
+order by
+  "asset"."isPrivate" asc
+
+-- PersonRepository.isCoverAssetPrivate
+select
+  "asset"."isPrivate"
+from
+  "person"
+  inner join "asset_face" on "asset_face"."id" = "person"."faceAssetId"
+  inner join "asset" on "asset"."id" = "asset_face"."assetId"
+where
+  "person"."ownerId" = $1
+  and "person"."personGroupId" = $2
 
 -- PersonRepository.getLatestFaceDate
 select

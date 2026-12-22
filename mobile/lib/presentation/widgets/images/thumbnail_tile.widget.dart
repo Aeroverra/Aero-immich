@@ -157,6 +157,12 @@ class _ThumbnailTileState extends ConsumerState<ThumbnailTile> with TickerProvid
           ),
         },
       if (asset.isFavorite) const Positioned(left: 10, bottom: 6, child: _TileOverlayIcon(Icons.favorite_rounded)),
+      if (asset is RemoteAsset && asset.isPrivate)
+        Positioned(
+          left: asset.isFavorite ? 32 : 10,
+          bottom: 6,
+          child: const _TileOverlayIcon(Icons.lock_person_outlined),
+        ),
     ];
   }
 }

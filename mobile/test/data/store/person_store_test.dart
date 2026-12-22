@@ -5,7 +5,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/server/person.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
+import 'package:immich_mobile/domain/models/private_mode.model.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/private_mode.provider.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../medium/repository_context.dart';
@@ -26,6 +28,8 @@ void main() {
         personApiRepositoryProvider.overrideWithValue(api),
         // No stored preferences: the default minimum face count applies
         Store.userMetadata.preferences().overrideWith((ref) => Stream.value(null)),
+        // No session: private assets stay hidden
+        privateModeFilterProvider.overrideWithValue(PrivateModeFilter.off),
       ],
     );
     addTearDown(container.dispose);

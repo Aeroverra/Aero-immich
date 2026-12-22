@@ -176,13 +176,20 @@ export const addAssetsToAlbumsMutation = ({ notify = true }: { notify?: boolean 
     mutationFn: ({
       albumIds,
       assetIds,
+      confirmPrivate,
     }: {
       albumIds: string[];
       assetIds: string[];
+      /** the user acknowledged that private assets end up in a shared album */
+      confirmPrivate?: boolean;
     }): Promise<BulkIdResponseDto[] | AlbumsAddAssetsResponseDto> =>
       albumIds.length === 1
-        ? addAssetsToAlbum({ ...authManager.params, id: albumIds[0], bulkIdsDto: { ids: assetIds } })
-        : addAssetsToAlbums({ ...authManager.params, albumsAddAssetsDto: { albumIds, assetIds } }),
+        ? addAssetsToAlbum({
+            ...authManager.params,
+            id: albumIds[0],
+            albumAddAssetsDto: { ids: assetIds, confirmPrivate },
+          })
+        : addAssetsToAlbums({ ...authManager.params, albumsAddAssetsDto: { albumIds, assetIds, confirmPrivate } }),
     onSuccess: async (results, { albumIds, assetIds }) => {
       eventManager.emit('AlbumAddAssets', { assetIds, albumIds });
       if (notify) {

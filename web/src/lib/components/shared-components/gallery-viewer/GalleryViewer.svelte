@@ -6,6 +6,7 @@
   import type { AssetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
+  import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import type { TimelineAsset, Viewport } from '#lib/managers/timeline-manager/types.ts';
   import AssetDeleteConfirmModal from '#lib/modals/AssetDeleteConfirmModal.svelte';
   import ShortcutsModal from '#lib/modals/ShortcutsModal.svelte';
@@ -280,9 +281,16 @@
     }
   };
 
-  const onAssetUpdate = async ({ id, isArchived }: AssetResponseDto) => {
+  const onAssetUpdate = async ({ id, isArchived, isPrivate }: AssetResponseDto) => {
     const listedAsset = assets.find((asset) => asset.id === id);
-    if (id === assetCursor.current.id && isArchived && listedAsset && !listedAsset.isArchived) {
+    if (id !== assetCursor.current.id || !listedAsset) {
+      return;
+    }
+
+    // a freshly marked private asset only disappears while private mode is off
+    const isHidden =
+      (isArchived && !listedAsset.isArchived) || (isPrivate && !listedAsset.isPrivate && !privateModeManager.enabled);
+    if (isHidden) {
       await removeViewedAsset();
     }
   };
