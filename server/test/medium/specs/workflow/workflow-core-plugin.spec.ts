@@ -1753,6 +1753,94 @@ describe('core plugin', () => {
         .execute();
       expect(tagged.map(({ assetId }) => assetId).toSorted()).toEqual([asset1.id, asset2.id].toSorted());
     });
+
+    it('should tag a private video that got a face', async () => {
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video, isPrivate: true });
+      const trigger = WorkflowTrigger.AssetPeopleChanged;
+      const workflow = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        logging: true,
+        steps: [
+          typeFilter(['VIDEO']),
+          { method: 'immich-plugin-core#assetAddTags', config: { tags: [], tagName: 'New person found' } },
+        ],
+      });
+
+      const afterId = await newCheckpoint();
+      await ctx.newAssetFace({ assetId: asset.id });
+      const jobs = await lookForPeopleChanges(afterId);
+      const job = jobs.find(({ workflowId }) => workflowId === workflow.id);
+      expect(job).toBeDefined();
+      await ctx.sut.handleAssetTrigger(job!);
+
+      const tags = await ctx.get(TagRepository).getAll(user.id);
+      expect(tags.map(({ value }) => value)).toEqual(['New person found']);
+      await expect(getTagIds(asset.id)).resolves.toEqual([tags[0].id]);
+      const logs = await ctx.get(WorkflowRepository).getLogs(workflow.id, { limit: 10 });
+      expect(logs.map(({ result }) => result)).toEqual(['completed']);
+    });
+
+    it('should tag an asset in the locked folder', async () => {
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Locked away' });
+      const trigger = WorkflowTrigger.AssetCreate;
+      const workflow = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        steps: [{ method: 'immich-plugin-core#assetAddTags', config: { tags: [tag.id] } }],
+      });
+
+      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id, trigger });
+
+      await expect(getTagIds(asset.id)).resolves.toEqual([tag.id]);
+    });
+
+    it('should not log a run as completed when a tag could not be added', async () => {
+      const { user } = await ctx.newUser();
+      const { user: otherUser } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const [{ tag: kept }, { tag: removed }, { tag: foreign }] = await Promise.all([
+        ctx.newTag({ userId: user.id, value: 'Kept' }),
+        ctx.newTag({ userId: user.id, value: 'Removed' }),
+        ctx.newTag({ userId: otherUser.id, value: 'Not mine' }),
+      ]);
+      const trigger = WorkflowTrigger.AssetCreate;
+      const newWorkflow = (tags: string[]) =>
+        createWorkflow({
+          ownerId: user.id,
+          trigger,
+          logging: true,
+          steps: [{ method: 'immich-plugin-core#assetAddTags', config: { tags } }],
+        });
+      const getResults = async (workflowId: string) => {
+        const logs = await ctx.get(WorkflowRepository).getLogs(workflowId, { limit: 10 });
+        return logs.map(({ result }) => result);
+      };
+
+      // the step still has the id of a tag that was deleted since: the tags that are left are added
+      const withRemoved = await newWorkflow([kept.id, removed.id]);
+      await ctx.database.deleteFrom('tag').where('id', '=', removed.id).execute();
+      await expect(
+        ctx.sut.handleAssetTrigger({ workflowId: withRemoved.id, assetId: asset.id, trigger }),
+      ).resolves.toBe('failed');
+      await expect(getTagIds(asset.id)).resolves.toEqual([kept.id]);
+      await expect(getResults(withRemoved.id)).resolves.toEqual(['error']);
+
+      const withForeign = await newWorkflow([foreign.id]);
+      await expect(
+        ctx.sut.handleAssetTrigger({ workflowId: withForeign.id, assetId: asset.id, trigger }),
+      ).resolves.toBe('failed');
+      await expect(getTagIds(asset.id)).resolves.toEqual([kept.id]);
+      await expect(getResults(withForeign.id)).resolves.toEqual(['error']);
+
+      // an asset that already has the tags is not an error
+      const again = await newWorkflow([kept.id]);
+      await ctx.sut.handleAssetTrigger({ workflowId: again.id, assetId: asset.id, trigger });
+      await expect(getResults(again.id)).resolves.toEqual(['completed']);
+    });
   });
 
   describe('assetRemoveTags', () => {
@@ -1774,6 +1862,23 @@ describe('core plugin', () => {
       await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id, trigger });
 
       await expect(getTagIds(asset.id)).resolves.toEqual([trips.id]);
+    });
+
+    it('should remove a tag from a private asset', async () => {
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, isPrivate: true });
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'To review' });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [asset.id] });
+
+      const trigger = WorkflowTrigger.AssetCreate;
+      const workflow = await createWorkflow({
+        ownerId: user.id,
+        trigger,
+        steps: [{ method: 'immich-plugin-core#assetRemoveTags', config: { tags: [tag.id] } }],
+      });
+      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id, trigger });
+
+      await expect(getTagIds(asset.id)).resolves.toEqual([]);
     });
   });
 
