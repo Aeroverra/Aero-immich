@@ -69,6 +69,11 @@
       missingText: $t('missing'),
       disabled: !machineLearning.faceAttributes.enabled,
     },
+    [QueueName.AutoStack]: {
+      allText: $t('all'),
+      missingText: $t('missing'),
+      disabled: !machineLearning.clip.enabled,
+    },
     [QueueName.Ocr]: {
       allText: $t('all'),
       missingText: $t('missing'),
