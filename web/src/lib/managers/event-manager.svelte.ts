@@ -34,6 +34,7 @@ export type Events = {
 
   PersonThumbnailReady: [{ id: string }];
   PersonAssetDelete: [{ id: string; assetId: string }];
+  PersonAssetsAdd: [string[]];
 
   BackupUpload: [{ progress: number; isComplete: boolean }];
 

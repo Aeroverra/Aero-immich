@@ -401,6 +401,7 @@
               <ActionMenuItem action={Actions.Unarchive} />
               <SetVisibilityAction menuItem onVisibilitySet={handleSetVisibility} />
               <ActionMenuItem action={Actions.Tag} />
+              <ActionMenuItem action={Actions.AddPeople} />
 
               <DeleteAssetsAction menuItem onAssetDelete={removeResults} onUndoDelete={reloadResults} />
 

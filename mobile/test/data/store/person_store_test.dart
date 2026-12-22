@@ -170,4 +170,27 @@ void main() {
 
     expect(timestamps, isEmpty);
   });
+
+  test('addToVideos adds every person and merges what the server reports', () async {
+    when(() => api.addToAssets('ann', any())).thenAnswer((_) async => (added: ['video-1'], photos: ['photo-1']));
+    when(
+      () => api.addToAssets('bob', any()),
+    ).thenAnswer((_) async => (added: ['video-1', 'video-2'], photos: ['photo-1']));
+
+    final result = await container.read(Store.people).addToVideos(['ann', 'bob'], ['video-1', 'video-2', 'photo-1']);
+
+    expect(result.added, {'video-1', 'video-2'});
+    expect(result.photos, {'photo-1'});
+    verify(() => api.addToAssets('ann', ['video-1', 'video-2', 'photo-1'])).called(1);
+    verify(() => api.addToAssets('bob', ['video-1', 'video-2', 'photo-1'])).called(1);
+  });
+
+  test('addToVideos reports nothing when no video got a person', () async {
+    when(() => api.addToAssets(any(), any())).thenAnswer((_) async => (added: <String>[], photos: <String>[]));
+
+    final result = await container.read(Store.people).addToVideos(['ann'], ['video-1']);
+
+    expect(result.added, isEmpty);
+    expect(result.photos, isEmpty);
+  });
 }
