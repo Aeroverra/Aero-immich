@@ -3,6 +3,7 @@
   import DetailPanelDate from '#lib/components/asset-viewer/DetailPanelDate.svelte';
   import DetailPanelDescription from '#lib/components/asset-viewer/DetailPanelDescription.svelte';
   import DetailPanelLocation from '#lib/components/asset-viewer/DetailPanelLocation.svelte';
+  import DetailPanelMetadata from '#lib/components/asset-viewer/DetailPanelMetadata.svelte';
   import DetailPanelPeople from '#lib/components/asset-viewer/DetailPanelPeople.svelte';
   import DetailPanelStarRating from '#lib/components/asset-viewer/DetailPanelStarRating.svelte';
   import DetailPanelTags from '#lib/components/asset-viewer/DetailPanelTags.svelte';
@@ -364,6 +365,10 @@
         </a>
       {/each}
     </section>
+  {/if}
+
+  {#if authManager.authenticated && !authManager.isSharedLink}
+    <DetailPanelMetadata {asset} {isOwner} />
   {/if}
 
   {#if authManager.authenticated && authManager.preferences.tags.enabled}

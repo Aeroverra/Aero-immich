@@ -267,6 +267,40 @@ test.describe('detail panel', () => {
     await expect(app.viewer.detailPanel.getByText('Canon EOS R5')).toHaveCount(0);
   });
 
+  test('custom fields follow the asset when moving to the next one', async ({ page, data, app }) => {
+    const [imported, other] = [
+      factory.asset({ fileCreatedAt: '2024-06-02T12:00:00.000Z' }),
+      factory.asset({ fileCreatedAt: '2024-06-01T12:00:00.000Z' }),
+    ];
+    data.addAssets([imported, other]);
+    data.setAssetMetadata(imported.id, [
+      {
+        key: 'google-photos',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        value: { url: 'https://photos.google.com/photo/abc', appPackage: 'com.whatsapp' },
+      },
+    ]);
+    await page.goto(Route.viewAsset({ id: imported.id }));
+    await app.viewer.waitForAsset(imported);
+    await app.viewer.openDetailPanel();
+
+    const metadata = app.viewer.detailPanel.getByTestId('detail-panel-metadata');
+    await expect(metadata.getByRole('link', { name: 'open_in_google_photos' })).toHaveAttribute(
+      'href',
+      'https://photos.google.com/photo/abc',
+    );
+    const toggle = metadata.getByRole('button', { name: 'asset_metadata', exact: true });
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
+    await expect(metadata.getByText('com.whatsapp')).toBeVisible();
+
+    await app.viewer.nextButton.click();
+    await app.viewer.waitForAsset(other);
+
+    await expect(app.viewer.detailPanel.getByTestId('detail-panel-metadata')).toHaveCount(0);
+  });
+
   test('owner can edit the description on a shared link', async ({ page, data, app }) => {
     const asset = factory.asset();
     const link = factory.sharedLink({ type: SharedLinkType.Individual, assets: [asset, factory.asset()] });
