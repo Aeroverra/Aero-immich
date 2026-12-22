@@ -153,7 +153,8 @@ from
 -- TagRepository.update
 begin
 select
-  "value"
+  "value",
+  "parentId"
 from
   "tag"
 where
@@ -167,6 +168,31 @@ where
 returning
   *
 rollback
+
+-- TagRepository.isInSubtree
+select
+  "id_descendant"
+from
+  "tag_closure"
+where
+  "id_ancestor" = $1
+  and "id_descendant" = $2
+
+-- TagRepository.isHidden
+select
+  exists (
+    select
+    from
+      "tag_closure"
+      inner join "tag" as "hidden_tag" on "hidden_tag"."id" = "tag_closure"."id_ancestor"
+    where
+      "tag_closure"."id_descendant" = "tag"."id"
+      and "hidden_tag"."isHidden" = $1
+  ) as "isHidden"
+from
+  "tag"
+where
+  "tag"."id" = $2
 
 -- TagRepository.delete
 begin

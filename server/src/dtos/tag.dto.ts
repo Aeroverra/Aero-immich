@@ -38,6 +38,10 @@ export class TagUpdateDto extends createZodDto({
     .regex(/^[^/]*$/, `Tag name cannot contain slash characters ("/")`)
     .optional()
     .describe('Tag name'),
+  parentId: z
+    .uuidv4()
+    .nullish()
+    .describe('Move the tag, with its children, under this parent tag, or to the top level with null'),
   color: hexColor.nullable().optional().describe('Tag color (hex)'),
   isHidden: z.boolean().optional().describe('Hide the tag and its children everywhere unless private mode is unlocked'),
 }) {}
