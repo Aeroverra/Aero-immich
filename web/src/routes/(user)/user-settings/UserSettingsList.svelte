@@ -15,6 +15,7 @@
     mdiDownload,
     mdiFeatureSearchOutline,
     mdiFormTextboxPassword,
+    mdiImageMultipleOutline,
     mdiKeyOutline,
     mdiLockSmart,
     mdiServerOutline,
@@ -33,6 +34,7 @@
   import PinCodeSettings from './PinCodeSettings.svelte';
   import PreviouslyDeletedSettings from './PreviouslyDeletedSettings.svelte';
   import SharingSettings from './SharingSettings.svelte';
+  import StackActionsSettings from './StackActionsSettings.svelte';
   import UserApiKeyList from './UserApiKeyList.svelte';
   import UserPasskeyList from './UserPasskeyList.svelte';
   import UserProfileSettings from './UserProfileSettings.svelte';
@@ -105,6 +107,15 @@
   subtitle={$t('previously_deleted_files_description')}
 >
   <PreviouslyDeletedSettings />
+</SettingAccordion>
+
+<SettingAccordion
+  icon={mdiImageMultipleOutline}
+  key="stack-actions"
+  title={$t('stack_actions')}
+  subtitle={$t('stack_actions_description')}
+>
+  <StackActionsSettings />
 </SettingAccordion>
 
 <SettingAccordion

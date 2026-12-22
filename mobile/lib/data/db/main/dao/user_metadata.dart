@@ -33,6 +33,26 @@ class UserMetadataRepository extends DatabaseAccessor<Drift> {
           );
     });
   }
+
+  /// Applies a stackActions.mode change the server accepted, so the choice holds before the next sync
+  Future<void> setStackActionMode(String userId, StackActionMode mode) async {
+    await _db.transaction(() async {
+      final query = _db.userMetadataEntity.select()
+        ..where((e) => e.userId.equals(userId) & e.key.equalsValue(UserMetadataKey.preferences));
+      final current = await query.getSingleOrNull();
+      final value = <String, Object?>{...?current?.value};
+      value['stackActions'] = <String, Object?>{
+        ...?(value['stackActions'] as Map<String, Object?>?),
+        'mode': mode.name,
+      };
+
+      await _db
+          .into(_db.userMetadataEntity)
+          .insertOnConflictUpdate(
+            UserMetadataEntityCompanion.insert(userId: userId, key: UserMetadataKey.preferences, value: value),
+          );
+    });
+  }
 }
 
 extension UserMetadataDataExtension on UserMetadataEntityData {
