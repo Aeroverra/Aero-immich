@@ -26,4 +26,41 @@ test.describe('video viewer', () => {
     await expect(app.viewer.video).toHaveAttribute('src', new RegExp(`/assets/${video.id}/video/playback`));
     expect(api.playAssetVideo).toHaveBeenCalledWith({ params: expect.objectContaining({ id: video.id }) });
   });
+
+  test('jumps to the moment a face was found in the video', async ({ page, data, app }) => {
+    // the mocked playback has no range support, so the browser cannot really seek: record the seeks instead
+    await page.addInitScript(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
+      const seeks: number[] = [];
+      Object.assign(globalThis, { videoSeeks: seeks });
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+        ...descriptor,
+        set(this: HTMLMediaElement, value: number) {
+          seeks.push(value);
+          descriptor.set!.call(this, value);
+        },
+      });
+    });
+    const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
+    const alice = factory.person({ name: 'Alice Johnson' });
+    data
+      .addAssets(video)
+      .addPeople(alice)
+      .addFaces(video.id, [factory.face({ person: alice, frameTimestamp: 2000 }), factory.face({ person: alice })]);
+    await page.goto(Route.viewAsset({ id: video.id }));
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(false);
+    await app.viewer.openDetailPanel();
+
+    // only the face found in a video frame has a position; the thumbnail face has none
+    const jumpButton = app.viewer.detailPanel.getByRole('button', { name: 'jump_to_time', exact: true });
+    await expect(jumpButton).toHaveCount(1);
+    await expect(jumpButton).toHaveText('0:02');
+    await jumpButton.click();
+
+    // paused on the moment, so it can be checked
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as { videoSeeks: number[] }).videoSeeks))
+      .toContain(2);
+  });
 });
