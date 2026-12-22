@@ -818,6 +818,26 @@ describe(AssetRepository.name, () => {
       ).resolves.toEqual({ facesRecognizedAt, videoFramesAnalyzedAt });
     });
 
+    it('should update the date faces were looked for in the frames of a video and keep it for other jobs', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      await sut.upsertJobStatus({ assetId: asset.id, videoFramesAnalyzedAt: new Date('2026-01-01T00:00:00.000Z') });
+
+      const videoFrameFacesDetectedAt = new Date('2026-02-01T00:00:00.000Z');
+      await sut.upsertJobStatus({ assetId: asset.id, videoFrameFacesDetectedAt });
+      const videoFramesAnalyzedAt = new Date('2026-03-01T00:00:00.000Z');
+      await sut.upsertJobStatus({ assetId: asset.id, videoFramesAnalyzedAt });
+
+      await expect(
+        ctx.database
+          .selectFrom('asset_job_status')
+          .select(['videoFramesAnalyzedAt', 'videoFrameFacesDetectedAt'])
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ videoFramesAnalyzedAt, videoFrameFacesDetectedAt });
+    });
+
     it('should keep the date of the check for turned faces when another job marks its own date', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();

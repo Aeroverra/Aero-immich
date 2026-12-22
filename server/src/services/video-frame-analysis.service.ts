@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { Insertable } from 'kysely';
+import { constants } from 'node:fs/promises';
 import { OnJob } from 'src/decorators.js';
+import type { SystemConfig } from 'src/dtos/config.dto.js';
 import { AssetType, AssetVisibility, DatabaseLock, JobName, JobStatus, QueueName } from 'src/enum.js';
 import type { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import type { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
@@ -16,13 +18,23 @@ import {
 import {
   cosineDistance,
   getFaceSize,
+  getUnconfirmedFrameTimestamps,
   getVideoFrameTimestamps,
   groupVideoFrameFaces,
   parseEmbedding,
   removeDuplicateFrames,
   type VideoFrameEmbedding,
   type VideoFrameFace,
+  type VideoFrameFaceGroup,
 } from 'src/utils/video-frame.js';
+
+type FacialRecognitionConfig = SystemConfig['machineLearning']['facialRecognition'];
+type AnalyzedVideo = {
+  id: string;
+  clusterGroupId: string;
+  fileCreatedAt: Date;
+  faces: { personGroupId: string | null; deletedAt: Date | string | null; embedding: string | null }[];
+};
 
 /**
 frames closer than this to the previous kept frame or the thumbnail add nothing to search. Large CLIP models put
@@ -36,11 +48,20 @@ const FACE_GROUP_MAX_DISTANCE = 0.4;
 const SINGLE_FRAME_FACE_MIN_SCORE = 0.8;
 /** the smallest face kept, relative to the shorter side of the frame */
 const MIN_FACE_SIZE_RATIO = 0.03;
+/** how far from the only frame a person was seen in another frame is looked at, in milliseconds */
+const CONFIRMATION_FRAME_OFFSET = 500;
+/** the most frames of one video that get such a second look */
+const MAX_CONFIRMED_FRAMES = 6;
+/** how much closer than the people on the video another person has to be for a face to be taken as theirs */
+const OTHER_PERSON_MIN_MARGIN = 0.1;
 
 @Injectable()
 export class VideoFrameAnalysisService extends BaseService {
   @OnJob({ name: JobName.AssetAnalyzeVideoFramesQueueAll, queue: QueueName.VideoFrameAnalysis })
-  async handleQueueAnalyzeVideoFrames({ force }: JobOf<JobName.AssetAnalyzeVideoFramesQueueAll>): Promise<JobStatus> {
+  async handleQueueAnalyzeVideoFrames({
+    force,
+    nightly,
+  }: JobOf<JobName.AssetAnalyzeVideoFramesQueueAll>): Promise<JobStatus> {
     const { machineLearning } = await this.getConfig({ withCache: false });
     if (!isVideoFrameAnalysisEnabled(machineLearning)) {
       return JobStatus.Skipped;
@@ -49,9 +70,15 @@ export class VideoFrameAnalysisService extends BaseService {
     // faces found in the thumbnails must exist first, so people already on a video are not added twice
     await this.jobRepository.waitForQueueCompletion(QueueName.ThumbnailGeneration, QueueName.FaceDetection);
 
-    for await (const assets of batched(this.assetJobRepository.streamForVideoFrameAnalysis(force))) {
+    // the nightly run only picks up videos that were never analyzed, looking for faces again is started by hand
+    const detectFaces = !nightly && isVideoFrameFaceDetectionEnabled(machineLearning);
+    for await (const assets of batched(this.assetJobRepository.streamForVideoFrameAnalysis(force, detectFaces))) {
       await this.jobRepository.queueAll(
-        assets.map((asset) => ({ name: JobName.AssetAnalyzeVideoFrames, data: { id: asset.id } })),
+        assets.map((asset) => ({
+          name: JobName.AssetAnalyzeVideoFrames,
+          // a video that only misses the faces keeps the frames it was searched by
+          data: !force && asset.videoFramesAnalyzedAt ? { id: asset.id, facesOnly: true } : { id: asset.id },
+        })),
       );
     }
 
@@ -59,9 +86,17 @@ export class VideoFrameAnalysisService extends BaseService {
   }
 
   @OnJob({ name: JobName.AssetAnalyzeVideoFrames, queue: QueueName.VideoFrameAnalysis })
-  async handleAnalyzeVideoFrames({ id }: JobOf<JobName.AssetAnalyzeVideoFrames>): Promise<JobStatus> {
+  async handleAnalyzeVideoFrames({ id, facesOnly }: JobOf<JobName.AssetAnalyzeVideoFrames>): Promise<JobStatus> {
     const { machineLearning, ffmpeg, image } = await this.getConfig({ withCache: true });
     if (!isVideoFrameAnalysisEnabled(machineLearning)) {
+      return JobStatus.Skipped;
+    }
+
+    const clip = !facesOnly && isSmartSearchEnabled(machineLearning) ? machineLearning.clip : undefined;
+    const facialRecognition = isVideoFrameFaceDetectionEnabled(machineLearning)
+      ? machineLearning.facialRecognition
+      : undefined;
+    if (!clip && !facialRecognition) {
       return JobStatus.Skipped;
     }
 
@@ -70,7 +105,12 @@ export class VideoFrameAnalysisService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.type !== AssetType.Video || asset.visibility === AssetVisibility.Hidden || asset.deletedAt) {
+    if (
+      asset.type !== AssetType.Video ||
+      asset.visibility === AssetVisibility.Hidden ||
+      asset.deletedAt ||
+      asset.isOffline
+    ) {
       return JobStatus.Skipped;
     }
 
@@ -89,30 +129,23 @@ export class VideoFrameAnalysisService extends BaseService {
 
     if (!videoStream) {
       this.logger.warn(`Video frame analysis failed for asset ${id}: missing video metadata`);
-      // marked as analyzed anyway so an unreadable file is not queued again by every "missing" run
-      await this.assetRepository.upsertJobStatus({ assetId: id, videoFramesAnalyzedAt: new Date() });
+      await this.markUnusable(asset);
       return JobStatus.Failed;
     }
 
     const { frameDensity, minFrameInterval, maxFrames } = machineLearning.videoFrameAnalysis;
     const timestamps = getVideoFrameTimestamps(duration, { frameDensity, minFrameInterval, maxFrames });
-    if (timestamps.length === 0) {
+    if (!duration || timestamps.length === 0) {
       this.logger.debug(`Skipping video frame analysis for asset ${id}: unknown duration`);
-      await this.assetRepository.upsertJobStatus({ assetId: id, videoFramesAnalyzedAt: new Date() });
+      await this.markUnusable(asset);
       return JobStatus.Skipped;
     }
-
-    const clip = isSmartSearchEnabled(machineLearning) ? machineLearning.clip : undefined;
-    const facialRecognition = isVideoFrameFaceDetectionEnabled(machineLearning)
-      ? machineLearning.facialRecognition
-      : undefined;
 
     const frameConfig = VideoFrameConfig.create({ ...ffmpeg, targetResolution: image.preview.size.toString() });
     const frames: VideoFrameEmbedding[] = [];
     const faces: VideoFrameFace[] = [];
-    let extractedFrames = 0;
 
-    for (const frameTimestamp of timestamps) {
+    const analyzeFrame = async (frameTimestamp: number, withClip: boolean): Promise<boolean> => {
       let frame: Buffer;
       try {
         frame = await this.mediaRepository.extractVideoFrame(
@@ -121,12 +154,14 @@ export class VideoFrameAnalysisService extends BaseService {
         );
       } catch (error) {
         this.logger.warn(`Could not extract the frame at ${frameTimestamp}ms of asset ${id}: ${error}`);
-        continue;
+        return false;
       }
 
-      extractedFrames++;
       // machine learning errors fail the job so it is retried like the other machine learning jobs
-      const result = await this.machineLearningRepository.analyzeImage(frame, { clip, facialRecognition });
+      const result = await this.machineLearningRepository.analyzeImage(frame, {
+        clip: withClip ? clip : undefined,
+        facialRecognition,
+      });
       if (result.clip) {
         frames.push({ frameTimestamp, embedding: result.clip });
       }
@@ -134,12 +169,20 @@ export class VideoFrameAnalysisService extends BaseService {
       for (const face of result.faces ?? []) {
         faces.push({ ...face, frameTimestamp, imageWidth: result.imageWidth, imageHeight: result.imageHeight });
       }
+
+      return true;
+    };
+
+    let extractedFrames = 0;
+    for (const frameTimestamp of timestamps) {
+      if (await analyzeFrame(frameTimestamp, true)) {
+        extractedFrames++;
+      }
     }
 
     if (extractedFrames === 0) {
       this.logger.warn(`Video frame analysis failed for asset ${id}: no frame could be extracted`);
-      // marked as analyzed anyway so a broken file is not queued again by every "missing" run
-      await this.assetRepository.upsertJobStatus({ assetId: id, videoFramesAnalyzedAt: new Date() });
+      await this.markUnusable(asset);
       return JobStatus.Failed;
     }
 
@@ -161,56 +204,97 @@ export class VideoFrameAnalysisService extends BaseService {
     }
 
     if (facialRecognition) {
-      await this.addFaces(asset, faces, facialRecognition, timestamps.length);
+      if (timestamps.length > 1) {
+        // a person seen in one frame only is looked for right next to it before the clearer detection is asked for
+        const sampled = new Set(timestamps);
+        const getUnconfirmed = () =>
+          getUnconfirmedFrameTimestamps(this.groupFaces(faces, facialRecognition), SINGLE_FRAME_FACE_MIN_SCORE);
+        for (const frameTimestamp of getUnconfirmed().slice(0, MAX_CONFIRMED_FRAMES)) {
+          for (const offset of [CONFIRMATION_FRAME_OFFSET, -CONFIRMATION_FRAME_OFFSET]) {
+            const nearby = frameTimestamp + offset;
+            if (nearby >= 0 && nearby < duration && !sampled.has(nearby) && getUnconfirmed().includes(frameTimestamp)) {
+              await analyzeFrame(nearby, false);
+            }
+          }
+        }
+      }
+
+      await this.addFaces(asset, this.groupFaces(faces, facialRecognition), facialRecognition, timestamps.length);
     }
 
-    await this.assetRepository.upsertJobStatus({ assetId: id, videoFramesAnalyzedAt: new Date() });
+    const now = new Date();
+    await this.assetRepository.upsertJobStatus({
+      assetId: id,
+      ...(!facesOnly && { videoFramesAnalyzedAt: now }),
+      ...(facialRecognition && { videoFrameFacesDetectedAt: now }),
+    });
 
     return JobStatus.Success;
   }
 
-  private async addFaces(
-    asset: { id: string; faces: { personGroupId: string | null; embedding: string | null }[] },
-    faces: VideoFrameFace[],
-    { minScore, maxDistance }: { minScore: number; maxDistance: number },
-    frameCount: number,
-  ) {
+  /**
+  A file that cannot be analyzed is marked so it is not queued again by every "missing" run. A file that cannot be
+  read at all, for example while its storage is not mounted, stays unmarked and is tried again.
+  */
+  private async markUnusable({ id, originalPath }: { id: string; originalPath: string }) {
+    if (!(await this.storageRepository.checkFileExists(originalPath, constants.R_OK))) {
+      this.logger.warn(`The file of video ${id} cannot be read, its frames will be analyzed by a later run`);
+      return;
+    }
+
+    const now = new Date();
+    await this.assetRepository.upsertJobStatus({
+      assetId: id,
+      videoFramesAnalyzedAt: now,
+      videoFrameFacesDetectedAt: now,
+    });
+  }
+
+  private groupFaces(faces: VideoFrameFace[], { minScore, maxDistance, rotationRetry }: FacialRecognitionConfig) {
+    // a face found by turning the frame is accepted with the lower score of that retry
+    const lowestScore = rotationRetry.enabled ? Math.min(minScore, rotationRetry.minScore) : minScore;
     const candidates = faces.filter(
       (face) =>
-        face.score >= minScore &&
+        face.score >= lowestScore &&
         getFaceSize(face) >= MIN_FACE_SIZE_RATIO * Math.min(face.imageWidth, face.imageHeight),
     );
 
+    return groupVideoFrameFaces(candidates, Math.min(maxDistance, FACE_GROUP_MAX_DISTANCE));
+  }
+
+  private async addFaces(
+    asset: AnalyzedVideo,
+    groups: VideoFrameFaceGroup[],
+    { maxDistance }: FacialRecognitionConfig,
+    frameCount: number,
+  ) {
+    const currentFaces = asset.faces.filter(({ deletedAt }) => deletedAt === null);
+    // faces without a person, and faces someone removed from the video, which are never added again
     const knownEmbeddings = asset.faces
+      .filter(({ personGroupId, deletedAt }) => personGroupId === null || deletedAt !== null)
       .map(({ embedding }) => embedding)
       .filter((embedding) => embedding !== null)
       .map((embedding) => parseEmbedding(embedding));
     const personGroupIds = [
       ...new Set(
-        asset.faces.map(({ personGroupId }) => personGroupId).filter((personGroupId) => personGroupId !== null),
+        currentFaces.map(({ personGroupId }) => personGroupId).filter((personGroupId) => personGroupId !== null),
       ),
     ];
 
     const facesToAdd: (Insertable<AssetFaceTable> & { id: string; assetId: string })[] = [];
     const embeddings: FaceSearchTable[] = [];
 
-    for (const { face, frameCount: seenIn } of groupVideoFrameFaces(
-      candidates,
-      Math.min(maxDistance, FACE_GROUP_MAX_DISTANCE),
-    )) {
+    for (const { face, frameCount: seenIn } of groups) {
       if (seenIn === 1 && frameCount > 1 && face.score < SINGLE_FRAME_FACE_MIN_SCORE) {
         continue;
       }
 
-      // skip people already on this video: faces found in the thumbnail or earlier runs, and people
-      // tagged without a face embedding (for example manual whole-frame faces) matched by their other faces
       const embedding = parseEmbedding(face.embedding);
       if (knownEmbeddings.some((known) => cosineDistance(known, embedding) <= maxDistance)) {
         continue;
       }
 
-      const personDistance = await this.searchRepository.getMinFaceDistance(face.embedding, personGroupIds);
-      if (personDistance !== null && personDistance <= maxDistance) {
+      if (await this.isPersonOnVideo(asset, face.embedding, personGroupIds, maxDistance)) {
         continue;
       }
 
@@ -239,5 +323,35 @@ export class VideoFrameAnalysisService extends BaseService {
 
     const jobs: JobItem[] = facesToAdd.map((face) => ({ name: JobName.FacialRecognition, data: { id: face.id } }));
     await this.jobRepository.queueAll([{ name: JobName.FacialRecognitionQueueAll, data: { force: false } }, ...jobs]);
+  }
+
+  /**
+  Whether the face is of a person already on the video: found in the thumbnail or an earlier run, or tagged without a
+  face embedding (for example a manual whole-frame face) and matched by their other faces. A face that resembles
+  someone on the video is still added when a person who is not on it is clearly the closer match, so people who look
+  alike are not taken for one another.
+  */
+  private async isPersonOnVideo(
+    { clusterGroupId, fileCreatedAt }: AnalyzedVideo,
+    embedding: string,
+    personGroupIds: string[],
+    maxDistance: number,
+  ): Promise<boolean> {
+    const distance = await this.searchRepository.getMinFaceDistance(embedding, personGroupIds);
+    if (distance === null || distance > maxDistance) {
+      return false;
+    }
+
+    const [other] = await this.searchRepository.searchFaces({
+      clusterGroupId,
+      embedding,
+      maxDistance,
+      numResults: 1,
+      hasPerson: true,
+      excludePersonGroupIds: personGroupIds,
+      minBirthDate: new Date(fileCreatedAt),
+    });
+
+    return !other || other.distance + OTHER_PERSON_MIN_MARGIN > distance;
   }
 }

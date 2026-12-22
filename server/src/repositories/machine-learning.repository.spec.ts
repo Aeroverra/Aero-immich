@@ -197,6 +197,87 @@ describe(MachineLearningRepository.name, () => {
     });
   });
 
+  describe('analyzeImage', () => {
+    const face = { boundingBox: { x1: 1, y1: 2, x2: 3, y2: 4 }, embedding: '[1, 2, 3]', score: 0.9 };
+    const clip = { modelName: 'ViT-B-32__openai' };
+    const rotationRetry = { enabled: true, minScore: 0.6, minCandidateScore: 0.2 };
+    const facialRecognition = { modelName: 'buffalo_l', minScore: 0.7, rotationRetry };
+    const frame = Buffer.from('video frame');
+
+    it('should ask for turned faces in a frame and leave the candidates out', async () => {
+      reply = {
+        clip: '[0.1, 0.2]',
+        'facial-recognition': { faces: [face], candidates: [{ ...face, score: 0.4, angle: 90 }] },
+        imageHeight: 100,
+        imageWidth: 200,
+      };
+
+      await expect(sut.analyzeImage(frame, { clip, facialRecognition })).resolves.toEqual({
+        imageHeight: 100,
+        imageWidth: 200,
+        clip: '[0.1, 0.2]',
+        faces: [face],
+      });
+
+      expect(received).toContain('video frame');
+      expect(received).toContain('"clip":{"visual":{"modelName":"ViT-B-32__openai"}}');
+      expect(received).toContain('"options":{"minScore":0.7,"rotationRetry":{"minScore":0.6,"minCandidateScore":0.2}}');
+    });
+
+    it('should return the faces of an older service that answers them alone', async () => {
+      reply = { 'facial-recognition': [face], imageHeight: 100, imageWidth: 200 };
+
+      await expect(sut.analyzeImage(frame, { facialRecognition })).resolves.toEqual({
+        imageHeight: 100,
+        imageWidth: 200,
+        clip: undefined,
+        faces: [face],
+      });
+      expect(received).not.toContain('"clip"');
+    });
+
+    it('should not ask for turned faces in a frame when that is off', async () => {
+      reply = { 'facial-recognition': [face], imageHeight: 100, imageWidth: 200 };
+
+      await sut.analyzeImage(frame, {
+        facialRecognition: { ...facialRecognition, rotationRetry: { ...rotationRetry, enabled: false } },
+      });
+
+      expect(received).toContain('"options":{"minScore":0.7}');
+      expect(received).not.toContain('rotationRetry');
+    });
+
+    it('should ask a service that refuses to look for turned faces again without that', async () => {
+      refused = 'rotationRetry';
+      reply = { clip: '[0.1, 0.2]', 'facial-recognition': [face], imageHeight: 100, imageWidth: 200 };
+
+      await expect(sut.analyzeImage(frame, { clip, facialRecognition })).resolves.toEqual({
+        imageHeight: 100,
+        imageWidth: 200,
+        clip: '[0.1, 0.2]',
+        faces: [face],
+      });
+
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toContain('video frame');
+      expect(requests[1]).toContain('"clip":{"visual":{"modelName":"ViT-B-32__openai"}}');
+      expect(requests[1]).toContain('"options":{"minScore":0.7}');
+      expect(logger.log).not.toHaveBeenCalledWith(expect.stringContaining('unhealthy'));
+    });
+
+    it('should return no faces when only the frame itself is embedded', async () => {
+      reply = { clip: '[0.1, 0.2]', imageHeight: 100, imageWidth: 200 };
+
+      await expect(sut.analyzeImage(frame, { clip })).resolves.toEqual({
+        imageHeight: 100,
+        imageWidth: 200,
+        clip: '[0.1, 0.2]',
+        faces: undefined,
+      });
+      expect(received).not.toContain('facial-recognition');
+    });
+  });
+
   it('should mark the server unhealthy when another request fails', async () => {
     status = 500;
 

@@ -573,6 +573,7 @@ export class AssetRepository {
               ocrAt: eb.ref('excluded.ocrAt'),
               autoStackedAt: eb.ref('excluded.autoStackedAt'),
               videoFramesAnalyzedAt: eb.ref('excluded.videoFramesAnalyzedAt'),
+              videoFrameFacesDetectedAt: eb.ref('excluded.videoFrameFacesDetectedAt'),
             },
             values[0],
           ),

@@ -357,6 +357,8 @@ export type AdminConfigNightlyTasksDto = {
     generateMemories: boolean;
     /** Missing thumbnails */
     missingThumbnails: boolean;
+    /** Enhanced video analysis for videos that were not analyzed yet */
+    missingVideoFrames: boolean;
     /** Remove stale uploads */
     removeStaleUploads: boolean;
     /** Start time (HH:MM) */

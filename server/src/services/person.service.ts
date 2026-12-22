@@ -6,6 +6,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { Chunked, OnJob } from 'src/decorators.js';
 import { BulkIdErrorReason, BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
+import type { SystemConfig } from 'src/dtos/config.dto.js';
 import {
   AssetFaceCreateDto,
   AssetFaceDeleteDto,
@@ -50,6 +51,7 @@ import {
   VectorIndex,
 } from 'src/enum.js';
 import { PersonId } from 'src/repositories/person.repository.js';
+import type { FaceEmbeddingSearch, FaceSearchResult } from 'src/repositories/search.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { DB } from 'src/schema/index.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
@@ -101,6 +103,8 @@ const getWholeAssetDimensions = (asset: {
   return original.width && original.height ? original : { width: 1, height: 1 };
 };
 
+/** how many times the faces a person needs are looked at when the closest ones share an asset */
+const FRAME_PERSON_SEARCH_FACTOR = 4;
 /** stand-in person thumbnails being cut on demand, shared by every request this server handles */
 const fallbackCuts = { running: 0, waiting: [] as (() => void)[], inFlight: new Map<string, Promise<boolean>>() };
 
@@ -819,6 +823,26 @@ export class PersonService extends BaseService {
     nightly,
     clusterGroupId,
   }: JobOf<JobName.FacialRecognitionQueueAll>): Promise<JobStatus> {
+    const status = await this.queueRecognizeFaces({ force, nightly, clusterGroupId });
+
+    // the queue runs one job at a time in order, so the suggestions are worked out once these faces are recognized
+    // people named or merged during the day open up new questions even on a night without faces to recognize
+    // they are queued here and not beside the nightly run, which would see them waiting and take itself for a repeat
+    if (nightly || status === JobStatus.Success) {
+      await this.jobRepository.queue({
+        name: JobName.PersonSuggestionsQueueAll,
+        data: { force: nightly ? true : force },
+      });
+    }
+
+    return status;
+  }
+
+  private queueRecognizeFaces({
+    force,
+    nightly,
+    clusterGroupId,
+  }: JobOf<JobName.FacialRecognitionQueueAll>): Promise<JobStatus> {
     return this.databaseRepository.withLock(DatabaseLock.FacialRecognition, async () => {
       const { machineLearning } = await this.getConfig({ withCache: false });
       if (!isFacialRecognitionEnabled(machineLearning)) {
@@ -833,7 +857,8 @@ export class PersonService extends BaseService {
           this.personRepository.getLatestFaceDate(),
         ]);
 
-        if (state?.lastRun && latestFaceDate && state.lastRun > latestFaceDate) {
+        // compared as dates: the database writes its date in another format than the one the last run is stored in
+        if (state?.lastRun && latestFaceDate && new Date(state.lastRun) > new Date(latestFaceDate)) {
           this.logger.debug('Skipping facial recognition nightly since no face has been added since the last run');
           return JobStatus.Skipped;
         }
@@ -869,9 +894,6 @@ export class PersonService extends BaseService {
 
       await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { lastRun });
 
-      // the queue runs one job at a time in order, so the suggestions are worked out once these faces are recognized
-      await this.jobRepository.queue({ name: JobName.PersonSuggestionsQueueAll, data: { force } });
-
       return JobStatus.Success;
     });
   }
@@ -906,12 +928,13 @@ export class PersonService extends BaseService {
       }
 
       const { ownerId, clusterGroupId } = face.asset;
+      const minBirthDate = new Date(face.asset.fileCreatedAt);
       const matches = await this.searchRepository.searchFaces({
         clusterGroupId,
         embedding: face.faceSearch.embedding,
         maxDistance: machineLearning.facialRecognition.maxDistance,
         numResults: machineLearning.facialRecognition.minFaces,
-        minBirthDate: new Date(face.asset.fileCreatedAt),
+        minBirthDate,
       });
 
       // `matches` also includes the face itself
@@ -943,15 +966,14 @@ export class PersonService extends BaseService {
           maxDistance: machineLearning.facialRecognition.maxDistance,
           numResults: 1,
           hasPerson: true,
-          minBirthDate: new Date(face.asset.fileCreatedAt),
+          minBirthDate,
         });
 
         personGroupId = isAllowed(matchWithPerson?.personGroupId ?? null) ? matchWithPerson.personGroupId! : undefined;
       }
 
-      // faces found only in video frames wait for a matching person unless creating people from them is allowed
-      const canCreatePerson = face.frameTimestamp === null || machineLearning.videoFrameAnalysis.createPeople;
-      if (!personGroupId && isCore && canCreatePerson) {
+      const search = { clusterGroupId, embedding: face.faceSearch.embedding, minBirthDate };
+      if (!personGroupId && isCore && (await this.canCreatePerson(face, matches, search, machineLearning))) {
         const group = await this.personRepository.createGroup(ownerId);
         personGroupId = group.id;
         this.logger.log(`Created person group ${personGroupId} for face ${id}`);
@@ -976,6 +998,40 @@ export class PersonService extends BaseService {
 
       return JobStatus.Success;
     });
+  }
+
+  /**
+  A face of the preview image may always start a person. A face found only in a video frame may when that is allowed
+  and the faces it matches are spread over enough assets: one video seen many times is no reason for a new person.
+  */
+  private async canCreatePerson(
+    face: { frameTimestamp: number | null },
+    matches: FaceSearchResult[],
+    search: Pick<FaceEmbeddingSearch, 'clusterGroupId' | 'embedding' | 'minBirthDate'>,
+    { facialRecognition, videoFrameAnalysis }: SystemConfig['machineLearning'],
+  ): Promise<boolean> {
+    if (face.frameTimestamp === null) {
+      return true;
+    }
+
+    if (!videoFrameAnalysis.createPeople) {
+      return false;
+    }
+
+    const { minFaces, maxDistance } = facialRecognition;
+    const countAssets = (faces: FaceSearchResult[]) => new Set(faces.map(({ assetId }) => assetId)).size;
+    if (countAssets(matches) >= minFaces) {
+      return true;
+    }
+
+    // the closest faces can share an asset, so more of them are looked at before giving up
+    const more = await this.searchRepository.searchFaces({
+      ...search,
+      maxDistance,
+      numResults: minFaces * FRAME_PERSON_SEARCH_FACTOR,
+    });
+
+    return countAssets(more) >= minFaces;
   }
 
   @OnJob({ name: JobName.PersonFileMigration, queue: QueueName.Migration })

@@ -1025,7 +1025,8 @@ order by
 
 -- AssetJobRepository.streamForVideoFrameAnalysis
 select
-  "asset"."id"
+  "asset"."id",
+  "job_status"."videoFramesAnalyzedAt"
 from
   "asset"
   inner join "asset_job_status" as "job_status" on "assetId" = "asset"."id"
@@ -1045,14 +1046,43 @@ where
 order by
   "asset"."fileCreatedAt" desc
 
+-- AssetJobRepository.streamForVideoFrameAnalysis (missing with frame faces)
+select
+  "asset"."id",
+  "job_status"."videoFramesAnalyzedAt"
+from
+  "asset"
+  inner join "asset_job_status" as "job_status" on "assetId" = "asset"."id"
+where
+  "asset"."visibility" != $1
+  and "asset"."deletedAt" is null
+  and exists (
+    select
+    from
+      "asset_file"
+    where
+      "assetId" = "asset"."id"
+      and "asset_file"."type" = $2
+  )
+  and "asset"."type" = 'VIDEO'
+  and (
+    "job_status"."videoFramesAnalyzedAt" is null
+    or "job_status"."videoFrameFacesDetectedAt" is null
+  )
+order by
+  "asset"."fileCreatedAt" desc
+
 -- AssetJobRepository.getForVideoFrameAnalysis
 select
   "asset"."id",
   "asset"."type",
   "asset"."visibility",
   "asset"."deletedAt",
+  "asset"."isOffline",
   "asset"."originalPath",
   "asset"."duration",
+  "asset"."fileCreatedAt",
+  "user"."clusterGroupId",
   "smart_search"."embedding" as "thumbnailEmbedding",
   (
     select
@@ -1101,18 +1131,19 @@ select
         select
           "asset_face"."id",
           "asset_face"."personGroupId",
+          "asset_face"."deletedAt",
           "face_search"."embedding"
         from
           "asset_face"
           left join "face_search" on "face_search"."faceId" = "asset_face"."id"
         where
           "asset_face"."assetId" = "asset"."id"
-          and "asset_face"."deletedAt" is null
       ) as agg
   ) as "faces"
 from
   "asset"
   inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
+  inner join "user" on "user"."id" = "asset"."ownerId"
   left join "asset_video" on "asset_video"."assetId" = "asset"."id"
   left join "smart_search" on "smart_search"."assetId" = "asset"."id"
 where

@@ -203,6 +203,27 @@ describe(PersonRepository.name, () => {
     });
   });
 
+  describe('getLatestFaceDate', () => {
+    it('should return the later of the dates faces were looked for in previews and in video frames', async () => {
+      const { ctx, sut } = setup(await getKyselyDB());
+      const { user } = await ctx.newUser();
+      const { asset: photo } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: video } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newJobStatus({ assetId: photo.id });
+      await ctx.newJobStatus({ assetId: video.id });
+      const set = (assetId: string, values: { facesRecognizedAt?: Date; videoFrameFacesDetectedAt?: Date | null }) =>
+        ctx.database.updateTable('asset_job_status').set(values).where('assetId', '=', assetId).execute();
+      await set(photo.id, { facesRecognizedAt: new Date('2026-01-01T00:00:00.000Z') });
+      await set(video.id, { facesRecognizedAt: new Date('2025-01-01T00:00:00.000Z') });
+
+      const latest = async () => new Date((await sut.getLatestFaceDate())!).toISOString();
+      await expect(latest()).resolves.toBe('2026-01-01T00:00:00.000Z');
+
+      await set(video.id, { videoFrameFacesDetectedAt: new Date('2026-02-01T00:00:00.000Z') });
+      await expect(latest()).resolves.toBe('2026-02-01T00:00:00.000Z');
+    });
+  });
+
   describe('createAll', () => {
     it('should create people in the groups they were given', async () => {
       const { ctx, sut } = setup();

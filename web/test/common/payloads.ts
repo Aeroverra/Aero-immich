@@ -333,6 +333,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
     clusterNewFaces: true,
     removeStaleUploads: true,
     autoStack: true,
+    missingVideoFrames: true,
   },
   trash: { enabled: true, days: 30 },
   theme: { customCss: '' },

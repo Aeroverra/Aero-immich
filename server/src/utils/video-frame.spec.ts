@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   VideoFrameFace,
   cosineDistance,
+  getUnconfirmedFrameTimestamps,
   getVideoFrameTimestamps,
   groupVideoFrameFaces,
   removeDuplicateFrames,
@@ -83,6 +84,33 @@ describe('removeDuplicateFrames', () => {
     ];
 
     expect(removeDuplicateFrames(frames, 0.03, '[1, 0.001]').map(({ frameTimestamp }) => frameTimestamp)).toEqual([2]);
+  });
+});
+
+describe('getUnconfirmedFrameTimestamps', () => {
+  it('should list each frame once that has an unclear person seen in no other frame, clearest person first', () => {
+    const groups = groupVideoFrameFaces(
+      [
+        face([1, 0, 0, 0, 0], { frameTimestamp: 1000, score: 0.7 }),
+        face([0, 1, 0, 0, 0], { frameTimestamp: 2000, score: 0.75 }),
+        face([0, 0, 1, 0, 0], { frameTimestamp: 2000, score: 0.65 }),
+        face([0, 0, 0, 1, 0], { frameTimestamp: 3000, score: 0.85 }),
+        face([0, 0, 0, 0, 1], { frameTimestamp: 4000, score: 0.7 }),
+        face([0, 0, 0, 0.05, 1], { frameTimestamp: 5000, score: 0.72 }),
+      ],
+      0.4,
+    );
+
+    expect(getUnconfirmedFrameTimestamps(groups, 0.8)).toEqual([2000, 1000]);
+  });
+
+  it('should list nothing when every person is clear or seen twice', () => {
+    const groups = groupVideoFrameFaces(
+      [face([1, 0], { frameTimestamp: 1000, score: 0.8 }), face([0, 1], { frameTimestamp: 2000, score: 0.9 })],
+      0.4,
+    );
+
+    expect(getUnconfirmedFrameTimestamps(groups, 0.8)).toEqual([]);
   });
 });
 

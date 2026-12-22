@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { AssetFileType, SourceType } from 'src/enum.js';
+import { AssetFileType, AssetType, SourceType } from 'src/enum.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -190,6 +190,100 @@ describe(AssetJobRepository.name, () => {
       const asset = await newDetectedAsset(ctx, true);
 
       await expect(ids(sut.streamForDetectFacesJob(true, true))).resolves.toContain(asset.id);
+    });
+  });
+
+  describe('streamForVideoFrameAnalysis', () => {
+    const newVideo = async (
+      ctx: ReturnType<typeof setup>['ctx'],
+      status: { videoFramesAnalyzedAt?: Date; videoFrameFacesDetectedAt?: Date } = {},
+      type = AssetType.Video,
+    ) => {
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, type });
+      await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: 'preview.jpg' });
+      await ctx.newJobStatus({ assetId: asset.id });
+      await ctx.database
+        .updateTable('asset_job_status')
+        .set({
+          videoFramesAnalyzedAt: status.videoFramesAnalyzedAt ?? null,
+          videoFrameFacesDetectedAt: status.videoFrameFacesDetectedAt ?? null,
+        })
+        .where('assetId', '=', asset.id)
+        .execute();
+      return asset;
+    };
+    const analyzedAt = new Date('2026-01-01T00:00:00.000Z');
+
+    it('should queue a video that was never analyzed, and no photo', async () => {
+      const { ctx, sut } = setup();
+      const video = await newVideo(ctx);
+      const photo = await newVideo(ctx, {}, AssetType.Image);
+
+      const queued = await consume(sut.streamForVideoFrameAnalysis(false, true));
+
+      expect(queued).toContainEqual({ id: video.id, videoFramesAnalyzedAt: null });
+      expect(queued.map(({ id }) => id)).not.toContain(photo.id);
+      await expect(ids(sut.streamForVideoFrameAnalysis(false))).resolves.toContain(video.id);
+    });
+
+    it('should queue a video whose frames were stored before faces were looked for in them', async () => {
+      const { ctx, sut } = setup();
+      const video = await newVideo(ctx, { videoFramesAnalyzedAt: analyzedAt });
+
+      await expect(consume(sut.streamForVideoFrameAnalysis(false, true))).resolves.toContainEqual({
+        id: video.id,
+        videoFramesAnalyzedAt: analyzedAt,
+      });
+      await expect(ids(sut.streamForVideoFrameAnalysis(false, false))).resolves.not.toContain(video.id);
+      await expect(ids(sut.streamForVideoFrameAnalysis(false))).resolves.not.toContain(video.id);
+    });
+
+    it('should leave out a video that had its frames stored and its faces looked for', async () => {
+      const { ctx, sut } = setup();
+      const video = await newVideo(ctx, { videoFramesAnalyzedAt: analyzedAt, videoFrameFacesDetectedAt: analyzedAt });
+
+      await expect(ids(sut.streamForVideoFrameAnalysis(false, true))).resolves.not.toContain(video.id);
+    });
+
+    it('should queue every video when forced', async () => {
+      const { ctx, sut } = setup();
+      const video = await newVideo(ctx, { videoFramesAnalyzedAt: analyzedAt, videoFrameFacesDetectedAt: analyzedAt });
+
+      await expect(ids(sut.streamForVideoFrameAnalysis(true, true))).resolves.toContain(video.id);
+    });
+  });
+
+  describe('getForVideoFrameAnalysis', () => {
+    it('should return the faces that were removed from the video too, with the group that clusters its owner', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+      await ctx.newExif({ assetId: asset.id, make: 'Canon' });
+      const { assetFace: kept } = await ctx.newAssetFace({ assetId: asset.id });
+      const { assetFace: removed } = await ctx.newAssetFace({ assetId: asset.id });
+      const embedding = `[${[1, ...Array.from({ length: 511 }, () => 0)]}]`;
+      await ctx.database.insertInto('face_search').values({ faceId: removed.id, embedding }).execute();
+      await ctx.database
+        .updateTable('asset_face')
+        .set({ deletedAt: new Date('2026-01-01T00:00:00.000Z') })
+        .where('id', '=', removed.id)
+        .execute();
+
+      const found = await sut.getForVideoFrameAnalysis(asset.id);
+
+      expect(found).toEqual(
+        expect.objectContaining({ id: asset.id, isOffline: false, clusterGroupId: user.clusterGroupId }),
+      );
+      expect(found!.fileCreatedAt).toBeInstanceOf(Date);
+      expect(found!.faces).toHaveLength(2);
+      expect(found!.faces).toContainEqual({ id: kept.id, personGroupId: null, deletedAt: null, embedding: null });
+      expect(found!.faces).toContainEqual({
+        id: removed.id,
+        personGroupId: null,
+        deletedAt: expect.any(String),
+        embedding: expect.stringMatching(/^\[1,0,/),
+      });
     });
   });
 
