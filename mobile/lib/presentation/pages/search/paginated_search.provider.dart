@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/search.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
@@ -34,19 +35,27 @@ class SearchState {
 }
 
 final paginatedSearchProvider = StateNotifierProvider<PaginatedSearchNotifier, SearchState>(
-  (ref) => PaginatedSearchNotifier(ref.watch(searchServiceProvider), ref.watch(driftProvider).remoteAssetRepository),
+  (ref) => PaginatedSearchNotifier(
+    ref.watch(searchServiceProvider),
+    ref.watch(driftProvider).remoteAssetRepository,
+    groupAutoStacks: () => ref.read(Store.userMetadata.preferences()).valueOrNull?.groupAutoStacks ?? true,
+  ),
 );
 
 class PaginatedSearchNotifier extends StateNotifier<SearchState> {
   final SearchService _searchService;
   final RemoteAssetRepository _remoteAssetRepository;
+  final bool Function() _groupAutoStacks;
   final _assetCountController = StreamController<int>.broadcast();
 
   StreamSubscription<Set<String>>? _deletedIdsSubscription;
   List<BaseAsset> _results = const [];
   int? _nextPage = 1;
 
-  PaginatedSearchNotifier(this._searchService, this._remoteAssetRepository) : super(const SearchState());
+  /// [groupAutoStacks] says whether automatic stacks show once too; without it they do, like the default preference
+  PaginatedSearchNotifier(this._searchService, this._remoteAssetRepository, {bool Function()? groupAutoStacks})
+    : _groupAutoStacks = groupAutoStacks ?? (() => true),
+      super(const SearchState());
 
   Stream<int> get assetCount => _assetCountController.stream.distinct();
 
@@ -57,7 +66,16 @@ class PaginatedSearchNotifier extends StateNotifier<SearchState> {
 
     state = SearchState(assets: state.assets, nextPage: state.nextPage, isLoading: true);
 
-    final result = await _searchService.search(filter, state.nextPage!);
+    final result = await _searchService.search(
+      filter,
+      state.nextPage!,
+      // every stack the search listed so far, also of results deleted since
+      shownStackIds: {
+        for (final asset in _results)
+          if (asset case RemoteAsset(:final stackId?)) stackId,
+      },
+      groupAutoStacks: _groupAutoStacks(),
+    );
 
     if (!mounted) {
       return;
