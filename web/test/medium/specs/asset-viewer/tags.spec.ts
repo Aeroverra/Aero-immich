@@ -17,6 +17,7 @@ test.describe('detail panel tags', () => {
 
     await app.viewer.addTagButton.click();
     await app.viewer.tagPicker.pick('Travel');
+    await app.viewer.tagPicker.toggleButton.click();
 
     await expect(app.viewer.tag('Travel')).toBeVisible();
     expect(api.upsertTags).not.toHaveBeenCalled();
@@ -32,6 +33,7 @@ test.describe('detail panel tags', () => {
 
     await app.viewer.addTagButton.click();
     await app.viewer.tagPicker.pick('Japan');
+    await app.viewer.tagPicker.toggleButton.click();
 
     await expect(app.viewer.tag('Japan')).toBeVisible();
     expect(api.upsertTags).toHaveBeenCalledWith({ body: { tags: ['Japan'] } });
@@ -78,8 +80,47 @@ test.describe('detail panel tags', () => {
     await app.viewer.waitForAsset(second);
     await expect(app.viewer.tagPicker.search).toBeVisible();
     await app.viewer.tagPicker.pick('Travel');
+    await app.viewer.tagPicker.toggleButton.click();
 
     await expect(app.viewer.tag('Travel')).toBeVisible();
     expect(api.bulkTagAssets).toHaveBeenCalledWith({ body: { assetIds: [second.id], tagIds: [travel.id] } });
   });
+
+  test('editing shows only the picker, with the tags of the asset checked', async ({ page, data, app }) => {
+    const travel = factory.tag({ name: 'Travel' });
+    const asset = factory.asset({ tags: [travel] });
+    data.addTags(travel).addAssets(asset);
+    await page.goto(Route.viewAsset({ id: asset.id }));
+    await app.viewer.waitForAsset(asset);
+    await app.viewer.openDetailPanel();
+    await expect(app.viewer.tag('Travel')).toBeVisible();
+
+    await app.viewer.tagPicker.toggleButton.click();
+
+    await expect(app.viewer.tagPicker.search).toBeVisible();
+    await expect(page.getByTestId('detail-panel-tags')).toHaveCount(0);
+    await expect(page.getByTestId('detail-panel-tags-section').getByLabel('Travel', { exact: true })).toBeChecked();
+
+    await app.viewer.tagPicker.toggleButton.click();
+
+    await expect(app.viewer.tag('Travel')).toBeVisible();
+    await expect(app.viewer.tagPicker.search).toHaveCount(0);
+  });
+
+  for (const { color, text } of [
+    { color: '#ffeb3b', text: 'rgb(0, 0, 0)' },
+    { color: '#1a237e', text: 'rgb(255, 255, 255)' },
+  ]) {
+    test(`a tag in ${color} wears its color with readable text`, async ({ page, data, app }) => {
+      const travel = factory.tag({ name: 'Travel', color });
+      const asset = factory.asset({ tags: [travel] });
+      data.addTags(travel).addAssets(asset);
+      await page.goto(Route.viewAsset({ id: asset.id }));
+      await app.viewer.waitForAsset(asset);
+      await app.viewer.openDetailPanel();
+
+      await expect(app.viewer.tag('Travel')).toHaveCSS('color', text);
+      await expect(app.viewer.removeTagButton).toHaveCSS('color', text);
+    });
+  }
 });
