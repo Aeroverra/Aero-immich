@@ -4,10 +4,11 @@ import { ExifDateTime, WriteTags, exiftool } from 'exiftool-vendored';
 import ffmpeg, { FfprobeData, FfprobeStream } from 'fluent-ffmpeg';
 import { camelCase, upperFirst } from 'lodash-es';
 import { Duration } from 'luxon';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { setPriority } from 'node:os';
 import { Writable } from 'node:stream';
+import { promisify } from 'node:util';
 import { Exif } from 'src/database.js';
 import {
   AacProfile,
@@ -33,6 +34,7 @@ import type {
   VideoInfo,
   VideoPacketInfo,
 } from 'src/types.js';
+import { isMirrorMatrix } from 'src/utils/media.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 import { JpegStreamSplitter } from 'src/utils/video-frame.js';
 
@@ -40,6 +42,8 @@ const probe = (input: string, options: string[]): Promise<FfprobeData> =>
   new Promise((resolve, reject) =>
     ffmpeg.ffprobe(input, options, (error, data) => (error ? reject(error) : resolve(data))),
   );
+
+const execFileAsync = promisify(execFile);
 
 const pascalCase = (str: string) => upperFirst(camelCase(str.toLowerCase()));
 
@@ -188,6 +192,7 @@ export class MediaRepository {
 
   async probe(input: string, options?: ProbeOptions): Promise<VideoInfo> {
     const results = await probe(input, options?.countFrames ? ['-count_packets'] : []); // gets frame count quickly: https://stackoverflow.com/a/28376817
+    await this.clearMirrorRotation(input, results.streams);
     return {
       format: {
         formatName: results.format.format_name,
@@ -635,6 +640,23 @@ export class MediaRepository {
     }
 
     return ffmpegCall;
+  }
+
+  // ffprobe reports a video that is only mirrored as turned by 180 degrees, its matrix tells the two apart
+  private async clearMirrorRotation(input: string, streams: FfprobeStream[]) {
+    for (const stream of streams) {
+      if (stream.codec_type !== 'video' || Math.abs(this.parseInt(stream.rotation)) !== 180) {
+        continue;
+      }
+
+      const args = ['-v', 'error', '-select_streams', String(stream.index)];
+      args.push('-show_entries', 'stream_side_data=displaymatrix', '-of', 'json', input);
+      const { stdout } = await execFileAsync('ffprobe', args, { timeout: 60_000 });
+      const sideData: { displaymatrix?: string }[] = JSON.parse(stdout).streams?.[0]?.side_data_list ?? [];
+      if (sideData.some(({ displaymatrix }) => displaymatrix && isMirrorMatrix(displaymatrix))) {
+        stream.rotation = '0';
+      }
+    }
   }
 
   private isFragmented({ format, streams }: FfprobeData): boolean {

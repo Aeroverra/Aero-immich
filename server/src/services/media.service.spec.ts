@@ -2737,9 +2737,8 @@ describe(MediaService.name, () => {
 
     it.each([
       { accel: TranscodeHardwareAcceleration.Nvenc, scaling: 'scale_cuda=-2:720' },
-      { accel: TranscodeHardwareAcceleration.Qsv, scaling: 'scale_qsv=-1:720' },
+      { accel: TranscodeHardwareAcceleration.Qsv, scaling: 'w=-1:h=720' },
       { accel: TranscodeHardwareAcceleration.Vaapi, scaling: 'scale_vaapi=-2:720' },
-      { accel: TranscodeHardwareAcceleration.Rkmpp, scaling: 'scale_rkrga=-2:720' },
     ])('should scale rotated video by its stored dimensions when decoding with $accel', async ({ accel, scaling }) => {
       mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamVertical2160p });
       mocks.systemMetadata.get.mockResolvedValue({

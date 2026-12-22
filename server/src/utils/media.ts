@@ -37,6 +37,38 @@ export const isVideoRotated = (videoStream: VideoStreamInfo): boolean => Math.ab
 export const isVideoVertical = (videoStream: VideoStreamInfo): boolean =>
   videoStream.height > videoStream.width !== isVideoRotated(videoStream);
 
+// whether a display matrix, as ffprobe prints it, mirrors the frames
+export const isMirrorMatrix = (matrix: string): boolean => {
+  const [[a, b] = [], [c, d] = []] = matrix
+    .trim()
+    .split('\n')
+    .map((row) =>
+      row
+        .replace(/^\s*\d+:/, '')
+        .trim()
+        .split(/\s+/)
+        .map(Number),
+    );
+  return a * d < b * c;
+};
+
+type VideoTurn = 'clock' | 'cclock' | 'reversal';
+
+// the turn that brings the stored frames upright, as the transpose filters call it
+const getUprightTurn = (videoStream: VideoStreamInfo): VideoTurn | undefined => {
+  switch (videoStream.rotation) {
+    case -90: {
+      return 'clock';
+    }
+    case 90: {
+      return 'cclock';
+    }
+    case 180: {
+      return 'reversal';
+    }
+  }
+};
+
 export const getOutputSize = (videoStream: VideoStreamInfo, targetRes: number) => {
   const factor = Math.max(videoStream.height, videoStream.width) / Math.min(videoStream.height, videoStream.width);
   let larger = Math.round(targetRes * factor);
@@ -147,7 +179,7 @@ export class BaseConfig implements VideoCodecSWConfig {
 
   getCommand(target: TranscodeTarget, video: VideoStreamInfo, audio?: AudioStreamInfo, format?: VideoFormat) {
     const options = {
-      inputOptions: this.getBaseInputOptions(video, format),
+      inputOptions: this.getInputOptions(target, video, format),
       outputOptions: [
         ...this.getBaseOutputOptions(target, video, audio),
         ...this.getPresetOptions(),
@@ -176,7 +208,7 @@ export class BaseConfig implements VideoCodecSWConfig {
   }
 
   getHlsCommand(options: HlsCommandOptions, video: VideoStreamInfo, audio?: AudioStreamInfo) {
-    const args: string[] = this.getBaseInputOptions(video);
+    const args: string[] = this.getInputOptions(options.target, video);
     if (options.seekSeconds) {
       args.push('-ss', String(options.seekSeconds));
     }
@@ -230,6 +262,17 @@ export class BaseConfig implements VideoCodecSWConfig {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   getBaseInputOptions(videoStream: VideoStreamInfo, format?: VideoFormat): string[] {
     return this.getInputThreadOptions();
+  }
+
+  private getInputOptions(target: TranscodeTarget, videoStream: VideoStreamInfo, format?: VideoFormat) {
+    const options = this.getBaseInputOptions(videoStream, format);
+    // Whether a re-encode keeps the rotation of the input when decoding with -noautorotate depends on the ffmpeg version.
+    // The filters turn the frames upright, so make sure the output never has a rotation on top of that.
+    const isEncoding = [TranscodeTarget.All, TranscodeTarget.Video].includes(target);
+    if (isEncoding && this.getTurn(videoStream)) {
+      options.push('-display_rotation', '0');
+    }
+    return options;
   }
 
   getBaseOutputOptions(target: TranscodeTarget, videoStream: VideoStreamInfo, audioStream?: AudioStreamInfo) {
@@ -374,6 +417,12 @@ export class BaseConfig implements VideoCodecSWConfig {
   getScaling(videoStream: VideoStreamInfo, mult = 2) {
     const targetResolution = this.getTargetResolution(videoStream);
     return this.isFrameVertical(videoStream) ? `${targetResolution}:-${mult}` : `-${mult}:${targetResolution}`;
+  }
+
+  // the turn the filters have to make, only needed when decoding with -noautorotate
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  getTurn(videoStream: VideoStreamInfo): VideoTurn | undefined {
+    return;
   }
 
   // frames reach the filters already rotated, unless decoding with -noautorotate
@@ -922,6 +971,10 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
     return videoStream.height > videoStream.width;
   }
 
+  getTurn(videoStream: VideoStreamInfo) {
+    return getUprightTurn(videoStream);
+  }
+
   getFilterOptions(videoStream: VideoStreamInfo) {
     const options = [];
     const tonemapOptions = this.getToneMapping(videoStream);
@@ -931,6 +984,10 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
     options.push(...tonemapOptions);
     if (options.length > 0) {
       options[options.length - 1] += ':format=nv12';
+    }
+    const turn = this.getTurn(videoStream);
+    if (turn) {
+      options.push(`transpose_cuda=dir=${turn}`);
     }
     return options;
   }
@@ -1073,9 +1130,28 @@ export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
     return videoStream.height > videoStream.width;
   }
 
+  getTurn(videoStream: VideoStreamInfo) {
+    return getUprightTurn(videoStream);
+  }
+
   getFilterOptions(videoStream: VideoStreamInfo) {
     const options = [];
     const tonemapOptions = this.getToneMapping(videoStream);
+    const turn = this.getTurn(videoStream);
+    if (turn) {
+      // turn and scale in one filter, the last frame gets lost between two of them
+      const shouldConvert = tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p');
+      let filter = `vpp_qsv=transpose=${turn}:async_depth=4`;
+      if (shouldConvert || this.shouldScale(videoStream)) {
+        // the size is the one before the turn
+        const [width, height] = this.getScaling(videoStream).split(':', 2);
+        filter += `:w=${width}:h=${height}:scale_mode=hq`;
+      }
+      if (shouldConvert) {
+        filter += ':format=nv12';
+      }
+      return [filter, ...tonemapOptions];
+    }
     if (tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p')) {
       options.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq:format=nv12`);
     } else if (this.shouldScale(videoStream)) {
@@ -1209,6 +1285,10 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
     return videoStream.height > videoStream.width;
   }
 
+  getTurn(videoStream: VideoStreamInfo) {
+    return getUprightTurn(videoStream);
+  }
+
   getFilterOptions(videoStream: VideoStreamInfo) {
     const options = [];
     const tonemapOptions = this.getToneMapping(videoStream);
@@ -1218,6 +1298,10 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
       options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq`);
     }
     options.push(...tonemapOptions);
+    const turn = this.getTurn(videoStream);
+    if (turn) {
+      options.push(`transpose_vaapi=dir=${turn}`);
+    }
     return options;
   }
 
@@ -1256,10 +1340,6 @@ export class RkmppSwDecodeConfig extends BaseHWConfig {
     return false;
   }
 
-  getBaseInputOptions(): string[] {
-    return [];
-  }
-
   getPresetOptions() {
     switch (this.config.targetVideoCodec) {
       case VideoCodec.H264: {
@@ -1292,16 +1372,22 @@ export class RkmppSwDecodeConfig extends BaseHWConfig {
 }
 
 export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
-  getBaseInputOptions() {
+  getBaseInputOptions(videoStream: VideoStreamInfo) {
+    if (this.isSoftwareDecoded(videoStream)) {
+      return super.getBaseInputOptions(videoStream);
+    }
     return ['-hwaccel', 'rkmpp', '-hwaccel_output_format', 'drm_prime', '-afbc', 'rga', '-noautorotate'];
   }
 
-  // -noautorotate keeps frames in their stored orientation
-  isFrameVertical(videoStream: VideoStreamInfo) {
-    return videoStream.height > videoStream.width;
+  // rotated videos are decoded and turned upright in software, the same as when hardware decoding is off
+  private isSoftwareDecoded(videoStream: VideoStreamInfo) {
+    return getUprightTurn(videoStream) !== undefined;
   }
 
   getFilterOptions(videoStream: VideoStreamInfo) {
+    if (this.isSoftwareDecoded(videoStream)) {
+      return super.getFilterOptions(videoStream);
+    }
     if (this.shouldToneMap(videoStream)) {
       const { primaries, transfer, matrix } = this.getColors();
       if (this.interfaces.mali) {

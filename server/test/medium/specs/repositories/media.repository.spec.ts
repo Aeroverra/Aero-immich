@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempDisposableSync, statSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -184,6 +185,24 @@ describe(MediaRepository.name, () => {
         using developed = await sut.decodeImage(input, { profile: Colorspace.P3, strict: true, size });
         expect(developed.height).toBeGreaterThan(developed.width);
       }
+    });
+  });
+
+  describe('probe', () => {
+    it.each([
+      { name: 'a half turn', options: ['-display_rotation', '180'], rotation: -180 },
+      { name: 'a quarter turn', options: ['-display_rotation', '90'], rotation: 90 },
+      { name: 'a mirror', options: ['-display_hflip'], rotation: 0 },
+    ])('reads the rotation of a video with $name', async ({ options, rotation }) => {
+      const dir = mkdtempDisposableSync(join(tmpdir(), 'media-repository-'));
+      const [plain, turned] = [join(dir.path, 'plain.mp4'), join(dir.path, 'turned.mp4')];
+      const source = ['-f', 'lavfi', '-i', 'testsrc2=size=320x180:duration=0.2', '-pix_fmt', 'yuv420p'];
+      execFileSync('ffmpeg', ['-nostdin', '-v', 'error', ...source, plain]);
+      execFileSync('ffmpeg', ['-nostdin', '-v', 'error', ...options, '-i', plain, '-c', 'copy', turned]);
+
+      const { videoStreams } = await sut.probe(turned);
+
+      expect(videoStreams[0].rotation).toBe(rotation);
     });
   });
 });
