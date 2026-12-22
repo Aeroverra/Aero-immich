@@ -40,6 +40,29 @@ test('removing a chip drops the tag and keeps focus in the panel', async ({ rout
   expect(app.search.tags.section().element().contains(document.activeElement)).toBe(true);
 });
 
+test('leaves out the excluded tags and removing their chip keeps the included ones', async ({
+  router,
+  render,
+  settle,
+  api,
+  app,
+}) => {
+  await router.goto(Route.search({ tagIds: [holiday.id], excludeTagIds: [family.id] }));
+  await render(Page, load);
+  await settle();
+  expect(api.searchAssets).toHaveBeenCalledWith({
+    body: expect.objectContaining({ tagIds: [holiday.id], excludeTagIds: [family.id] }),
+  });
+  await app.search.openFilter('holiday');
+
+  // i18n is not loaded here: the chip's label is the key
+  await app.search.tags.chip('search_without_tag').click();
+
+  expect(searchManager.filter.excludeTagIds.size).toBe(0);
+  expect([...(searchManager.filter.tagIds ?? [])]).toEqual([holiday.id]);
+  expect(app.search.tags.section().element().contains(document.activeElement)).toBe(true);
+});
+
 test('untagged replaces the tags and toggling it off restores none', async ({ router, render, settle, app }) => {
   await router.goto(Route.search({ tagIds: [holiday.id] }));
   await render(Page, load);

@@ -116,3 +116,30 @@ describe('SearchManager private filter', () => {
     expect(searchManager.filter.isPrivate).toBe(false);
   });
 });
+
+describe('SearchManager excluded tags', () => {
+  beforeEach(() => {
+    searchManager.reset();
+  });
+
+  afterEach(() => {
+    searchManager.reset();
+  });
+
+  test('reads excluded tags from a query and submits them with the included tags', async ({ router }) => {
+    searchManager.setQuery({ tagIds: ['work'], excludeTagIds: ['holiday'] });
+
+    expect([...searchManager.filter.excludeTagIds]).toEqual(['holiday']);
+    await searchManager.submit();
+    expect(submittedQuery(router)).toMatchObject({ tagIds: ['work'], excludeTagIds: ['holiday'] });
+  });
+
+  test('drops excluded tags while searching for untagged assets', async ({ router }) => {
+    searchManager.setQuery({ tagIds: null, excludeTagIds: ['holiday'] });
+
+    await searchManager.submit();
+
+    expect(submittedQuery(router)).toMatchObject({ tagIds: null });
+    expect(submittedQuery(router)).not.toHaveProperty('excludeTagIds');
+  });
+});
