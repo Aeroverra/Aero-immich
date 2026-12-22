@@ -34,6 +34,7 @@ import {
   AssetFileType,
   AssetOrder,
   AssetOrderBy,
+  AssetType,
   AssetVisibility,
   DatabaseExtension,
   ExifOrientation,
@@ -731,6 +732,13 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
       .$if(!!options.trashedAfter, (qb) => qb.where('asset.deletedAt', '>=', options.trashedAfter!))
       .$if(!!options.takenBefore, (qb) => qb.where('asset.fileCreatedAt', '<=', options.takenBefore!))
       .$if(!!options.takenAfter, (qb) => qb.where('asset.fileCreatedAt', '>=', options.takenAfter!))
+      // a video length says nothing about photos, so a length bound keeps the search to videos
+      .$if(options.minDuration !== undefined || options.maxDuration !== undefined, (qb) =>
+        qb
+          .where('asset.type', '=', AssetType.Video)
+          .$if(options.minDuration !== undefined, (qb) => qb.where('asset.duration', '>=', options.minDuration!))
+          .$if(options.maxDuration !== undefined, (qb) => qb.where('asset.duration', '<=', options.maxDuration!)),
+      )
       .$if(options.city !== undefined, (qb) =>
         qb
           .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
