@@ -939,7 +939,14 @@ export class MockData {
     }
 
     const name = dto.name ?? tag.name;
-    const value = tag.value.slice(0, tag.value.length - tag.name.length) + name;
+    // parentId moves the tag (null: to the top level)
+    const parentId = dto.parentId === undefined ? tag.parentId : (dto.parentId ?? undefined);
+    let prefix = tag.value.slice(0, tag.value.length - tag.name.length);
+    if (dto.parentId !== undefined) {
+      const parent = parentId ? this.tags.get(parentId) : undefined;
+      prefix = parent ? `${parent.value}/` : '';
+    }
+    const value = prefix + name;
     for (const descendant of this.tagList()) {
       if (descendant.value.startsWith(`${tag.value}/`)) {
         this.tags.set(descendant.id, { ...descendant, value: value + descendant.value.slice(tag.value.length) });
@@ -950,6 +957,7 @@ export class MockData {
       ...tag,
       name,
       value,
+      parentId,
       color: dto.color === undefined ? tag.color : (dto.color ?? undefined),
       isHidden: dto.isHidden ?? tag.isHidden,
     };

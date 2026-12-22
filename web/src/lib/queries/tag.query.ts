@@ -11,6 +11,7 @@ import {
   untagAssets,
   updateTag,
   upsertTags,
+  type TagUpdateDto,
 } from '@immich/sdk';
 import { queryOptions } from '@tanstack/svelte-query';
 
@@ -41,6 +42,23 @@ const createTag = async ({ value, isHidden }: { value: string; isHidden: boolean
 export const createTagMutation = () => asMutation(createTag, { onSuccess: invalidateTags });
 
 export const updateTagMutation = () => asMutation(updateTag, { onSuccess: invalidateTags });
+
+// a move to a parent path ('' for the top level) creates the parent tags that do not exist yet first
+const updateTagPath = async ({
+  id,
+  parentPath,
+  ...dto
+}: Omit<TagUpdateDto, 'parentId'> & { id: string; parentPath?: string }) => {
+  if (parentPath === undefined) {
+    return updateTag({ id, tagUpdateDto: dto });
+  }
+
+  const [parent] = parentPath ? await upsertTags({ tagUpsertDto: { tags: [parentPath] } }) : [];
+  return updateTag({ id, tagUpdateDto: { ...dto, parentId: parent?.id ?? null } });
+};
+
+// settled: a failed move may still have created its new parent tags
+export const updateTagPathMutation = () => asMutation(updateTagPath, { onSettled: invalidateTags });
 
 export const deleteTagMutation = () =>
   asMutation(deleteTag, { onSuccess: invalidateTags, meta: { success: { toast: true } } });
