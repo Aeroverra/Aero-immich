@@ -441,15 +441,36 @@ export class SearchService extends BaseService {
     return [auth.user.id, ...partnerIds];
   }
 
-  private mapResponse(
+  /**
+  Search results list assets one by one, stack members included, so each result says which stack it belongs to:
+  clients show the stack badge and act on the whole stack like they do in the timeline. The size counts the members
+  the session shows (private mode and the active view). A shared link visitor gets plain assets: the stacks belong
+  to the owner.
+  */
+  private async withStacks(auth: AuthDto, assets: MapAsset[]): Promise<MapAsset[]> {
+    const stackIds = [...new Set(assets.map((asset) => asset.stackId).filter((id): id is string => !!id))];
+    if (stackIds.length === 0 || auth.sharedLink) {
+      return assets;
+    }
+
+    const summaries = await this.stackRepository.getSummaries(stackIds, toPrivateScope(auth));
+    const stacks = new Map(summaries.map((stack) => [stack.id, stack]));
+    return assets.map((asset) => {
+      const stack = asset.stackId ? stacks.get(asset.stackId) : undefined;
+      return stack ? { ...asset, stack: { ...stack, assetCount: stack.assetCount ?? 0, assets: [] } } : asset;
+    });
+  }
+
+  private async mapResponse(
     assets: MapAsset[],
-    options: AssetMapOptions,
+    options: AssetMapOptions & { auth: AuthDto },
     page: { nextPage?: string | null; nextCursor?: string | null } = {},
-  ): SearchResponseDto {
+  ): Promise<SearchResponseDto> {
+    const items = await this.withStacks(options.auth, assets);
     return {
       assets: {
         count: assets.length,
-        items: assets.map((asset) => mapAsset(asset, options)),
+        items: items.map((asset) => mapAsset(asset, { ...options, withStack: true })),
         nextPage: page.nextPage ?? null,
         nextCursor: page.nextCursor ?? null,
       },
