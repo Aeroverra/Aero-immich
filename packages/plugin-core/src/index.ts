@@ -108,6 +108,7 @@ const groupFilterNames = new Set<string>([
   'assetMissingTimeZoneFilter',
   'assetTagFilter',
   'assetPersonFilter',
+  'assetPeopleChangeFilter',
   'assetTypeFilter',
   'assetFilterGroup',
 ] satisfies Array<keyof Handlers>);
@@ -427,6 +428,21 @@ const handlers: Handlers = {
     return { workflow: { continue: listMatching(matching, people, (id) => assetPersonIds.has(id)) } };
   },
 
+  assetPeopleChangeFilter: ({ config, data }) => {
+    const change = config.change ?? 'added';
+    const people = new Set(config.people ?? []);
+    // only the AssetPeopleChanged trigger tells who was added or removed
+    const changed = [
+      ...(change === 'removed' ? [] : (data.asset.peopleAdded ?? [])),
+      ...(change === 'added' ? [] : (data.asset.peopleRemoved ?? [])),
+    ];
+    const isMatch = changed.some(
+      (person) => (!config.namedOnly || person.name !== '') && (people.size === 0 || people.has(person.id)),
+    );
+
+    return { workflow: { continue: isMatch } };
+  },
+
   assetTypeFilter: ({ config, data }) => {
     return { workflow: { continue: config.allowedTypes.includes(data.asset.type) } };
   },
@@ -478,6 +494,7 @@ const {
   assetFilterGroup,
   assetTagFilter,
   assetPersonFilter,
+  assetPeopleChangeFilter,
   assetTypeFilter,
   assetVisibility,
   webhook,
@@ -504,6 +521,7 @@ export {
   assetFilterGroup,
   assetTagFilter,
   assetPersonFilter,
+  assetPeopleChangeFilter,
   assetTypeFilter,
   assetVisibility,
   webhook,

@@ -137,6 +137,13 @@ export type AssetV1 = {
     ocr?: AssetOcrLineV1[];
     /** the people of the asset owner that have a visible face or mark in the asset */
     people?: AssetV1Person[];
+    /**
+     * the people that were added to the asset by the change that started the workflow (AssetPeopleChanged trigger
+     * only). A run over existing assets or a preview has everyone in the asset here
+     */
+    peopleAdded?: AssetV1Person[];
+    /** the people that were removed from the asset by the change that started the workflow (AssetPeopleChanged trigger only) */
+    peopleRemoved?: AssetV1Person[];
   };
 };
 
