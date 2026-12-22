@@ -23,7 +23,7 @@ import {
   isNewShapeRequest,
   mapPlaces,
 } from 'src/dtos/search.dto.js';
-import { AssetOrder, AssetVisibility, Permission } from 'src/enum.js';
+import { AssetOrder, AssetType, AssetVisibility, Permission } from 'src/enum.js';
 import { AssetSearchScope } from 'src/repositories/search.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import {
@@ -129,7 +129,13 @@ export class SearchService extends BaseService {
       },
     );
 
-    return this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null });
+    return this.mapResponse(
+      items,
+      { auth },
+      { nextPage: hasNextPage ? (page + 1).toString() : null },
+      undefined,
+      dto.transcript,
+    );
   }
 
   async searchStatistics(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
@@ -240,7 +246,13 @@ export class SearchService extends BaseService {
       },
     );
 
-    return this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null }, frameTimestamps);
+    return this.mapResponse(
+      items,
+      { auth },
+      { nextPage: hasNextPage ? (page + 1).toString() : null },
+      frameTimestamps,
+      dto.transcript,
+    );
   }
 
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
@@ -306,7 +318,7 @@ export class SearchService extends BaseService {
     );
 
     const nextCursor = hasNextPage ? encodeMetadataCursor(order, items.at(-1)!) : null;
-    return this.mapResponse(items, { auth }, { nextCursor });
+    return this.mapResponse(items, { auth }, { nextCursor }, undefined, filter.transcript?.matches);
   }
 
   private async searchStatisticsV3(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
@@ -348,7 +360,7 @@ export class SearchService extends BaseService {
     );
 
     const nextCursor = hasNextPage ? encodeSmartCursor(items.at(-1)!) : null;
-    return this.mapResponse(items, { auth }, { nextCursor }, frameTimestamps);
+    return this.mapResponse(items, { auth }, { nextCursor }, frameTimestamps, filter.transcript?.matches);
   }
 
   private async resolveSearchScopeV3(
@@ -493,14 +505,23 @@ export class SearchService extends BaseService {
     });
   }
 
-  /** `frameTimestamps` are the positions of the frames that smart search matched in videos, by asset ID */
+  /**
+  `frameTimestamps` are the positions of the frames that smart search matched in videos, by asset ID.
+  `transcript` is the spoken words filter: the line of each video that matched it is returned with the page.
+  Only the page's own videos are looked up, so the search scope (partners, locked and private filters) still applies.
+  */
   private async mapResponse(
     assets: MapAsset[],
     options: AssetMapOptions & { auth: AuthDto },
     page: { nextPage?: string | null; nextCursor?: string | null } = {},
     frameTimestamps?: Map<string, number>,
+    transcript?: string,
   ): Promise<SearchResponseDto> {
-    const items = await this.withStacks(options.auth, assets);
+    const videoIds = assets.filter(({ type }) => type === AssetType.Video).map(({ id }) => id);
+    const [items, transcriptMatches] = await Promise.all([
+      this.withStacks(options.auth, assets),
+      transcript ? this.transcriptRepository.getBestMatches(videoIds, transcript) : undefined,
+    ]);
     return {
       assets: {
         count: assets.length,
@@ -513,6 +534,7 @@ export class SearchService extends BaseService {
             return frameTimestamp === undefined ? [] : { assetId: id, frameTimestamp };
           }),
         }),
+        ...(transcriptMatches && { matchedTranscripts: transcriptMatches }),
       },
     };
   }

@@ -1,7 +1,7 @@
 import { Route } from '#lib/route.ts';
 import { factory } from '#test/common/factories.ts';
 import { expect, test } from '#test/medium/fixtures.ts';
-import { AssetTypeEnum } from '@immich/sdk';
+import { AssetTypeEnum, type MetadataSearchDto } from '@immich/sdk';
 import type { Page } from '@playwright/test';
 
 // the mocked playback has no range support, so the browser cannot really seek: record the seeks instead
@@ -79,6 +79,77 @@ test.describe('video viewer', () => {
     await expect.poll(() => getSeeks(page)).toContain(3);
     await expect.poll(() => app.viewer.isVideoPaused()).toBe(true);
   });
+
+  test('shows the transcript with captions and plays from a line', async ({ page, data, app }) => {
+    await recordSeeks(page);
+    data.serverFeatures.videoTranscription = true;
+    const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
+    data.addAssets(video).setTranscript({
+      assetId: video.id,
+      language: 'en',
+      segments: [
+        { startTime: 1000, endTime: 2500, text: 'Hello from the beach' },
+        { startTime: 3000, endTime: 4500, text: 'Look at the waves' },
+      ],
+    });
+    await page.goto(Route.viewAsset({ id: video.id }));
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(false);
+
+    await expect(app.viewer.video.locator('track[kind="captions"]')).toHaveAttribute('srclang', 'en');
+    await expect(page.getByTestId('video-captions-button')).toBeAttached();
+
+    await page.keyboard.press(' ');
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(true);
+    await app.viewer.openDetailPanel();
+    const transcript = app.viewer.detailPanel.getByTestId('detail-panel-transcript');
+    await expect(transcript.getByRole('listitem')).toHaveCount(2);
+    await transcript.getByText('Look at the waves').click();
+
+    // a line plays from there, unlike a face position that pauses on the moment
+    await expect.poll(() => app.viewer.isVideoPaused()).toBe(false);
+    await expect.poll(() => getSeeks(page)).toContain(3);
+  });
+
+  test('a spoken words search says where it was said and jumps there', async ({ page, data, api, app }) => {
+    await recordSeeks(page);
+    data.serverFeatures.videoTranscription = true;
+    const video = factory.asset({ type: AssetTypeEnum.Video, duration: 600_000 });
+    data.addAssets(video);
+    api.on({
+      searchAssets: ({ body }: { body: MetadataSearchDto }) => {
+        const results = data.searchAssets(body);
+        const matchedTranscripts = [{ assetId: video.id, startTime: 3000, endTime: 4500, text: 'Look at the waves' }];
+        return { json: { ...results, assets: { ...results.assets, matchedTranscripts } } };
+      },
+    });
+    const query = encodeURIComponent(JSON.stringify({ transcript: 'waves' }));
+    await page.goto(`/search/photos/${video.id}?query=${query}`);
+    await app.viewer.waitForAsset(video);
+
+    const chip = page.getByTestId('video-search-match');
+    await expect(chip).toHaveText('video_transcript_match');
+    await expect(chip).toHaveAttribute('title', 'video_transcript_match_description');
+    await expect(page.getByTestId('video-search-match-marker').getByRole('button')).toHaveAttribute(
+      'title',
+      'video_transcript_match',
+    );
+    await chip.click();
+
+    await expect.poll(() => getSeeks(page)).toContain(3);
+    expect(api.searchAssets).toHaveBeenCalledWith({ body: expect.objectContaining({ transcript: 'waves' }) });
+  });
+
+  test('leaves the transcript out when transcription is off', async ({ page, data, api, app }) => {
+    const video = factory.asset({ type: AssetTypeEnum.Video, duration: 10_000 });
+    data.addAssets(video);
+    await page.goto(Route.viewAsset({ id: video.id }));
+    await app.viewer.openDetailPanel();
+
+    await expect(page.getByTestId('video-captions-button')).toHaveCount(0);
+    await expect(app.viewer.detailPanel.getByTestId('detail-panel-transcript')).toHaveCount(0);
+    expect(api.getAssetTranscript).not.toHaveBeenCalled();
+  });
+
   test('b bookmarks the playing moment, shown on the seek bar and in the info panel', async ({
     page,
     data,

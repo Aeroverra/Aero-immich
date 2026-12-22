@@ -43,6 +43,7 @@ export class QueuesResponseLegacyDto extends createZodDto({
   [QueueName.IntegrityCheck]: QueueResponseLegacySchema,
   [QueueName.VideoFrameAnalysis]: QueueResponseLegacySchema,
   [QueueName.Takeout]: QueueResponseLegacySchema,
+  [QueueName.VideoTranscription]: QueueResponseLegacySchema,
 }) {}
 
 export const mapQueueLegacy = (response: QueueResponseDto): QueueResponseLegacyDto => {

@@ -6,12 +6,16 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from functools import partial
+from io import BytesIO
 from typing import Any, AsyncGenerator, Callable
 from zipfile import BadZipFile
 
+import av
+import numpy as np
 import orjson
 from fastapi import Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse
+from numpy.typing import NDArray
 from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchFile
 from PIL.Image import Image
 from pydantic import TypeAdapter, ValidationError
@@ -25,7 +29,7 @@ from immich_ml.sessions.ort import flush_denormals
 from .config import PreloadModelData, log, settings
 from .models.base import InferenceEntry
 from .models.cache import ModelCache
-from .pipeline import Clip, FacialRecognition, Ocr, PipelineRequest, Slot
+from .pipeline import Clip, FacialRecognition, Ocr, PipelineRequest, Slot, SpeechToText
 from .schemas import (
     FaceDetectionOptions,
     FaceRecognitionOptions,
@@ -36,6 +40,7 @@ from .schemas import (
     TextDetectionOptions,
     TextRecognitionOptions,
     TextualOptions,
+    TranscriptionOptions,
     VisualOptions,
 )
 
@@ -108,6 +113,10 @@ async def preload_models(preload: PreloadModelData) -> None:
             PipelineRequest(ocr=Ocr(recognition=Slot(name, TextRecognitionOptions())))
             for name in _names(preload.ocr.recognition)
         ),
+        *(
+            PipelineRequest(speech_to_text=SpeechToText(transcription=Slot(name, TranscriptionOptions())))
+            for name in _names(preload.speech_to_text.transcription)
+        ),
     ]
     for entry in (entry for request in requests for entry in request.entries()):
         await _preload(entry)
@@ -167,21 +176,39 @@ async def predict(
     entries: list[InferenceEntry[Any]] = Depends(get_entries),
     image: bytes | None = File(default=None),
     text: str | None = Form(default=None),
+    audio: bytes | None = File(default=None),
 ) -> Any:
     if image is not None:
         decoded = await run(lambda: decode_pil(image))
         if decoded.width == 0 or decoded.height == 0:
             raise HTTPException(400, "Image has zero width or height")
-        inputs: Image | str = decoded
+        inputs: Image | str | NDArray[np.float32] = decoded
     elif text is not None:
         inputs = text
+    elif audio is not None:
+        inputs = await run(lambda: decode_audio(audio))
     else:
-        raise HTTPException(400, "Either image or text must be provided")
+        raise HTTPException(400, "Either image, text or audio must be provided")
     response = await run_inference(inputs, entries)
     return ORJSONResponse(response)
 
 
-async def run_inference(payload: Image | str, entries: list[InferenceEntry[Any]]) -> InferenceResponse:
+def decode_audio(audio: bytes) -> NDArray[np.float32]:
+    from faster_whisper import decode_audio as decode
+
+    try:
+        decoded: NDArray[np.float32] = decode(BytesIO(audio), sampling_rate=16000)
+    except (av.FFmpegError, IndexError) as e:  # IndexError when there is no audio stream
+        log.error(f"Failed to decode audio: {e}")
+        raise HTTPException(400, "Invalid audio")
+    if decoded.size == 0:
+        raise HTTPException(400, "Audio has no samples")
+    return decoded
+
+
+async def run_inference(
+    payload: Image | str | NDArray[np.float32], entries: list[InferenceEntry[Any]]
+) -> InferenceResponse:
     read: set[ModelIdentity] = set()
 
     async def _run_inference[O: Options](entry: InferenceEntry[O]) -> Any:
