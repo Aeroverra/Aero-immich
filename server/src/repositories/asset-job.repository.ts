@@ -44,6 +44,7 @@ export class AssetJobRepository {
       .select(['id', 'originalPath'])
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
       .$call(withExifInner)
+      .select('asset_exif.updateId as exifUpdateId')
       .limit(1)
       .executeTakeFirst();
   }
@@ -164,6 +165,16 @@ export class AssetJobRepository {
       .where('asset_exif.assetId', '=', assetId)
       .executeTakeFirst()
       .then((row) => row?.lockedProperties ?? []);
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getExifUpdateIdForMetadataExtraction(assetId: string) {
+    return this.db
+      .selectFrom('asset_exif')
+      .select('asset_exif.updateId')
+      .where('asset_exif.assetId', '=', assetId)
+      .executeTakeFirst()
+      .then((row) => row?.updateId ?? null);
   }
 
   @GenerateSql({ params: [DummyValue.UUID, AssetFileType.Thumbnail] })

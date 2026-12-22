@@ -19,7 +19,6 @@ import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isPrivateMode } from 'src/utils/access.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
-import { updateLockedColumns } from 'src/utils/database.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { upsertTags } from 'src/utils/tag.js';
 
@@ -81,8 +80,8 @@ export class TagService extends BaseService {
     }
 
     const assetIds = value === existing.value ? [] : await this.tagRepository.getAssetIdsByTagId(id);
-    const tag = await this.tagRepository.update(id, { value, color, isHidden });
-    await this.syncAssetTags(assetIds);
+    const tag = await this.tagRepository.update(id, { value, color, isHidden }, assetIds);
+    await this.writeSidecars(assetIds);
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tag({ id })] });
 
     return mapTag(tag);
@@ -101,8 +100,8 @@ export class TagService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.TagDelete, ids: [id] });
 
     const assetIds = await this.tagRepository.getAssetIdsByTagId(id);
-    await this.tagRepository.delete(id);
-    await this.syncAssetTags(assetIds);
+    await this.tagRepository.delete(id, assetIds);
+    await this.writeSidecars(assetIds);
     this.resourceRepository.send({ userIds: [auth.user.id], deleted: [Resource.tag({ id })] });
   }
 
@@ -115,7 +114,6 @@ export class TagService extends BaseService {
     const results = await this.tagRepository.upsertAssetIds(toTagAssets(tagIds, assetIds));
     const changedAssetIds = new Set(results.map((item) => item.assetId));
     for (const assetId of changedAssetIds) {
-      await this.updateTags(assetId);
       await this.eventRepository.emit('AssetTag', { assetId, userId: auth.user.id });
     }
 
@@ -135,7 +133,6 @@ export class TagService extends BaseService {
     const results = await this.tagRepository.deleteAssetIds([...tagIds], [...assetIds]);
     const changedAssetIds = new Set(results.map((item) => item.assetId));
     for (const assetId of changedAssetIds) {
-      await this.updateTags(assetId);
       await this.eventRepository.emit('AssetUntag', { assetId });
     }
 
@@ -160,7 +157,6 @@ export class TagService extends BaseService {
         continue;
       }
 
-      await this.updateTags(assetId);
       await this.eventRepository.emit('AssetTag', { assetId, userId: auth.user.id });
     }
 
@@ -185,7 +181,6 @@ export class TagService extends BaseService {
         continue;
       }
 
-      await this.updateTags(assetId);
       await this.eventRepository.emit('AssetUntag', { assetId });
     }
 
@@ -206,21 +201,9 @@ export class TagService extends BaseService {
     return findOrFail(() => this.tagRepository.get(id), 'Tag');
   }
 
-  private async updateTags(assetId: string) {
-    const { tags } = await this.assetRepository.getForUpdateTags(assetId);
-    await this.assetRepository.upsertExif({
-      exif: updateLockedColumns({ assetId, tags: tags.map(({ value }) => value) }),
-      lockedPropertiesBehavior: 'append',
-    });
-  }
-
-  private async syncAssetTags(assetIds: string[]) {
+  private async writeSidecars(assetIds: string[]) {
     if (assetIds.length === 0) {
       return;
-    }
-
-    for (const assetId of assetIds) {
-      await this.updateTags(assetId);
     }
 
     await this.jobRepository.queueAll(assetIds.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));
