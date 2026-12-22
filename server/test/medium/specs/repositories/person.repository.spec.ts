@@ -51,6 +51,27 @@ const countFor = async (sut: PersonRepository, userId: string, options?: Partial
   return { total, hidden };
 };
 
+const newCandidate = (assetId: string, score: number) => ({
+  assetId,
+  imageWidth: 1440,
+  imageHeight: 1080,
+  boundingBoxX1: 100,
+  boundingBoxY1: 110,
+  boundingBoxX2: 200,
+  boundingBoxY2: 210,
+  score,
+  landmarks: [120, 130, 180, 130, 150, 160, 130, 180, 170, 180],
+  angle: 270,
+});
+
+const candidatesOf = (ctx: MediumTestContext, assetId: string) =>
+  ctx.database
+    .selectFrom('asset_face_candidate')
+    .select(['boundingBoxX1', 'boundingBoxY2', 'score', 'landmarks', 'angle'])
+    .where('assetId', '=', assetId)
+    .orderBy('score', 'desc')
+    .execute();
+
 // a named person with at least one visible face clears the minimum-faces rule
 const newNamedPerson = async (ctx: MediumTestContext, ownerId: string, name: string) => {
   const { result: person } = await ctx.newPerson({ ownerId, name });
@@ -136,6 +157,52 @@ const setupLibrary = async () => {
 };
 
 describe(PersonRepository.name, () => {
+  describe('replaceFaceCandidates', () => {
+    it('should keep the candidates of an asset', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+
+      await sut.replaceFaceCandidates(asset.id, [newCandidate(asset.id, 0.5), newCandidate(asset.id, 0.25)]);
+
+      await expect(candidatesOf(ctx, asset.id)).resolves.toEqual([
+        {
+          boundingBoxX1: 100,
+          boundingBoxY2: 210,
+          score: 0.5,
+          landmarks: [120, 130, 180, 130, 150, 160, 130, 180, 170, 180],
+          angle: 270,
+        },
+        expect.objectContaining({ score: 0.25 }),
+      ]);
+    });
+
+    it('should replace the candidates an earlier detection left', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: other } = await ctx.newAsset({ ownerId: user.id });
+      await sut.replaceFaceCandidates(asset.id, [newCandidate(asset.id, 0.5), newCandidate(asset.id, 0.25)]);
+      await sut.replaceFaceCandidates(other.id, [newCandidate(other.id, 0.5)]);
+
+      await sut.replaceFaceCandidates(asset.id, [newCandidate(asset.id, 0.75)]);
+
+      await expect(candidatesOf(ctx, asset.id)).resolves.toEqual([expect.objectContaining({ score: 0.75 })]);
+      await expect(candidatesOf(ctx, other.id)).resolves.toHaveLength(1);
+    });
+
+    it('should clear the candidates when a detection leaves none', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      await sut.replaceFaceCandidates(asset.id, [newCandidate(asset.id, 0.5)]);
+
+      await sut.replaceFaceCandidates(asset.id, []);
+
+      await expect(candidatesOf(ctx, asset.id)).resolves.toEqual([]);
+    });
+  });
+
   describe('createAll', () => {
     it('should create people in the groups they were given', async () => {
       const { ctx, sut } = setup();

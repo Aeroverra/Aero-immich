@@ -23958,6 +23958,34 @@
         ],
         "type": "object"
       },
+      "AdminConfigFaceRotationRetryDto": {
+        "properties": {
+          "enabled": {
+            "description": "Whether a face that is not upright is detected again in an image turned to bring it upright",
+            "type": "boolean"
+          },
+          "minCandidateScore": {
+            "description": "Minimum confidence score of a face for the image to be turned for it",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0.05,
+            "type": "number"
+          },
+          "minScore": {
+            "description": "Minimum confidence score for a face detected in a turned image",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0.1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "enabled",
+          "minCandidateScore",
+          "minScore"
+        ],
+        "type": "object"
+      },
       "AdminConfigFacesDto": {
         "properties": {
           "import": {
@@ -23999,6 +24027,9 @@
           "modelName": {
             "description": "Name of the model to use",
             "type": "string"
+          },
+          "rotationRetry": {
+            "$ref": "#/components/schemas/AdminConfigFaceRotationRetryDto"
           }
         },
         "required": [
@@ -24006,7 +24037,8 @@
           "maxDistance",
           "minFaces",
           "minScore",
-          "modelName"
+          "modelName",
+          "rotationRetry"
         ],
         "type": "object"
       },

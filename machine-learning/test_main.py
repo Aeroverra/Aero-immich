@@ -48,6 +48,7 @@ from immich_ml.models.cache import ModelCache
 from immich_ml.models.clip.textual import MClipTextualEncoder, OpenClipTextualEncoder
 from immich_ml.models.clip.visual import OpenClipVisualEncoder
 from immich_ml.models.face_attributes.landmarks import FaceLandmarker, head_pose, scale_box
+from immich_ml.models.facial_recognition._rotation import turn
 from immich_ml.models.facial_recognition.detection import FaceDetector
 from immich_ml.models.facial_recognition.recognition import FaceRecognizer
 from immich_ml.models.image_quality.laplacian import LaplacianImageQuality
@@ -65,6 +66,7 @@ from immich_ml.schemas import (
     ModelSource,
     ModelTask,
     ModelType,
+    RotationRetryOptions,
     Shape,
     TextDetectionOptions,
     TextRecognitionOptions,
@@ -1677,6 +1679,30 @@ def expected_landmarks(cell_x: int, cell_y: int) -> np.ndarray:
     return (np.tile([cx, cy], 5) + np.arange(10) * 8).reshape(5, 2).astype(np.float32)
 
 
+def turned_face_heads(faces: list[tuple[int, int, float, float]]) -> list[np.ndarray]:
+    """SCRFD heads for faces given as (x, y, score, roll): a 40 pixel box around the point and the five landmarks of
+    a face whose eyes-to-mouth line is `roll` degrees off from pointing straight down."""
+    heads = make_scrfd_heads([])
+    upright = np.array([[-10, -10], [10, -10], [0, 0], [-8, 12], [8, 12]], dtype=np.float32)
+    for x, y, score, roll in faces:
+        cos, sin = np.cos(np.radians(roll)), np.sin(np.radians(roll))
+        i = 2 * (y // 8 * 80 + x // 8)
+        heads[0][i] = score
+        heads[3][i] = np.full(4, 20 / 8)
+        heads[6][i] = (upright @ np.array([[cos, -sin], [sin, cos]], dtype=np.float32)).reshape(-1) / 8
+    return heads
+
+
+def fed_canvas(session: mock.Mock, call: int) -> np.ndarray:
+    blob = session.run.call_args_list[call].args[1]["input.1"]
+    return np.asarray((blob[0].transpose(1, 2, 0) * 128 + 127.5).round().astype(np.uint8))
+
+
+TURNED = FaceDetectionOptions(
+    min_score=0.7, rotation_retry=RotationRetryOptions(min_score=0.6, min_candidate_score=0.2)
+)
+
+
 class TestFaceRecognition:
     @pytest.mark.parametrize("dtype", [np.float32, np.float16])  # a graph narrowed to half answers in it
     def test_detection(
@@ -1737,6 +1763,313 @@ class TestFaceRecognition:
 
         assert faces["boxes"].tolist() == [[v / 2 for v in expected_box(10, 10)]]
         assert np.allclose(faces["landmarks"][0], expected_landmarks(10, 10) / 2)
+
+    def test_detection_leaves_candidates_out_unless_the_request_asks_for_turns(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        face_detector.session = stub_session((1, 3, 640, 640), outputs=turned_face_heads([(160, 240, 0.5, 90)]))
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=FaceDetectionOptions(min_score=0.7))
+
+        assert set(faces) == {"boxes", "scores", "landmarks"}
+        assert faces["boxes"].shape[0] == 0
+        face_detector.session.run.assert_called_once()
+
+    def test_detection_turns_the_image_for_a_face_lying_on_its_side(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        # a quarter turn clockwise takes (x, y) of a 640 square to (640 - y, x), so (160, 240) lands on (400, 160)
+        session.run.side_effect = [turned_face_heads([(160, 240, 0.5, 90)]), turned_face_heads([(400, 160, 0.8, 0)])]
+        face_detector.session = session
+        image = np.zeros((640, 640, 3), dtype=np.uint8)
+        image[236:244, 156:164] = 255
+
+        faces = face_detector.predict(Image.fromarray(image), options=TURNED)
+
+        assert session.run.call_count == 2
+        assert fed_canvas(session, 0)[240, 160].tolist() == [255, 255, 255]
+        assert fed_canvas(session, 1)[160, 400].tolist() == [255, 255, 255]
+        assert fed_canvas(session, 1)[240, 160].tolist() == [0, 0, 0]
+        assert np.allclose(faces["scores"], [0.8])
+        assert np.allclose(faces["boxes"], [[140, 220, 180, 260]], atol=1)
+        # the landmarks are those of the upright face, turned back to where the face lies in the image
+        assert np.allclose(
+            faces["landmarks"][0], [[150, 250], [150, 230], [160, 240], [172, 248], [172, 232]], atol=0.5
+        )
+        assert faces["candidates"]["scores"].shape == (0,)
+
+    def test_detection_answers_a_face_that_stays_low_after_a_turn_as_a_candidate(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        session.run.side_effect = [turned_face_heads([(160, 240, 0.5, 90)]), turned_face_heads([(400, 160, 0.55, 0)])]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert faces["boxes"].shape == (0, 4)
+        assert faces["landmarks"].shape == (0, 5, 2)
+        candidates = faces["candidates"]
+        assert np.allclose(candidates["scores"], [0.55])
+        assert np.allclose(candidates["angles"], [270])
+        assert np.allclose(candidates["boxes"], [[140, 220, 180, 260]], atol=1)
+        assert candidates["landmarks"].shape == (1, 5, 2)
+
+    def test_detection_keeps_turning_until_the_face_is_upright(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        # the first landmarks say a quarter turn, the turned image shows the face is still lying the other way
+        session.run.side_effect = [
+            turned_face_heads([(160, 240, 0.5, 90)]),
+            turned_face_heads([(400, 160, 0.65, 90)]),
+            turned_face_heads([(480, 400, 0.9, 0)]),
+        ]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert session.run.call_count == 3
+        assert np.allclose(faces["scores"], [0.9])
+        assert np.allclose(faces["boxes"], [[140, 220, 180, 260]], atol=1)
+
+    def test_detection_does_not_turn_for_a_low_face_that_is_upright(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640), outputs=turned_face_heads([(160, 240, 0.5, 5), (400, 400, 0.1, 90)]))
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        session.run.assert_called_once()
+        assert faces["boxes"].shape[0] == 0
+        assert np.allclose(faces["candidates"]["scores"], [0.5])
+        assert np.allclose(faces["candidates"]["angles"], [0])
+
+    def test_detection_shares_one_turn_between_faces_lying_the_same_way(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        session.run.side_effect = [
+            turned_face_heads([(160, 240, 0.5, 90), (480, 480, 0.4, 96), (320, 80, 0.3, -90)]),
+            turned_face_heads([(400, 160, 0.8, 0), (160, 480, 0.75, 6)]),
+            turned_face_heads([(80, 320, 0.7, 0)]),
+        ]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert session.run.call_count == 3
+        assert np.allclose(faces["scores"], [0.8, 0.75, 0.7])
+        assert np.allclose(faces["boxes"], [[140, 220, 180, 260], [460, 460, 500, 500], [300, 60, 340, 100]], atol=1)
+
+    def test_detection_makes_no_pass_for_a_candidate_that_an_earlier_pass_settled(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        session.run.side_effect = [
+            turned_face_heads([(160, 240, 0.5, 90), (480, 480, 0.4, 104)]),
+            turned_face_heads([(400, 160, 0.8, 0), (160, 480, 0.75, 14)]),
+        ]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert session.run.call_count == 2
+        assert np.allclose(faces["scores"], [0.8, 0.75])
+        assert faces["candidates"]["scores"].shape == (0,)
+
+    def test_detection_gives_a_face_seen_in_a_turn_to_the_candidate_nearest_to_it(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        session.run.side_effect = [
+            turned_face_heads([(160, 240, 0.5, 90), (160, 272, 0.3, 90)]),
+            turned_face_heads([(368, 160, 0.9, 0)]),
+        ]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert np.allclose(faces["scores"], [0.9])
+        assert np.allclose(faces["boxes"], [[140, 252, 180, 292]], atol=1)
+        assert np.allclose(faces["candidates"]["scores"], [0.5])
+        assert np.allclose(faces["candidates"]["boxes"], [[140, 220, 180, 260]])
+        assert np.allclose(faces["candidates"]["angles"], [0])
+
+    def test_detection_accepts_a_candidate_that_a_later_turn_shows_better(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        session.run.side_effect = [
+            turned_face_heads([(160, 240, 0.5, 90), (480, 480, 0.4, -90)]),
+            turned_face_heads([(400, 160, 0.55, 0)]),
+            turned_face_heads([(480, 160, 0.45, 180)]),
+            turned_face_heads([(160, 480, 0.8, 0), (400, 160, 0.72, 0)]),
+        ]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert session.run.call_count == 4
+        assert np.allclose(faces["scores"], [0.72, 0.8])
+        assert np.allclose(faces["boxes"], [[140, 220, 180, 260], [460, 460, 500, 500]], atol=1)
+        assert faces["candidates"]["scores"].shape == (0,)
+
+    def test_detection_holds_a_face_that_is_upright_from_the_start_to_the_score_without_a_turn(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        _, back = turn(np.zeros((640, 640, 3), dtype=np.uint8), 340, 640)
+        there = cv2.invertAffineTransform(back)
+        (x1, y1), (x2, y2) = (np.array([[160, 240, 1], [480, 480, 1]]) @ there.T).round().astype(int).tolist()
+        session.run.side_effect = [
+            turned_face_heads([(160, 240, 0.5, 20), (480, 480, 0.55, 10)]),
+            turned_face_heads([(x1, y1, 0.8, 0), (x2, y2, 0.65, -10)]),
+        ]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert np.allclose(faces["scores"], [0.8])
+        assert np.allclose(faces["candidates"]["scores"], [0.55])
+        assert np.allclose(faces["candidates"]["angles"], [0])
+
+    def test_detection_never_adds_a_face_twice_when_a_turn_finds_it_again(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        session.run.side_effect = [
+            turned_face_heads([(160, 240, 0.9, 0), (480, 480, 0.5, 90)]),
+            turned_face_heads([(400, 160, 0.95, -90), (160, 480, 0.8, 0)]),
+        ]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert session.run.call_count == 2
+        assert np.allclose(faces["scores"], [0.9, 0.8])
+        assert np.allclose(faces["boxes"], [[140, 220, 180, 260], [460, 460, 500, 500]], atol=1)
+        assert faces["candidates"]["scores"].shape == (0,)
+
+    def test_detection_adds_another_face_a_turn_shows_only_at_the_score_of_a_first_pass(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        session = stub_session((1, 3, 640, 640))
+        session.run.side_effect = [
+            turned_face_heads([(160, 240, 0.5, 90)]),
+            turned_face_heads([(400, 160, 0.8, 0), (160, 480, 0.75, 0), (80, 80, 0.65, 0)]),
+        ]
+        face_detector.session = session
+
+        faces = face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert np.allclose(faces["scores"], [0.8, 0.75])
+        assert np.allclose(faces["boxes"], [[140, 220, 180, 260], [460, 460, 500, 500]], atol=1)
+        assert faces["candidates"]["scores"].shape == (0,)
+
+    def test_detection_stops_turning_after_a_few_passes(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceDetector, "load")
+        face_detector = FaceDetector("buffalo_s", cache_dir="test_cache")
+        lying = [(80 + 60 * i, 80 + 60 * i, 0.5, 30.0 * (i + 1)) for i in range(9)]
+        session = stub_session((1, 3, 640, 640), outputs=turned_face_heads(lying))
+        face_detector.session = session
+
+        face_detector.predict(Image.new("RGB", (640, 640)), options=TURNED)
+
+        assert session.run.call_count == 7
+
+    def test_detection_reads_the_turn_options_the_server_sends(self) -> None:
+        detection = {
+            "modelName": "buffalo_l",
+            "options": {"minScore": 0.7, "rotationRetry": {"minScore": 0.55, "minCandidateScore": 0.25}},
+        }
+
+        [entry] = get_entries(json.dumps({"facial-recognition": {"detection": detection}}))
+
+        assert entry.options == FaceDetectionOptions(
+            min_score=0.7, rotation_retry=RotationRetryOptions(min_score=0.55, min_candidate_score=0.25)
+        )
+
+    def test_recognition_answers_the_candidates_beside_the_faces(
+        self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(FaceRecognizer, "load")
+        face_recognizer = FaceRecognizer("buffalo_s", cache_dir="test_cache")
+        session = stub_session(("batch", 3, 112, 112), outputs=[np.zeros((1, 512), dtype=np.float32)])
+        face_recognizer.session = session
+        detected: Any = {
+            "boxes": np.array([[140, 220, 180, 260]], dtype=np.float32),
+            "scores": np.array([0.8], dtype=np.float32),
+            "landmarks": np.array([[[170, 230], [170, 250], [160, 240], [148, 232], [148, 248]]], dtype=np.float32),
+            "candidates": {
+                "boxes": np.array([[300, 60, 340, 100]], dtype=np.float32),
+                "scores": np.array([0.55], dtype=np.float32),
+                "landmarks": np.array([[[310, 70], [330, 70], [320, 80], [312, 92], [328, 92]]], dtype=np.float32),
+                "angles": np.array([90], dtype=np.float32),
+            },
+        }
+
+        output = face_recognizer.predict(Image.new("RGB", (640, 640)), detected, options=FaceRecognitionOptions())
+
+        assert set(output) == {"faces", "candidates"}
+        assert len(output["faces"]) == 1
+        [candidate] = orjson.loads(orjson.dumps(output["candidates"], option=orjson.OPT_SERIALIZE_NUMPY))
+        assert candidate == {
+            "boundingBox": {"x1": 300, "y1": 60, "x2": 340, "y2": 100},
+            "score": pytest.approx(0.55),
+            "landmarks": [[310, 70], [330, 70], [320, 80], [312, 92], [328, 92]],
+            "angle": 90,
+        }
+
+    def test_recognition_answers_candidates_without_faces(self, pil_image: Image.Image, mocker: MockerFixture) -> None:
+        mocker.patch.object(FaceRecognizer, "load")
+        face_recognizer = FaceRecognizer("buffalo_s", cache_dir="test_cache")
+        session = mock.Mock()
+        face_recognizer.session = session
+        empty: Any = {
+            "boxes": np.empty((0, 4), dtype=np.float32),
+            "landmarks": np.empty((0, 5, 2), dtype=np.float32),
+            "scores": np.empty(0, dtype=np.float32),
+            "candidates": {
+                "boxes": np.empty((0, 4), dtype=np.float32),
+                "scores": np.empty(0, dtype=np.float32),
+                "landmarks": np.empty((0, 5, 2), dtype=np.float32),
+                "angles": np.empty(0, dtype=np.float32),
+            },
+        }
+
+        output = face_recognizer.predict(pil_image, empty, options=FaceRecognitionOptions())
+
+        assert output == {"faces": [], "candidates": []}
+        session.run.assert_not_called()
 
     def test_recognition(self, stub_session: Callable[..., mock.Mock], mocker: MockerFixture) -> None:
         mocker.patch.object(FaceRecognizer, "load")

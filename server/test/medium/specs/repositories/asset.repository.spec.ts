@@ -817,5 +817,34 @@ describe(AssetRepository.name, () => {
           .executeTakeFirstOrThrow(),
       ).resolves.toEqual({ facesRecognizedAt, videoFramesAnalyzedAt });
     });
+
+    it('should keep the date of the check for turned faces when another job marks its own date', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const checked = new Date('2026-01-01T00:00:00.000Z');
+      await sut.upsertJobStatus({ assetId: asset.id, facesRecognizedAt: checked, facesRotationCheckedAt: checked });
+
+      const ocrAt = new Date('2026-02-01T00:00:00.000Z');
+      await sut.upsertJobStatus({ assetId: asset.id, ocrAt });
+
+      await expect(
+        ctx.database
+          .selectFrom('asset_job_status')
+          .select(['ocrAt', 'facesRotationCheckedAt'])
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ ocrAt, facesRotationCheckedAt: checked });
+
+      await sut.upsertJobStatus({ assetId: asset.id, facesRecognizedAt: ocrAt, facesRotationCheckedAt: null });
+
+      await expect(
+        ctx.database
+          .selectFrom('asset_job_status')
+          .select(['facesRotationCheckedAt'])
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ facesRotationCheckedAt: null });
+    });
   });
 });

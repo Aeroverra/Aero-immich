@@ -17,6 +17,7 @@ import { PersonUserRole } from 'src/dtos/person.dto.js';
 import { AssetFileType, AssetVisibility, SourceType, UserMetadataKey } from 'src/enum.js';
 import { type YearMonthDay } from 'src/repositories/asset.repository.js';
 import { DB } from 'src/schema/index.js';
+import { AssetFaceCandidateTable } from 'src/schema/tables/asset-face-candidate.table.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
@@ -968,6 +969,35 @@ export class PersonRepository {
             })),
           ),
       );
+    }
+
+    await query.selectFrom(dummy).execute();
+  }
+
+  /** The candidates of an asset are what its last face detection left unaccepted: each detection replaces them. */
+  @GenerateSql({
+    params: [
+      DummyValue.UUID,
+      [
+        {
+          assetId: DummyValue.UUID,
+          imageWidth: 1440,
+          imageHeight: 1080,
+          boundingBoxX1: 100,
+          boundingBoxY1: 100,
+          boundingBoxX2: 200,
+          boundingBoxY2: 200,
+          score: 0.5,
+          landmarks: [120, 130, 180, 130, 150, 160, 130, 180, 170, 180],
+          angle: 90,
+        },
+      ],
+    ],
+  })
+  async replaceFaceCandidates(assetId: string, candidates: Insertable<AssetFaceCandidateTable>[]): Promise<void> {
+    let query = this.db.with('removed', (db) => db.deleteFrom('asset_face_candidate').where('assetId', '=', assetId));
+    if (candidates.length > 0) {
+      (query as any) = query.with('added', (db) => db.insertInto('asset_face_candidate').values(candidates));
     }
 
     await query.selectFrom(dummy).execute();
