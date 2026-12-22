@@ -3,12 +3,20 @@ import type { Insertable } from 'kysely';
 import { constants } from 'node:fs/promises';
 import { OnJob } from 'src/decorators.js';
 import type { SystemConfig } from 'src/dtos/config.dto.js';
-import { AssetType, AssetVisibility, DatabaseLock, JobName, JobStatus, QueueName } from 'src/enum.js';
+import {
+  AssetType,
+  AssetVisibility,
+  DatabaseLock,
+  JobName,
+  JobStatus,
+  QueueName,
+  TranscodeHardwareAcceleration,
+} from 'src/enum.js';
 import type { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import type { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { BaseService } from 'src/services/base.service.js';
-import type { JobItem, JobOf, VideoStreamInfo } from 'src/types.js';
-import { VideoFrameConfig } from 'src/utils/media.js';
+import type { JobItem, JobOf, VideoInterfaces, VideoStreamInfo } from 'src/types.js';
+import { VideoFrameConfig, type VideoFrameDecoding } from 'src/utils/media.js';
 import {
   batched,
   isSmartSearchEnabled,
@@ -17,10 +25,13 @@ import {
 } from 'src/utils/misc.js';
 import {
   cosineDistance,
+  createVideoFrameMatcher,
   getFaceSize,
   getUnconfirmedFrameTimestamps,
+  getVideoFrameGroups,
   getVideoFrameTimestamps,
   groupVideoFrameFaces,
+  hasIndexedSeek,
   parseEmbedding,
   removeDuplicateFrames,
   type VideoFrameEmbedding,
@@ -29,6 +40,13 @@ import {
 } from 'src/utils/video-frame.js';
 
 type FacialRecognitionConfig = SystemConfig['machineLearning']['facialRecognition'];
+type FrameExtraction = {
+  asset: { id: string; originalPath: string };
+  videoStream: VideoStreamInfo;
+  frameConfig: VideoFrameConfig;
+  /** set to null when the hardware decoder fails, so the rest of the video is decoded on the processor */
+  hardwareDecoding: VideoFrameDecoding | null;
+};
 type AnalyzedVideo = {
   id: string;
   clusterGroupId: string;
@@ -57,6 +75,8 @@ const OTHER_PERSON_MIN_MARGIN = 0.1;
 
 @Injectable()
 export class VideoFrameAnalysisService extends BaseService {
+  private videoInterfaces?: Promise<VideoInterfaces>;
+
   @OnJob({ name: JobName.AssetAnalyzeVideoFramesQueueAll, queue: QueueName.VideoFrameAnalysis })
   async handleQueueAnalyzeVideoFrames({
     force,
@@ -145,18 +165,7 @@ export class VideoFrameAnalysisService extends BaseService {
     const frames: VideoFrameEmbedding[] = [];
     const faces: VideoFrameFace[] = [];
 
-    const analyzeFrame = async (frameTimestamp: number, withClip: boolean): Promise<boolean> => {
-      let frame: Buffer;
-      try {
-        frame = await this.mediaRepository.extractVideoFrame(
-          asset.originalPath,
-          frameConfig.getFrameCommand(frameTimestamp, videoStream),
-        );
-      } catch (error) {
-        this.logger.warn(`Could not extract the frame at ${frameTimestamp}ms of asset ${id}: ${error}`);
-        return false;
-      }
-
+    const analyzeFrame = async (frame: Buffer, frameTimestamp: number, withClip: boolean): Promise<void> => {
       // machine learning errors fail the job so it is retried like the other machine learning jobs
       const result = await this.machineLearningRepository.analyzeImage(frame, {
         clip: withClip ? clip : undefined,
@@ -169,15 +178,18 @@ export class VideoFrameAnalysisService extends BaseService {
       for (const face of result.faces ?? []) {
         faces.push({ ...face, frameTimestamp, imageWidth: result.imageWidth, imageHeight: result.imageHeight });
       }
-
-      return true;
     };
 
+    const extraction: FrameExtraction = {
+      asset,
+      videoStream,
+      frameConfig,
+      hardwareDecoding: await this.getHardwareDecoding(frameConfig, videoStream, ffmpeg),
+    };
     let extractedFrames = 0;
-    for (const frameTimestamp of timestamps) {
-      if (await analyzeFrame(frameTimestamp, true)) {
-        extractedFrames++;
-      }
+    for await (const { frame, frameTimestamp } of this.extractFrames(extraction, timestamps)) {
+      await analyzeFrame(frame, frameTimestamp, true);
+      extractedFrames++;
     }
 
     if (extractedFrames === 0) {
@@ -213,7 +225,9 @@ export class VideoFrameAnalysisService extends BaseService {
           for (const offset of [CONFIRMATION_FRAME_OFFSET, -CONFIRMATION_FRAME_OFFSET]) {
             const nearby = frameTimestamp + offset;
             if (nearby >= 0 && nearby < duration && !sampled.has(nearby) && getUnconfirmed().includes(frameTimestamp)) {
-              await analyzeFrame(nearby, false);
+              for await (const { frame } of this.extractFrames(extraction, [nearby])) {
+                await analyzeFrame(frame, nearby, false);
+              }
             }
           }
         }
@@ -230,6 +244,92 @@ export class VideoFrameAnalysisService extends BaseService {
     });
 
     return JobStatus.Success;
+  }
+
+  /** The hardware decoder of the transcoding settings for this video, or nothing when it is decoded on the processor. */
+  private async getHardwareDecoding(
+    frameConfig: VideoFrameConfig,
+    videoStream: VideoStreamInfo,
+    { accel, accelDecode }: SystemConfig['ffmpeg'],
+  ) {
+    if (accel === TranscodeHardwareAcceleration.Disabled || !accelDecode) {
+      return null;
+    }
+
+    this.videoInterfaces ??= this.storageCore.getVideoInterfaces();
+    return frameConfig.getHardwareDecoding(videoStream, await this.videoInterfaces);
+  }
+
+  /**
+  Hands over the frames at the given positions (in milliseconds, ascending) one by one, in that order. A position
+  without a frame, at the end of a damaged file for example, is left out.
+
+  Positions close to each other are taken by one ffmpeg launch (see `getVideoFrameGroups`), and a launch decodes with
+  the hardware when the transcoding settings do. Whatever such a launch does not give, because the hardware fails or
+  ffmpeg stops, is taken the way every frame was before: one software launch per frame. After a hardware failure the
+  rest of the video is decoded on the processor.
+  */
+  private async *extractFrames(
+    extraction: FrameExtraction,
+    timestamps: number[],
+  ): AsyncGenerator<{ frame: Buffer; frameTimestamp: number }> {
+    const { asset, videoStream, frameConfig } = extraction;
+    const indexed = hasIndexedSeek(asset.originalPath);
+    let remaining = timestamps;
+    while (remaining.length > 0) {
+      const { hardwareDecoding } = extraction;
+      const pending = indexed
+        ? getVideoFrameGroups(remaining, videoStream, hardwareDecoding !== null)[0]
+        : [remaining[0]];
+      remaining = remaining.slice(pending.length);
+
+      const decoding = hardwareDecoding ?? (pending.length > 1 ? frameConfig.getSoftwareDecoding(false) : null);
+      if (decoding) {
+        const command = frameConfig.getFramesCommand(pending, videoStream, decoding);
+        const match = createVideoFrameMatcher(pending);
+        const matched: number[] = [];
+        try {
+          for await (const { data, pts, timeBase } of this.mediaRepository.extractVideoFrames(
+            asset.originalPath,
+            command,
+          )) {
+            for (const frameTimestamp of match(pts, timeBase)) {
+              matched.push(frameTimestamp);
+              yield { frame: data, frameTimestamp };
+            }
+
+            if (matched.length === pending.length) {
+              break;
+            }
+          }
+        } catch (error) {
+          if (decoding.hardware) {
+            extraction.hardwareDecoding = null;
+            this.logger.warn(
+              `Hardware decoding failed for asset ${asset.id}, its frames are decoded in software: ${error}`,
+            );
+          } else {
+            this.logger.warn(`Could not take ${pending.length} frames of asset ${asset.id} in one go: ${error}`);
+          }
+        }
+        pending.splice(0, matched.length);
+      }
+
+      for (const frameTimestamp of pending) {
+        let frame: Buffer;
+        try {
+          frame = await this.mediaRepository.extractVideoFrame(
+            asset.originalPath,
+            frameConfig.getFrameCommand(frameTimestamp, videoStream, frameConfig.getSoftwareDecoding(true)),
+          );
+        } catch (error) {
+          this.logger.warn(`Could not extract the frame at ${frameTimestamp}ms of asset ${asset.id}: ${error}`);
+          continue;
+        }
+
+        yield { frame, frameTimestamp };
+      }
+    }
   }
 
   /**

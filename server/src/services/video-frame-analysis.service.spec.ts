@@ -1,4 +1,5 @@
-import { AssetType, AssetVisibility, JobName, JobStatus } from 'src/enum.js';
+import { AssetType, AssetVisibility, JobName, JobStatus, TranscodeHardwareAcceleration } from 'src/enum.js';
+import type { ExtractedVideoFrame } from 'src/repositories/media.repository.js';
 import { VideoFrameAnalysisService } from 'src/services/video-frame-analysis.service.js';
 import { videoInfoStub } from 'test/fixtures/media.stub.js';
 import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
@@ -31,6 +32,11 @@ const detectedFace = (embedding: number[], overrides: Record<string, unknown> = 
   embedding: JSON.stringify(embedding),
   score: 0.95,
   ...overrides,
+});
+
+const hardwareConfig = (accel: TranscodeHardwareAcceleration) => ({
+  ...enabledConfig,
+  ffmpeg: { accel, accelDecode: true },
 });
 
 describe(VideoFrameAnalysisService.name, () => {
@@ -326,6 +332,298 @@ describe(VideoFrameAnalysisService.name, () => {
       await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id', facesOnly: true })).resolves.toBe(JobStatus.Skipped);
 
       expect(mocks.assetJob.getForVideoFrameAnalysis).not.toHaveBeenCalled();
+    });
+
+    describe('frame extraction', () => {
+      const timeBase = 1 / 15_360;
+      const noFaces = { imageWidth: 1, imageHeight: 1, clip: '[1]', faces: [] };
+      // a frame of a launch for several positions, `ms` after the first of them
+      const frameAt = (ms: number, name = `frame-${ms}`): ExtractedVideoFrame => ({
+        data: Buffer.from(name),
+        pts: Math.round((ms / 1000) * 15_360),
+        timeBase,
+      });
+      const denseConfig = {
+        machineLearning: { videoFrameAnalysis: { enabled: true, frameDensity: 10, minFrameInterval: 0.5 } },
+      };
+      const slowVideo = { ...videoStream, frameRate: 30 };
+
+      it('should take frames that are far apart one software launch each, with a few decoder threads', async () => {
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrames).not.toHaveBeenCalled();
+        expect(mocks.storage.readdir).not.toHaveBeenCalled();
+        expect(mocks.media.extractVideoFrame).toHaveBeenCalledTimes(4);
+        for (const [, { inputOptions }] of mocks.media.extractVideoFrame.mock.calls) {
+          expect(inputOptions.slice(0, 2)).toEqual(['-threads', '6']);
+          expect(inputOptions).not.toContain('-hwaccel');
+        }
+      });
+
+      it('should take frames that are close together in one launch', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(denseConfig);
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
+          makeAsset({ duration: 2000, videoStream: slowVideo }),
+        );
+        mocks.media.extractVideoFrames.mockReturnValue(
+          makeStream([frameAt(0), frameAt(500), frameAt(1000), frameAt(1500)]),
+        );
+        for (const clip of ['[1, 0, 0, 0]', '[0, 1, 0, 0]', '[0, 0, 1, 0]', '[0, 0, 0, 1]']) {
+          mocks.machineLearning.analyzeImage.mockResolvedValueOnce({ ...noFaces, clip });
+        }
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrame).not.toHaveBeenCalled();
+        expect(mocks.media.extractVideoFrames).toHaveBeenCalledTimes(1);
+        const [path, { inputOptions, outputOptions }] = mocks.media.extractVideoFrames.mock.calls[0];
+        expect(path).toBe('/original/video.mp4');
+        expect(inputOptions.slice(0, 2)).toEqual(['-ss', '0.250']);
+        expect(outputOptions).toEqual(expect.arrayContaining(['-frames:v', '4']));
+        expect(mocks.machineLearning.analyzeImage.mock.calls.map(([frame]) => frame.toString())).toEqual([
+          'frame-0',
+          'frame-500',
+          'frame-1000',
+          'frame-1500',
+        ]);
+        expect(mocks.search.replaceFrames).toHaveBeenCalledWith('asset-id', [
+          { frameTimestamp: 250, embedding: '[1, 0, 0, 0]' },
+          { frameTimestamp: 750, embedding: '[0, 1, 0, 0]' },
+          { frameTimestamp: 1250, embedding: '[0, 0, 1, 0]' },
+          { frameTimestamp: 1750, embedding: '[0, 0, 0, 1]' },
+        ]);
+      });
+
+      it('should look at a frame once for every position it stands for', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(denseConfig);
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
+          makeAsset({ duration: 2000, videoStream: slowVideo }),
+        );
+        // a recording that stood still: the frame after 0.750 s is also the first one after 1.250 s
+        mocks.media.extractVideoFrames.mockReturnValue(makeStream([frameAt(0), frameAt(1100), frameAt(1500)]));
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.machineLearning.analyzeImage.mock.calls.map(([frame]) => frame.toString())).toEqual([
+          'frame-0',
+          'frame-1100',
+          'frame-1100',
+          'frame-1500',
+        ]);
+        expect(mocks.media.extractVideoFrame).not.toHaveBeenCalled();
+      });
+
+      it('should take the frames a launch did not give one by one', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(denseConfig);
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
+          makeAsset({ duration: 2000, videoStream: slowVideo }),
+        );
+        mocks.media.extractVideoFrames.mockImplementation(async function* () {
+          yield frameAt(0);
+          await Promise.resolve();
+          throw new Error('ffmpeg exited with code 1');
+        });
+        mocks.media.extractVideoFrame.mockResolvedValue(Buffer.from('single'));
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrames).toHaveBeenCalledTimes(1);
+        expect(
+          mocks.media.extractVideoFrame.mock.calls.map(([, { inputOptions }]) => inputOptions.slice(0, 4)),
+        ).toEqual([
+          ['-threads', '6', '-ss', '0.750'],
+          ['-threads', '6', '-ss', '1.250'],
+          ['-threads', '6', '-ss', '1.750'],
+        ]);
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledTimes(4);
+      });
+
+      it('should try the positions a launch ended without one by one and skip the ones without a frame', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(denseConfig);
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
+          makeAsset({ duration: 2000, videoStream: slowVideo }),
+        );
+        mocks.media.extractVideoFrames.mockReturnValue(makeStream([frameAt(0), frameAt(500)]));
+        mocks.media.extractVideoFrame.mockRejectedValue(new Error('ffmpeg exited with code 0 without a frame'));
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrame).toHaveBeenCalledTimes(2);
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledTimes(2);
+      });
+
+      it('should end a launch when machine learning fails', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(denseConfig);
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
+          makeAsset({ duration: 2000, videoStream: slowVideo }),
+        );
+        let ended = false;
+        mocks.media.extractVideoFrames.mockImplementation(async function* () {
+          try {
+            await Promise.resolve();
+            yield frameAt(0);
+            yield frameAt(500);
+          } finally {
+            ended = true;
+          }
+        });
+        mocks.machineLearning.analyzeImage.mockRejectedValue(new Error('machine learning is down'));
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).rejects.toThrow('machine learning is down');
+
+        expect(ended).toBe(true);
+        expect(mocks.media.extractVideoFrame).not.toHaveBeenCalled();
+      });
+
+      it('should take the frames of a container without an index one launch each', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(denseConfig);
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
+          makeAsset({ duration: 2000, videoStream: slowVideo, originalPath: '/original/camcorder.MTS' }),
+        );
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrames).not.toHaveBeenCalled();
+        expect(mocks.media.extractVideoFrame).toHaveBeenCalledTimes(4);
+      });
+
+      it('should decode with the hardware of the transcoding settings', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(hardwareConfig(TranscodeHardwareAcceleration.Nvenc));
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+        // 10 seconds of 1080p at 60 frames per second: the 4 frames are 150 frames apart, one hardware launch
+        mocks.media.extractVideoFrames.mockReturnValue(
+          makeStream([frameAt(0), frameAt(2500), frameAt(5000), frameAt(7500)]),
+        );
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrame).not.toHaveBeenCalled();
+        expect(mocks.media.extractVideoFrames).toHaveBeenCalledTimes(1);
+        const [, { inputOptions, outputOptions }] = mocks.media.extractVideoFrames.mock.calls[0];
+        expect(inputOptions.slice(0, 6)).toEqual(['-hwaccel', 'cuda', '-threads', '1', '-ss', '1.250']);
+        expect(outputOptions).toEqual(expect.arrayContaining(['-frames:v', '4']));
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledTimes(4);
+      });
+
+      it('should decode with VAAPI on the render device when Quick Sync is set up', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(hardwareConfig(TranscodeHardwareAcceleration.Qsv));
+        mocks.storage.readdir.mockResolvedValue(['card0', 'renderD128']);
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ duration: 1000 }));
+        mocks.media.extractVideoFrames.mockImplementation(() => makeStream([frameAt(0)]));
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.storage.readdir).toHaveBeenCalledTimes(1);
+        expect(mocks.storage.readdir).toHaveBeenCalledWith('/dev/dri');
+        expect(mocks.media.extractVideoFrame).not.toHaveBeenCalled();
+        expect(mocks.media.extractVideoFrames.mock.calls[0][1].inputOptions.slice(0, 6)).toEqual([
+          '-hwaccel',
+          'vaapi',
+          '-hwaccel_device',
+          '/dev/dri/renderD128',
+          '-threads',
+          '1',
+        ]);
+      });
+
+      it('should decode in software when the hardware has no device', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(hardwareConfig(TranscodeHardwareAcceleration.Vaapi));
+        mocks.storage.readdir.mockRejectedValue(new Error('ENOENT'));
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrames).not.toHaveBeenCalled();
+        expect(mocks.media.extractVideoFrame).toHaveBeenCalledTimes(4);
+      });
+
+      it('should fall back to software decoding for the rest of the video when the hardware fails', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(hardwareConfig(TranscodeHardwareAcceleration.Nvenc));
+        // 100 seconds: the 12 frames are 500 frames apart, a launch each also with the hardware
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ duration: 100_000 }));
+        mocks.media.extractVideoFrames.mockImplementation(async function* () {
+          await Promise.resolve();
+          yield* [];
+          throw new Error('ffmpeg could not set up the hardware decoder');
+        });
+        mocks.media.extractVideoFrame.mockResolvedValue(Buffer.from('single'));
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrames).toHaveBeenCalledTimes(1);
+        expect(mocks.media.extractVideoFrame).toHaveBeenCalledTimes(12);
+        for (const [, { inputOptions }] of mocks.media.extractVideoFrame.mock.calls) {
+          expect(inputOptions).not.toContain('-hwaccel');
+        }
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledTimes(12);
+      });
+
+      it('should keep the frames the hardware gave before it failed', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(hardwareConfig(TranscodeHardwareAcceleration.Nvenc));
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+        mocks.media.extractVideoFrames.mockImplementation(async function* () {
+          await Promise.resolve();
+          yield frameAt(0);
+          yield frameAt(2500);
+          throw new Error('ffmpeg exited with code 187');
+        });
+        mocks.media.extractVideoFrame.mockResolvedValue(Buffer.from('single'));
+        mocks.machineLearning.analyzeImage.mockResolvedValue(noFaces);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrame.mock.calls.map(([, { inputOptions }]) => inputOptions[3])).toEqual([
+          '6.250',
+          '8.750',
+        ]);
+        expect(mocks.machineLearning.analyzeImage.mock.calls.map(([frame]) => frame.toString())).toEqual([
+          'frame-0',
+          'frame-2500',
+          'single',
+          'single',
+        ]);
+      });
+
+      it('should look at a frame nearby with the hardware as well', async () => {
+        mocks.systemMetadata.get.mockResolvedValue(hardwareConfig(TranscodeHardwareAcceleration.Nvenc));
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+        mocks.media.extractVideoFrames
+          .mockReturnValueOnce(makeStream([frameAt(0), frameAt(2500), frameAt(5000), frameAt(7500)]))
+          .mockImplementation(() => makeStream([frameAt(0, 'nearby')]));
+        mocks.machineLearning.analyzeImage
+          .mockResolvedValueOnce({
+            imageWidth: 1920,
+            imageHeight: 1080,
+            faces: [detectedFace([1, 0], { score: 0.75 })],
+          })
+          .mockResolvedValue({ imageWidth: 1920, imageHeight: 1080, faces: [] });
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.extractVideoFrame).not.toHaveBeenCalled();
+        expect(mocks.media.extractVideoFrames.mock.calls.map(([, { inputOptions }]) => inputOptions[5])).toEqual([
+          '1.250',
+          '1.750',
+          '0.750',
+        ]);
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledTimes(6);
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenLastCalledWith(Buffer.from('nearby'), {
+          clip: undefined,
+          facialRecognition: expect.objectContaining({ modelName: 'buffalo_l' }),
+        });
+      });
     });
 
     it('should skip frames that cannot be extracted', async () => {
