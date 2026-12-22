@@ -11,9 +11,24 @@ import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { ResumeUploadDto, StartUploadDto } from 'src/dtos/asset-upload.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
-import { AssetType, ImmichWorker, JobName, JobStatus, QueueName, StorageFolder } from 'src/enum.js';
+import {
+  AssetType,
+  AssetVisibility,
+  DeletedReimportMode,
+  ImmichWorker,
+  JobName,
+  JobStatus,
+  QueueName,
+  StorageFolder,
+} from 'src/enum.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import {
+  DeletedReimportRepos,
+  getDeletedReimport,
+  handleDeletedReimport,
+  onDeletedReimportSkipped,
+} from 'src/services/shared/deleted-reimport.js';
 import type { JobOf } from 'src/types.js';
 import { requireLivePhotoAccess, requireQuota, requireUploadAccess } from 'src/utils/access.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -128,6 +143,21 @@ export class AssetUploadService extends BaseService {
         }
         return sendDuplicate(res, duplicateId);
       }
+
+      // in skip mode a previously deleted file is answered like a duplicate before it is sent
+      const deletedReimport = await getDeletedReimport(
+        this.deletedReimportRepos,
+        auth.user.id,
+        checksum,
+        assetData.visibility,
+      );
+      if (deletedReimport?.mode === DeletedReimportMode.Skip) {
+        await onDeletedReimportSkipped(this.deletedReimportRepos, auth.user.id, checksum);
+        if (isResumable) {
+          setComplete(res, true);
+        }
+        return sendDuplicate(res, deletedReimport.assetId);
+      }
     }
 
     const { id, path, createdAt } = await this.onStart(auth, assetData, checksum, uploadLength);
@@ -171,7 +201,11 @@ export class AssetUploadService extends BaseService {
       res.status(201).set('Location', location).send();
       return;
     }
-    res.status(200).send(await this.onComplete(auth, id, path, checksum, hash.digest(), assetData.fileModifiedAt));
+    res
+      .status(200)
+      .send(
+        await this.onComplete(auth, id, path, checksum, hash.digest(), assetData.fileModifiedAt, assetData.visibility),
+      );
   }
 
   async resumeUpload(auth: AuthDto, req: IncomingMessage, res: Response, id: string, dto: ResumeUploadDto) {
@@ -184,7 +218,7 @@ export class AssetUploadService extends BaseService {
     if (!upload) {
       throw new NotFoundException('Asset not found');
     }
-    const { path, checksum, size, fileModifiedAt } = upload;
+    const { path, checksum, size, fileModifiedAt, visibility } = upload;
 
     if (size === null) {
       setComplete(res, true);
@@ -216,7 +250,7 @@ export class AssetUploadService extends BaseService {
     }
 
     const actual = await this.cryptoRepository.hashFile(path);
-    res.status(200).send(await this.onComplete(auth, id, path, checksum, actual, fileModifiedAt));
+    res.status(200).send(await this.onComplete(auth, id, path, checksum, actual, fileModifiedAt, visibility));
   }
 
   async uploadSidecar(auth: AuthDto, req: IncomingMessage, res: Response, id: string): Promise<void> {
@@ -340,7 +374,15 @@ export class AssetUploadService extends BaseService {
     return { id: assetId, path, createdAt: undefined };
   }
 
-  async onComplete(auth: AuthDto, id: string, path: string, checksum: Buffer, actual: Buffer, fileModifiedAt: Date) {
+  async onComplete(
+    auth: AuthDto,
+    id: string,
+    path: string,
+    checksum: Buffer,
+    actual: Buffer,
+    fileModifiedAt: Date,
+    visibility?: AssetVisibility,
+  ) {
     if (!checksum.equals(actual)) {
       await this.onCancel(id, path);
       throw new BadRequestException('File on server does not match provided checksum');
@@ -350,6 +392,16 @@ export class AssetUploadService extends BaseService {
 
     this.logger.log(`Completing upload for asset ${id}`);
     const { sharedLink } = auth;
+
+    // an upload of a file the user permanently deleted before is handled according to their preference
+    const deletedReimport = await getDeletedReimport(this.deletedReimportRepos, auth.user.id, checksum, visibility);
+    if (deletedReimport?.mode === DeletedReimportMode.Skip) {
+      await this.onCancel(id, path);
+      await onDeletedReimportSkipped(this.deletedReimportRepos, auth.user.id, checksum);
+      this.logger.debug(`Upload of previously deleted file skipped: ${deletedReimport.originalFileName}`);
+      return { id: deletedReimport.assetId, status: AssetMediaStatus.DUPLICATE };
+    }
+
     const type = mimeTypes.assetType(path);
     const { duplicateId, motionId, albumUserIds } = await this.assetUploadRepository.complete(id, type, sharedLink);
     if (duplicateId) {
@@ -372,6 +424,13 @@ export class AssetUploadService extends BaseService {
     }
 
     await Promise.all(promises);
+
+    if (deletedReimport) {
+      const { mode } = deletedReimport;
+      await handleDeletedReimport(this.deletedReimportRepos, { userId: auth.user.id, assetId: id, checksum, mode });
+      this.logger.debug(`Upload of previously deleted file ${id} handled with mode ${mode}`);
+    }
+
     return { id, status: AssetMediaStatus.CREATED };
   }
 
@@ -383,6 +442,17 @@ export class AssetUploadService extends BaseService {
       await this.storageRepository.unlink(upload.sidecarPath);
     }
     await this.assetUploadRepository.delete(assetId);
+  }
+
+  private get deletedReimportRepos(): DeletedReimportRepos {
+    return {
+      album: this.albumRepository,
+      asset: this.assetRepository,
+      assetDeletedChecksum: this.assetDeletedChecksumRepository,
+      event: this.eventRepository,
+      resource: this.resourceRepository,
+      user: this.userRepository,
+    };
   }
 
   private async getUpload(auth: AuthDto, id: string) {

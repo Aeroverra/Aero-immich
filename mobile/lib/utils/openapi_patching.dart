@@ -36,6 +36,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
       tag: '',
     ).toJson(),
     'privateMode': {'timeoutMinutes': 30, 'sidebarWeb': true, 'includeInMemories': false},
+    'deletedReimport': {'mode': 'trash', 'albumId': null},
   },
   'PublicConfigDto': {
     'map': PublicConfigMapDto(

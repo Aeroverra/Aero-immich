@@ -25,7 +25,8 @@ select
   null as "size",
   "checksum",
   "fileModifiedAt",
-  "createdAt"
+  "createdAt",
+  "visibility"
 from
   "asset"
 where
@@ -37,7 +38,8 @@ select
   "size",
   "checksum",
   "fileModifiedAt",
-  "createdAt"
+  "createdAt",
+  "visibility"
 from
   "asset_upload"
 where
