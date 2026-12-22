@@ -47,13 +47,20 @@ export class AssetUploadRepository {
   get(id: string, ownerId: string, sharedLinkId?: string) {
     return this.db
       .selectFrom('asset')
-      .select(['originalPath as path', sql<number | null>`null`.as('size'), 'checksum', 'fileModifiedAt', 'createdAt'])
+      .select([
+        'originalPath as path',
+        sql<number | null>`null`.as('size'),
+        'checksum',
+        'fileModifiedAt',
+        'createdAt',
+        'visibility',
+      ])
       .where('id', '=', id)
       .where('ownerId', '=', ownerId)
       .unionAll(
         this.db
           .selectFrom('asset_upload')
-          .select(['path', 'size', 'checksum', 'fileModifiedAt', 'createdAt'])
+          .select(['path', 'size', 'checksum', 'fileModifiedAt', 'createdAt', 'visibility'])
           .where('id', '=', id)
           .where('ownerId', '=', ownerId)
           .$if(!!sharedLinkId, (qb) => qb.where('sharedLinkId', '=', sharedLinkId!)),

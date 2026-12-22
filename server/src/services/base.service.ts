@@ -14,6 +14,7 @@ import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { AppRepository } from 'src/repositories/app.repository.js';
 import { AppriseRepository } from 'src/repositories/apprise.repository.js';
+import { AssetDeletedChecksumRepository } from 'src/repositories/asset-deleted-checksum.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetFileRepository } from 'src/repositories/asset-file.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
@@ -93,6 +94,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   AppRepository,
   AppriseRepository,
   AssetRepository,
+  AssetDeletedChecksumRepository,
   AssetEditRepository,
   AssetFileRepository,
   AssetJobRepository,
@@ -163,6 +165,7 @@ export class BaseService {
     protected appRepository: AppRepository,
     protected appriseRepository: AppriseRepository,
     protected assetRepository: AssetRepository,
+    protected assetDeletedChecksumRepository: AssetDeletedChecksumRepository,
     protected assetEditRepository: AssetEditRepository,
     protected assetFileRepository: AssetFileRepository,
     protected assetJobRepository: AssetJobRepository,
@@ -242,6 +245,7 @@ export class BaseService {
       ctx.appRepository,
       ctx.appriseRepository,
       ctx.assetRepository,
+      ctx.assetDeletedChecksumRepository,
       ctx.assetEditRepository,
       ctx.assetFileRepository,
       ctx.assetJobRepository,
