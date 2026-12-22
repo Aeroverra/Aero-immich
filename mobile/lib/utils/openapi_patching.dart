@@ -72,7 +72,12 @@ final Map<String, Map<String, Object?>> openApiPatches = {
   'SyncAssetV1': {'isEdited': false},
   'SyncAssetV2': {'isPrivate': false},
   'SyncAlbumV3': {'isPinned': false, 'isPrivate': false},
-  'ServerFeaturesDto': {'ocr': false, 'faceAttributes': false, 'realtimeTranscoding': false},
+  'ServerFeaturesDto': {
+    'ocr': false,
+    'faceAttributes': false,
+    'realtimeTranscoding': false,
+    'videoFrameAnalysis': false,
+  },
   'SearchAssetResponseDto': {'nextCursor': null},
   'StackResponseDto': {'source': 'manual'},
   'AssetStackResponseDto': {'source': 'manual'},
@@ -80,7 +85,10 @@ final Map<String, Map<String, Object?>> openApiPatches = {
   'PeopleResponse': {'updateStrategy': 'everyone'},
   'PersonResponseDto': {'otherPeople': const [], 'sharedBy': const [], 'sharedWith': const []},
   'ServerVersionResponseDto': {'featureLevel': 0},
-  'AdminConfigJobDto': {'faceAttributes': AdminConfigJobSettingsDto(concurrency: 2).toJson()},
+  'AdminConfigJobDto': {
+    'faceAttributes': AdminConfigJobSettingsDto(concurrency: 2).toJson(),
+    'videoFrameAnalysis': AdminConfigJobSettingsDto(concurrency: 1).toJson(),
+  },
   'AdminConfigMachineLearningDto': {
     'faceAttributes': AdminConfigFaceAttributesDto(enabled: false, modelName: 'face_landmarker').toJson(),
     'autoStack': AdminConfigAutoStackDto(
@@ -94,12 +102,25 @@ final Map<String, Map<String, Object?>> openApiPatches = {
       maxSpanSeconds: 30,
       maxYawChange: 15,
     ).toJson(),
+    'videoFrameAnalysis': AdminConfigVideoFrameAnalysisDto(
+      createPeople: false,
+      detectFaces: true,
+      enabled: false,
+      frameDensity: 1.2,
+      maxFrames: 30,
+      minFrameInterval: 2,
+    ).toJson(),
   },
   'UserConfigMachineLearningDto': {
     'faceAttributes': UserConfigFaceAttributesDto(enabled: false).toJson(),
     'autoStack': UserConfigAutoStackDto(enabled: false).toJson(),
+    'videoFrameAnalysis': UserConfigVideoFrameAnalysisDto(enabled: false).toJson(),
   },
-  'QueuesResponseLegacyDto': {'faceAttributes': _emptyQueue, 'autoStack': _emptyQueue},
+  'QueuesResponseLegacyDto': {
+    'faceAttributes': _emptyQueue,
+    'autoStack': _emptyQueue,
+    'videoFrameAnalysis': _emptyQueue,
+  },
   'WorkflowResponseDto': {'logging': false},
   'AdminConfigDto': {
     'passkey': {'enabled': false, 'domain': null, 'additionalDomains': const []},

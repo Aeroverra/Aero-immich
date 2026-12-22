@@ -21,6 +21,10 @@ class ViewerShowDetailsEvent extends Event {
   const ViewerShowDetailsEvent();
 }
 
+class ViewerHideDetailsEvent extends Event {
+  const ViewerHideDetailsEvent();
+}
+
 class ViewerClosedEvent extends Event {
   final BaseAsset asset;
 

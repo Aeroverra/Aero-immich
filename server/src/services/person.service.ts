@@ -56,7 +56,13 @@ import { getDimensions, getMyPartnerIds } from 'src/utils/asset.util.js';
 import { ImmichFileResponse } from 'src/utils/file.js';
 import { isHttpException } from 'src/utils/logger.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { batched, findOrFail, hasSomeDefined, isFacialRecognitionEnabled } from 'src/utils/misc.js';
+import {
+  batched,
+  findOrFail,
+  hasSomeDefined,
+  isFacialRecognitionEnabled,
+  isVideoFrameAnalysisEnabled,
+} from 'src/utils/misc.js';
 import { FaceBoundingBox, getOutputDimensions, inverseTransformFaceBoundingBox } from 'src/utils/transform.js';
 
 const personKey = ({ ownerId, personGroupId }: PersonId) => `${ownerId}/${personGroupId}`;
@@ -472,6 +478,11 @@ export class PersonService extends BaseService {
       await this.jobRepository.queue({ name: JobName.PersonCleanup });
     }
 
+    if (force && isVideoFrameAnalysisEnabled(machineLearning) && machineLearning.videoFrameAnalysis.detectFaces) {
+      // removing all machine learning faces also removed the faces found in video frames
+      await this.jobRepository.queue({ name: JobName.AssetAnalyzeVideoFramesQueueAll, data: { force: true } });
+    }
+
     return JobStatus.Success;
   }
 
@@ -505,8 +516,10 @@ export class PersonService extends BaseService {
     const facesToAdd: (Insertable<AssetFaceTable> & { id: string })[] = [];
     const embeddings: FaceSearchTable[] = [];
     const mlFaceIds = new Set<string>();
+    // faces found in other frames of a video are managed by the video frame analysis, never matched or removed here
+    const previewFaces = asset.faces.filter((face) => face.frameTimestamp === null);
 
-    for (const face of asset.faces) {
+    for (const face of previewFaces) {
       if (face.sourceType === SourceType.MachineLearning) {
         mlFaceIds.add(face.id);
       }
@@ -525,7 +538,7 @@ export class PersonService extends BaseService {
         edits,
         { editedDimensions, originalDimensions },
       );
-      const matches = asset.faces.filter((face) => this.iou(face, box) > 0.5);
+      const matches = previewFaces.filter((face) => this.iou(face, box) > 0.5);
       // prefer metadata faces over machine learning duplicates
       const match = matches.find((face) => face.sourceType !== SourceType.MachineLearning) ?? matches[0];
 
@@ -716,7 +729,9 @@ export class PersonService extends BaseService {
         personGroupId = matchWithPerson?.personGroupId ?? undefined;
       }
 
-      if (!personGroupId && isCore) {
+      // faces found only in video frames wait for a matching person unless creating people from them is allowed
+      const canCreatePerson = face.frameTimestamp === null || machineLearning.videoFrameAnalysis.createPeople;
+      if (!personGroupId && isCore && canCreatePerson) {
         const group = await this.personRepository.createGroup(ownerId);
         personGroupId = group.id;
         this.logger.log(`Created person group ${personGroupId} for face ${id}`);
