@@ -1205,7 +1205,11 @@ export class PersonRepository {
   async getLatestFaceDate(): Promise<string | undefined> {
     const result = (await this.db
       .selectFrom('asset_job_status')
-      .select((eb) => sql`${eb.fn.max('asset_job_status.facesRecognizedAt')}::text`.as('latestDate'))
+      .select((eb) =>
+        sql`greatest(${eb.fn.max('asset_job_status.facesRecognizedAt')}, ${eb.fn.max('asset_job_status.videoFrameFacesDetectedAt')})::text`.as(
+          'latestDate',
+        ),
+      )
       .executeTakeFirst()) as { latestDate: string } | undefined;
 
     return result?.latestDate;

@@ -206,6 +206,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     syncQuotaUsage: true,
     removeStaleUploads: true,
     autoStack: true,
+    missingVideoFrames: true,
   },
   reverseGeocoding: {
     enabled: true,

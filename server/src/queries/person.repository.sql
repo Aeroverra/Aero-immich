@@ -1907,7 +1907,10 @@ limit
 
 -- PersonRepository.getLatestFaceDate
 select
-  max("asset_job_status"."facesRecognizedAt")::text as "latestDate"
+  greatest(
+    max("asset_job_status"."facesRecognizedAt"),
+    max("asset_job_status"."videoFrameFacesDetectedAt")
+  )::text as "latestDate"
 from
   "asset_job_status"
 

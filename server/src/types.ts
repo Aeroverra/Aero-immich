@@ -213,6 +213,11 @@ export interface IEntityJob extends IBaseJob {
   notify?: boolean;
 }
 
+export interface IVideoFrameAnalysisJob extends IEntityJob {
+  /** looks for faces in the frames and leaves the stored frame embeddings as they are */
+  facesOnly?: boolean;
+}
+
 export interface IVideoTranscriptionJob extends IEntityJob {
   /** transcribes the video again even if it already has a transcript */
   force?: boolean;
@@ -476,8 +481,8 @@ export type JobItem =
   | { name: JobName.VersionCheck; data: IBaseJob }
 
   // Video frame analysis
-  | { name: JobName.AssetAnalyzeVideoFramesQueueAll; data: IBaseJob }
-  | { name: JobName.AssetAnalyzeVideoFrames; data: IEntityJob }
+  | { name: JobName.AssetAnalyzeVideoFramesQueueAll; data: INightlyJob }
+  | { name: JobName.AssetAnalyzeVideoFrames; data: IVideoFrameAnalysisJob }
 
   // Video transcription
   | { name: JobName.AssetTranscribeVideoQueueAll; data: IBaseJob }

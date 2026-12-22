@@ -15,8 +15,11 @@ const makeAsset = (overrides: Partial<AnalysisAsset> = {}): AnalysisAsset => ({
   type: AssetType.Video,
   visibility: AssetVisibility.Timeline,
   deletedAt: null,
+  isOffline: false,
   originalPath: '/original/video.mp4',
   duration: 10_000,
+  fileCreatedAt: new Date('2026-01-01T00:00:00.000Z'),
+  clusterGroupId: 'cluster-group-id',
   thumbnailEmbedding: null,
   videoStream,
   faces: [],
@@ -38,6 +41,8 @@ describe(VideoFrameAnalysisService.name, () => {
     ({ sut, mocks } = newTestService(VideoFrameAnalysisService));
     mocks.systemMetadata.get.mockResolvedValue(enabledConfig);
     mocks.search.getMinFaceDistance.mockResolvedValue(null);
+    mocks.search.searchFaces.mockResolvedValue([]);
+    mocks.storage.checkFileExists.mockResolvedValue(true);
     mocks.person.refreshFaces.mockResolvedValue();
     let id = 0;
     mocks.crypto.randomUUID.mockImplementation(() => `face-${++id}`);
@@ -66,15 +71,64 @@ describe(VideoFrameAnalysisService.name, () => {
     });
 
     it('should queue the videos that were not analyzed', async () => {
-      mocks.assetJob.streamForVideoFrameAnalysis.mockReturnValue(makeStream([{ id: 'video-1' }, { id: 'video-2' }]));
+      mocks.assetJob.streamForVideoFrameAnalysis.mockReturnValue(
+        makeStream([
+          { id: 'video-1', videoFramesAnalyzedAt: null },
+          { id: 'video-2', videoFramesAnalyzedAt: null },
+        ]),
+      );
 
       await expect(sut.handleQueueAnalyzeVideoFrames({ force: false })).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.assetJob.streamForVideoFrameAnalysis).toHaveBeenCalledWith(false);
+      expect(mocks.assetJob.streamForVideoFrameAnalysis).toHaveBeenCalledWith(false, true);
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
         { name: JobName.AssetAnalyzeVideoFrames, data: { id: 'video-1' } },
         { name: JobName.AssetAnalyzeVideoFrames, data: { id: 'video-2' } },
       ]);
+    });
+
+    it('should only look for faces in a video whose frames are stored', async () => {
+      mocks.assetJob.streamForVideoFrameAnalysis.mockReturnValue(
+        makeStream([{ id: 'video-1', videoFramesAnalyzedAt: new Date() }]),
+      );
+
+      await expect(sut.handleQueueAnalyzeVideoFrames({ force: false })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.AssetAnalyzeVideoFrames, data: { id: 'video-1', facesOnly: true } },
+      ]);
+    });
+
+    it('should leave the videos that only miss their faces to a run that is started by hand at night', async () => {
+      mocks.assetJob.streamForVideoFrameAnalysis.mockReturnValue(makeStream([]));
+
+      await expect(sut.handleQueueAnalyzeVideoFrames({ force: false, nightly: true })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.assetJob.streamForVideoFrameAnalysis).toHaveBeenCalledWith(false, false);
+    });
+
+    it('should analyze every video again in full when forced', async () => {
+      mocks.assetJob.streamForVideoFrameAnalysis.mockReturnValue(
+        makeStream([{ id: 'video-1', videoFramesAnalyzedAt: new Date() }]),
+      );
+
+      await expect(sut.handleQueueAnalyzeVideoFrames({ force: true })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.assetJob.streamForVideoFrameAnalysis).toHaveBeenCalledWith(true, true);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.AssetAnalyzeVideoFrames, data: { id: 'video-1' } },
+      ]);
+    });
+
+    it('should not ask for the videos without frame faces when faces are not detected in frames', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { videoFrameAnalysis: { enabled: true, detectFaces: false } },
+      });
+      mocks.assetJob.streamForVideoFrameAnalysis.mockReturnValue(makeStream([]));
+
+      await expect(sut.handleQueueAnalyzeVideoFrames({ force: false })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.assetJob.streamForVideoFrameAnalysis).toHaveBeenCalledWith(false, false);
     });
   });
 
@@ -91,6 +145,7 @@ describe(VideoFrameAnalysisService.name, () => {
       { name: 'images', asset: makeAsset({ type: AssetType.Image }) },
       { name: 'hidden motion photo videos', asset: makeAsset({ visibility: AssetVisibility.Hidden }) },
       { name: 'trashed videos', asset: makeAsset({ deletedAt: new Date() }) },
+      { name: 'videos of a library that is offline', asset: makeAsset({ isOffline: true }) },
     ])('should skip $name', async ({ asset }) => {
       mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(asset);
 
@@ -127,7 +182,29 @@ describe(VideoFrameAnalysisService.name, () => {
       expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
         assetId: 'asset-id',
         videoFramesAnalyzedAt: expect.any(Date),
+        videoFrameFacesDetectedAt: expect.any(Date),
       });
+    });
+
+    it('should leave a video whose file cannot be read for a later run', async () => {
+      mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ videoStream: null }));
+      mocks.media.probe.mockRejectedValue(new Error('no such file'));
+      mocks.storage.checkFileExists.mockResolvedValue(false);
+
+      await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Failed);
+
+      expect(mocks.storage.checkFileExists).toHaveBeenCalledWith('/original/video.mp4', expect.any(Number));
+      expect(mocks.asset.upsertJobStatus).not.toHaveBeenCalled();
+    });
+
+    it('should leave a video for a later run when no frame can be read from a file that is gone', async () => {
+      mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+      mocks.media.extractVideoFrame.mockRejectedValue(new Error('no such file'));
+      mocks.storage.checkFileExists.mockResolvedValue(false);
+
+      await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Failed);
+
+      expect(mocks.asset.upsertJobStatus).not.toHaveBeenCalled();
     });
 
     it('should mark a video with an unknown duration as analyzed', async () => {
@@ -139,6 +216,7 @@ describe(VideoFrameAnalysisService.name, () => {
       expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
         assetId: 'asset-id',
         videoFramesAnalyzedAt: expect.any(Date),
+        videoFrameFacesDetectedAt: expect.any(Date),
       });
     });
 
@@ -169,6 +247,7 @@ describe(VideoFrameAnalysisService.name, () => {
       expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
         assetId: 'asset-id',
         videoFramesAnalyzedAt: expect.any(Date),
+        videoFrameFacesDetectedAt: expect.any(Date),
       });
     });
 
@@ -207,6 +286,48 @@ describe(VideoFrameAnalysisService.name, () => {
       expect(mocks.search.replaceFrames).not.toHaveBeenCalled();
     });
 
+    it('should only mark the frames as analyzed when faces are not detected in frames', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { videoFrameAnalysis: { enabled: true, detectFaces: false } },
+      });
+      mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ duration: 1000 }));
+      mocks.machineLearning.analyzeImage.mockResolvedValue({ imageWidth: 1, imageHeight: 1, clip: '[1]' });
+
+      await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
+        assetId: 'asset-id',
+        videoFramesAnalyzedAt: expect.any(Date),
+      });
+    });
+
+    it('should look for faces without touching the stored frames when asked for faces only', async () => {
+      mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ duration: 1000 }));
+      mocks.machineLearning.analyzeImage.mockResolvedValue({ imageWidth: 1920, imageHeight: 1080, faces: [] });
+
+      await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id', facesOnly: true })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledWith(expect.any(Buffer), {
+        clip: undefined,
+        facialRecognition: expect.objectContaining({ modelName: 'buffalo_l' }),
+      });
+      expect(mocks.search.replaceFrames).not.toHaveBeenCalled();
+      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
+        assetId: 'asset-id',
+        videoFrameFacesDetectedAt: expect.any(Date),
+      });
+    });
+
+    it('should skip a faces only run when faces are no longer detected in frames', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { videoFrameAnalysis: { enabled: true, detectFaces: false } },
+      });
+
+      await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id', facesOnly: true })).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.assetJob.getForVideoFrameAnalysis).not.toHaveBeenCalled();
+    });
+
     it('should skip frames that cannot be extracted', async () => {
       mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
       mocks.media.extractVideoFrame.mockRejectedValueOnce(new Error('corrupt')).mockResolvedValue(Buffer.from('ok'));
@@ -228,6 +349,7 @@ describe(VideoFrameAnalysisService.name, () => {
       expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
         assetId: 'asset-id',
         videoFramesAnalyzedAt: expect.any(Date),
+        videoFrameFacesDetectedAt: expect.any(Date),
       });
     });
 
@@ -274,7 +396,7 @@ describe(VideoFrameAnalysisService.name, () => {
         ]);
       });
 
-      it('should ignore small faces, low scores and unclear faces seen in only one frame', async () => {
+      it('should ignore small faces, low scores and unclear faces that no frame nearby confirms', async () => {
         mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
         mocks.machineLearning.analyzeImage
           .mockResolvedValueOnce({
@@ -292,11 +414,150 @@ describe(VideoFrameAnalysisService.name, () => {
 
         expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
         expect(mocks.job.queueAll).not.toHaveBeenCalled();
+        expect(mocks.media.extractVideoFrame).toHaveBeenCalledTimes(6);
+        for (const position of ['1.750', '0.750']) {
+          expect(mocks.media.extractVideoFrame).toHaveBeenCalledWith(
+            '/original/video.mp4',
+            expect.objectContaining({ inputOptions: expect.arrayContaining(['-ss', position]) }),
+          );
+        }
+      });
+
+      it('should keep an unclear face seen in one frame when a frame nearby shows the same person', async () => {
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+        mocks.machineLearning.analyzeImage
+          .mockResolvedValueOnce({
+            imageWidth: 1920,
+            imageHeight: 1080,
+            faces: [detectedFace([1, 0], { score: 0.75 })],
+          })
+          .mockResolvedValueOnce({ imageWidth: 1920, imageHeight: 1080, faces: [] })
+          .mockResolvedValueOnce({ imageWidth: 1920, imageHeight: 1080, faces: [] })
+          .mockResolvedValueOnce({ imageWidth: 1920, imageHeight: 1080, faces: [] })
+          .mockResolvedValueOnce({
+            imageWidth: 1920,
+            imageHeight: 1080,
+            faces: [detectedFace([0.99, 0.05], { score: 0.72 })],
+          });
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledTimes(5);
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenLastCalledWith(expect.any(Buffer), {
+          clip: undefined,
+          facialRecognition: expect.objectContaining({ modelName: 'buffalo_l' }),
+        });
+        expect(mocks.media.extractVideoFrame).toHaveBeenLastCalledWith(
+          '/original/video.mp4',
+          expect.objectContaining({ inputOptions: expect.arrayContaining(['-ss', '1.750']) }),
+        );
+        expect(mocks.search.replaceFrames).toHaveBeenCalledWith('asset-id', []);
+        expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
+          [expect.objectContaining({ id: 'face-1', frameTimestamp: 1250 })],
+          [],
+          [{ faceId: 'face-1', embedding: '[1,0]' }],
+        );
+      });
+
+      it('should not look at frames nearby for a video with a single frame', async () => {
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ duration: 1000 }));
+        mocks.machineLearning.analyzeImage.mockResolvedValue({
+          imageWidth: 1920,
+          imageHeight: 1080,
+          faces: [detectedFace([1, 0], { score: 0.75 })],
+        });
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledTimes(1);
+        expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
+          [expect.objectContaining({ id: 'face-1' })],
+          [],
+          [{ faceId: 'face-1', embedding: '[1,0]' }],
+        );
+      });
+
+      it('should look at frames nearby for a limited number of frames', async () => {
+        mocks.systemMetadata.get.mockResolvedValue({
+          machineLearning: { videoFrameAnalysis: { enabled: true, minFrameInterval: 2, frameDensity: 10 } },
+        });
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ duration: 20_000 }));
+        let frame = 0;
+        mocks.machineLearning.analyzeImage.mockImplementation(() => {
+          const embedding = Array.from({ length: 64 }, (_, index) => (index === frame ? 1 : 0));
+          frame++;
+          return Promise.resolve({
+            imageWidth: 1920,
+            imageHeight: 1080,
+            faces: frame <= 10 ? [detectedFace(embedding, { score: 0.75 })] : [],
+          });
+        });
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledTimes(10 + 6 * 2);
+        expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
+      });
+
+      it('should keep a face that was found by turning the frame', async () => {
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+        mocks.machineLearning.analyzeImage
+          .mockResolvedValueOnce({
+            imageWidth: 1920,
+            imageHeight: 1080,
+            faces: [detectedFace([1, 0], { score: 0.62 })],
+          })
+          .mockResolvedValueOnce({
+            imageWidth: 1920,
+            imageHeight: 1080,
+            faces: [detectedFace([1, 0.01], { score: 0.65 })],
+          })
+          .mockResolvedValue({ imageWidth: 1920, imageHeight: 1080, faces: [] });
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.machineLearning.analyzeImage).toHaveBeenCalledWith(expect.any(Buffer), {
+          clip: expect.anything(),
+          facialRecognition: expect.objectContaining({
+            rotationRetry: { enabled: true, minScore: 0.6, minCandidateScore: 0.2 },
+          }),
+        });
+        expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
+          [expect.objectContaining({ id: 'face-1', frameTimestamp: 3750 })],
+          [],
+          [{ faceId: 'face-1', embedding: '[1,0.01]' }],
+        );
+      });
+
+      it('should ask for the usual score when frames are not turned', async () => {
+        mocks.systemMetadata.get.mockResolvedValue({
+          machineLearning: {
+            videoFrameAnalysis: { enabled: true },
+            facialRecognition: { rotationRetry: { enabled: false } },
+          },
+        });
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset());
+        mocks.machineLearning.analyzeImage
+          .mockResolvedValueOnce({
+            imageWidth: 1920,
+            imageHeight: 1080,
+            faces: [detectedFace([1, 0], { score: 0.62 })],
+          })
+          .mockResolvedValueOnce({
+            imageWidth: 1920,
+            imageHeight: 1080,
+            faces: [detectedFace([1, 0.01], { score: 0.65 })],
+          })
+          .mockResolvedValue({ imageWidth: 1920, imageHeight: 1080, faces: [] });
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
       });
 
       it('should skip people whose face is already on the video', async () => {
         mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
-          makeAsset({ faces: [{ id: 'thumbnail-face', personGroupId: null, embedding: '[1, 0]' }] }),
+          makeAsset({ faces: [{ id: 'thumbnail-face', personGroupId: null, deletedAt: null, embedding: '[1, 0]' }] }),
         );
         mocks.machineLearning.analyzeImage.mockResolvedValue({
           imageWidth: 1920,
@@ -311,7 +572,7 @@ describe(VideoFrameAnalysisService.name, () => {
 
       it('should skip people tagged on the video without a face embedding', async () => {
         mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
-          makeAsset({ faces: [{ id: 'manual-face', personGroupId: 'person-1', embedding: null }] }),
+          makeAsset({ faces: [{ id: 'manual-face', personGroupId: 'person-1', deletedAt: null, embedding: null }] }),
         );
         mocks.machineLearning.analyzeImage.mockResolvedValue({
           imageWidth: 1920,
@@ -323,7 +584,89 @@ describe(VideoFrameAnalysisService.name, () => {
         await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
 
         expect(mocks.search.getMinFaceDistance).toHaveBeenCalledWith('[1,0]', ['person-1']);
+        expect(mocks.search.searchFaces).toHaveBeenCalledWith({
+          clusterGroupId: 'cluster-group-id',
+          embedding: '[1,0]',
+          maxDistance: 0.5,
+          numResults: 1,
+          hasPerson: true,
+          excludePersonGroupIds: ['person-1'],
+          minBirthDate: new Date('2026-01-01T00:00:00.000Z'),
+        });
         expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        { name: 'add a face that is clearly closer to a person who is not on the video', other: 0.25, added: true },
+        { name: 'skip a face that is about as close to a person who is not on the video', other: 0.38, added: false },
+      ])('should $name', async ({ other, added }) => {
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
+          makeAsset({
+            faces: [{ id: 'thumbnail-face', personGroupId: 'person-1', deletedAt: null, embedding: '[1, 0]' }],
+          }),
+        );
+        mocks.machineLearning.analyzeImage.mockResolvedValue({
+          imageWidth: 1920,
+          imageHeight: 1080,
+          faces: [detectedFace([1, 0.9])],
+        });
+        mocks.search.getMinFaceDistance.mockResolvedValue(0.45);
+        mocks.search.searchFaces.mockResolvedValue([
+          { id: 'other-face', assetId: 'other-asset', personGroupId: 'person-2', distance: other },
+        ]);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.person.refreshFaces).toHaveBeenCalledTimes(added ? 1 : 0);
+      });
+
+      it('should add a face that is not close to anyone on the video without looking for other people', async () => {
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(
+          makeAsset({
+            faces: [{ id: 'thumbnail-face', personGroupId: 'person-1', deletedAt: null, embedding: '[1, 0]' }],
+          }),
+        );
+        mocks.machineLearning.analyzeImage.mockResolvedValue({
+          imageWidth: 1920,
+          imageHeight: 1080,
+          faces: [detectedFace([0, 1])],
+        });
+        mocks.search.getMinFaceDistance.mockResolvedValue(0.9);
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.search.searchFaces).not.toHaveBeenCalled();
+        expect(mocks.person.refreshFaces).toHaveBeenCalledTimes(1);
+      });
+
+      it('should not add a face again that was removed from the video', async () => {
+        const removed = { id: 'removed-face', personGroupId: 'person-1', deletedAt: '2026-01-02', embedding: '[1, 0]' };
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ faces: [removed] }));
+        mocks.machineLearning.analyzeImage.mockResolvedValue({
+          imageWidth: 1920,
+          imageHeight: 1080,
+          faces: [detectedFace([1, 0.01])],
+        });
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.search.getMinFaceDistance).not.toHaveBeenCalled();
+        expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
+      });
+
+      it('should not take the person of a removed face for a person on the video', async () => {
+        const removed = { id: 'removed-face', personGroupId: 'person-1', deletedAt: '2026-01-02', embedding: '[1, 0]' };
+        mocks.assetJob.getForVideoFrameAnalysis.mockResolvedValue(makeAsset({ faces: [removed] }));
+        mocks.machineLearning.analyzeImage.mockResolvedValue({
+          imageWidth: 1920,
+          imageHeight: 1080,
+          faces: [detectedFace([0, 1])],
+        });
+
+        await expect(sut.handleAnalyzeVideoFrames({ id: 'asset-id' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.search.getMinFaceDistance).toHaveBeenCalledWith('[0,1]', []);
+        expect(mocks.person.refreshFaces).toHaveBeenCalledTimes(1);
       });
 
       it('should not detect faces when disabled for video frames', async () => {

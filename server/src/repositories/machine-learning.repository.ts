@@ -202,7 +202,7 @@ export type TranscriptionResponse = { [ModelTask.SPEECH_TO_TEXT]: Transcription 
 
 export type ImageAnalysisRequest = Partial<ClipVisualRequest & FacialRecognitionRequest>;
 export type ImageAnalysisResponse = Partial<
-  { [ModelTask.SEARCH]: string } & { [ModelTask.FACIAL_RECOGNITION]: Face[] }
+  { [ModelTask.SEARCH]: string } & { [ModelTask.FACIAL_RECOGNITION]: Face[] | FacesWithCandidates }
 > &
   VisualResponse;
 
@@ -410,30 +410,45 @@ export class MachineLearningRepository {
     return response[ModelTask.SEARCH];
   }
 
-  /** runs smart search encoding and face detection on one in-memory image in a single request */
+  /**
+  Runs smart search encoding and face detection on one in-memory image in a single request. Faces that are not upright
+  are looked for like `detectFaces` does, the candidates of an image that is not stored are not answered.
+  */
   async analyzeImage(
     image: Buffer,
     { clip, facialRecognition }: { clip?: ModelOptions; facialRecognition?: FaceDetectionOptions },
   ): Promise<{ imageHeight: number; imageWidth: number; clip?: string; faces?: Face[] }> {
-    const request: ImageAnalysisRequest = {};
-    if (clip) {
-      request[ModelTask.SEARCH] = { [ModelType.VISUAL]: { modelName: clip.modelName } };
-    }
+    const request = (turned?: FaceRotationRetryOptions): ImageAnalysisRequest => {
+      const entries: ImageAnalysisRequest = {};
+      if (clip) {
+        entries[ModelTask.SEARCH] = { [ModelType.VISUAL]: { modelName: clip.modelName } };
+      }
 
-    if (facialRecognition) {
-      const { modelName, minScore } = facialRecognition;
-      request[ModelTask.FACIAL_RECOGNITION] = {
-        [ModelType.DETECTION]: { modelName, options: { minScore } },
-        [ModelType.RECOGNITION]: { modelName },
-      };
-    }
+      if (facialRecognition) {
+        const { modelName, minScore } = facialRecognition;
+        entries[ModelTask.FACIAL_RECOGNITION] = {
+          [ModelType.DETECTION]: { modelName, options: { minScore, ...(turned && { rotationRetry: turned }) } },
+          [ModelType.RECOGNITION]: { modelName },
+        };
+      }
 
-    const response = await this.predict<ImageAnalysisResponse>({ image }, request);
+      return entries;
+    };
+
+    const rotationRetry = facialRecognition?.rotationRetry;
+    const response = rotationRetry?.enabled
+      ? await this.predict<ImageAnalysisResponse>(
+          { image },
+          request({ minScore: rotationRetry.minScore, minCandidateScore: rotationRetry.minCandidateScore }),
+          { older: request() },
+        )
+      : await this.predict<ImageAnalysisResponse>({ image }, request());
+    const found = response[ModelTask.FACIAL_RECOGNITION];
     return {
       imageHeight: response.imageHeight,
       imageWidth: response.imageWidth,
       clip: response[ModelTask.SEARCH],
-      faces: response[ModelTask.FACIAL_RECOGNITION],
+      faces: !found || Array.isArray(found) ? found : found.faces,
     };
   }
 

@@ -74,6 +74,7 @@ export const getForFacialRecognitionJob = (
 
 export const getForFaceSearch = (face: ReturnType<AssetFaceFactory['build']>, distance: number): FaceSearchResult => ({
   id: face.id,
+  assetId: face.assetId,
   personGroupId: face.personGroupId,
   distance,
 });
