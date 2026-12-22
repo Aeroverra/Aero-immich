@@ -1,6 +1,7 @@
 import { wrapper } from '@immich/plugin-sdk';
 import { AssetVisibility } from '@immich/sdk';
 import type { Manifest } from '../dist/index.d.ts';
+import { resolveNames, resolveTagNames } from './names.js';
 
 type MatchValueConfig = {
   pattern?: string;
@@ -93,6 +94,23 @@ const parseAspectRatio = (value: string | undefined) => {
 
 type Handlers = Parameters<typeof wrapper<Manifest>>[0];
 
+type FilterResponse = { workflow?: { continue?: boolean } } | undefined;
+
+/** lets through what the filter stops and stops what it lets through, when the step asks for the inverse */
+const invertible =
+  <Payload extends { config: { inverse?: boolean } }, Response extends FilterResponse>(
+    filter: (payload: Payload) => Response,
+  ) =>
+  (payload: Payload): Response => {
+    const response = filter(payload);
+    const matched = response?.workflow?.continue;
+    if (!payload.config.inverse || typeof matched !== 'boolean') {
+      return response;
+    }
+
+    return { ...response, workflow: { ...response?.workflow, continue: !matched } } as Response;
+  };
+
 type FilterGroupStep = { method?: string; config?: Record<string, unknown> | null };
 
 const PLUGIN_NAME = 'immich-plugin-core';
@@ -115,6 +133,21 @@ const groupFilterNames = new Set<string>([
 
 const handlers: Handlers = {
   assetAddTags: ({ config, data, functions }) => {
+    const names = config.tagName ? resolveTagNames(config.tagName, data.asset) : undefined;
+    if (names) {
+      // a name with placeholders differs per asset, so nothing is kept in the step: only what the asset lacks is added
+      const assetTagIds = new Set(data.asset.tags.map((tag) => tag.id));
+      const assetTagValues = new Set(data.asset.tags.map((tag) => tag.value));
+      const missingNames = names.filter((name) => !assetTagValues.has(name));
+      const created = missingNames.length > 0 ? functions.upsertTags({ tags: missingNames }) : [];
+      const tagIds = [...config.tags, ...created.map((tag) => tag.id)].filter((id) => !assetTagIds.has(id));
+      if (tagIds.length > 0) {
+        functions.bulkTagAssets({ assetIds: [data.asset.id], tagIds });
+      }
+
+      return {};
+    }
+
     if (config.tags.length === 0) {
       if (!config.tagName) {
         return {};
@@ -180,6 +213,28 @@ const handlers: Handlers = {
   assetAddToAlbums: ({ config, data, functions }) => {
     const assetId = data.asset.id;
 
+    const names = config.albumName ? resolveNames(config.albumName, data.asset) : undefined;
+    if (names) {
+      // a name with placeholders differs per asset, so the albums are looked up by name every time
+      const albumIds = [...config.albumIds];
+      for (const albumName of names) {
+        const [existing] = functions.searchAlbums({ name: albumName });
+        if (existing) {
+          albumIds.push(existing.id);
+        } else {
+          functions.createAlbum({ albumName, assetIds: [assetId] });
+        }
+      }
+
+      if (albumIds.length === 1) {
+        functions.addAssetsToAlbum(albumIds[0], [assetId]);
+      } else if (albumIds.length > 1) {
+        functions.addAssetsToAlbums({ albumIds, assetIds: [assetId] });
+      }
+
+      return {};
+    }
+
     if (config.albumIds.length === 0) {
       if (!config.albumName) {
         return {};
@@ -230,7 +285,7 @@ const handlers: Handlers = {
   assetFileFilter: ({ data, config }) =>
     matchValueResult(config.usePath ? data.asset.originalPath : data.asset.originalFileName, config),
 
-  assetLocationFilter: ({ config, data }) => {
+  assetLocationFilter: invertible(({ config, data }) => {
     if (
       (config.region?.country && config.region.country !== data.asset.exifInfo?.country) ||
       (config.region?.state && config.region.state !== data.asset.exifInfo?.state) ||
@@ -265,7 +320,7 @@ const handlers: Handlers = {
     );
 
     return { workflow: { continue: earthDiameter * delta <= (config.coordinate?.radius ?? 0) } };
-  },
+  }),
 
   assetExifFilter: ({ config, data }) => {
     let value = data.asset.exifInfo?.[config.property];
@@ -274,7 +329,7 @@ const handlers: Handlers = {
     return matchValueResult(value === null || value === undefined || value === '' ? null : String(value), config);
   },
 
-  assetFilterGroup: (payload) => {
+  assetFilterGroup: invertible((payload) => {
     const filters = (payload.config.filters ?? []) as FilterGroupStep[];
     const passes = ({ method = '', config }: FilterGroupStep) => {
       const [pluginName, methodName] = method.split('#');
@@ -310,9 +365,9 @@ const handlers: Handlers = {
     }
 
     return { workflow: { continue: matched } };
-  },
+  }),
 
-  assetDateFilter: ({ config, data }) => {
+  assetDateFilter: invertible(({ config, data }) => {
     const assetDate = new Date(data.asset.localDateTime);
     let startDate = new Date(config.startDate.year, config.startDate.month - 1, config.startDate.day);
     let endDate = new Date(config.endDate.year, config.endDate.month - 1, config.endDate.day + 1);
@@ -331,7 +386,7 @@ const handlers: Handlers = {
     }
 
     return { workflow: { continue: assetDate >= startDate && assetDate < endDate } };
-  },
+  }),
 
   assetLock: ({ config, data }) => {
     if (!config.inverse && data.asset.visibility !== AssetVisibility.Locked) {
@@ -399,7 +454,7 @@ const handlers: Handlers = {
     return { workflow: { continue: matched !== !!config.inverse } };
   },
 
-  assetTagFilter: ({ config, data }) => {
+  assetTagFilter: invertible(({ config, data }) => {
     const assetTagIds = new Set(data.asset.tags.map((tag) => tag.id));
     const assetTagValues = data.asset.tags.map((tag) => tag.value);
     const isTagStringMatch = (tagValue: string) =>
@@ -413,9 +468,9 @@ const handlers: Handlers = {
     }
 
     return { workflow: { continue: idsMatch && valuesMatch } };
-  },
+  }),
 
-  assetPersonFilter: ({ config, data }) => {
+  assetPersonFilter: invertible(({ config, data }) => {
     const assetPersonIds = new Set((data.asset.people ?? []).map((person) => person.id));
     const people = config.people ?? [];
     const matching = config.matching ?? 'any';
@@ -426,9 +481,9 @@ const handlers: Handlers = {
     }
 
     return { workflow: { continue: listMatching(matching, people, (id) => assetPersonIds.has(id)) } };
-  },
+  }),
 
-  assetPeopleChangeFilter: ({ config, data }) => {
+  assetPeopleChangeFilter: invertible(({ config, data }) => {
     const change = config.change ?? 'added';
     const people = new Set(config.people ?? []);
     // only the AssetPeopleChanged trigger tells who was added or removed
@@ -441,11 +496,11 @@ const handlers: Handlers = {
     );
 
     return { workflow: { continue: isMatch } };
-  },
+  }),
 
-  assetTypeFilter: ({ config, data }) => {
+  assetTypeFilter: invertible(({ config, data }) => {
     return { workflow: { continue: config.allowedTypes.includes(data.asset.type) } };
-  },
+  }),
 
   assetVisibility: ({ config }) => ({
     changes: { asset: { visibility: config.visibility as AssetVisibility } },

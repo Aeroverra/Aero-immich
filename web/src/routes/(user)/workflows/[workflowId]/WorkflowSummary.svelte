@@ -1,6 +1,11 @@
 <script lang="ts">
   import { pluginManager } from '#lib/managers/plugin-manager.svelte.ts';
-  import { getFilterGroupSummaryLines, getTriggerName, isFilterGroupSchema } from '#lib/utils/workflow.ts';
+  import {
+    getFilterGroupModeText,
+    getFilterGroupSummaryLines,
+    getTriggerName,
+    isFilterGroupSchema,
+  } from '#lib/utils/workflow.ts';
   import type { WorkflowStepDto, WorkflowTrigger } from '@immich/sdk';
   import { Icon, IconButton, Text, shortcut } from '@immich/ui';
   import { mdiCheck, mdiClose, mdiContentCopy, mdiViewDashboardOutline } from '@mdi/js';
@@ -73,7 +78,7 @@
       const isGroup = (key: string) => isFilterGroupSchema(pluginManager.getMethod(key)?.schema);
       if (isGroup(step.method)) {
         lines.push(
-          `    [${i + 1}] ${type.toUpperCase()} · ${label} (${step.config?.mode ?? 'any'})`,
+          `    [${i + 1}] ${type.toUpperCase()} · ${label} (${getFilterGroupModeText(step.config)})`,
           ...getFilterGroupSummaryLines(step.config, {
             getLabel: (key) => pluginManager.getMethodLabel(key),
             isGroup,
