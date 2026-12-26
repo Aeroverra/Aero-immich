@@ -50,6 +50,46 @@ describe(TimelineController.name, () => {
       expect(status).toBe(400);
       expect(body).toEqual(errorDto.validationError([{ path: ['bbox'], message: 'bbox parts must be valid numbers' }]));
     });
+
+    it('should parse the filter', async () => {
+      const filter = { type: { eq: 'VIDEO' }, localDateTime: { gte: '2024-01-01T00:00:00.000Z' } };
+      const { status } = await request(ctx.getHttpServer())
+        .get('/timeline/buckets')
+        .query({ filter: JSON.stringify(filter) });
+
+      expect(status).toBe(200);
+      expect(service.getTimeBuckets).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({
+          filter: { type: { eq: 'VIDEO' }, localDateTime: { gte: new Date('2024-01-01T00:00:00.000Z') } },
+        }),
+      );
+    });
+
+    it('should reject a filter that is not JSON', async () => {
+      const { status, body } = await request(ctx.getHttpServer()).get('/timeline/buckets').query({ filter: '{type' });
+      expect(status).toBe(400);
+      expect(body).toEqual(
+        errorDto.validationError([{ path: ['filter'], message: 'filter must be a JSON encoded SearchFilter' }]),
+      );
+    });
+
+    it('should reject a filter with an unknown field', async () => {
+      const { status, body } = await request(ctx.getHttpServer())
+        .get('/timeline/buckets')
+        .query({ filter: JSON.stringify({ foo: { eq: 1 } }) });
+      expect(status).toBe(400);
+      expect(body).toEqual(errorDto.validationError([{ path: ['filter'], message: 'Unrecognized key: "foo"' }]));
+    });
+
+    it.each(['null', '[]', '"type"', '{"type":{}}', '{"type":{"eq":"FOO"}}', '{"or":[]}', '{"or":[{}]}'])(
+      'should reject the filter %s',
+      async (filter) => {
+        const { status } = await request(ctx.getHttpServer()).get('/timeline/buckets').query({ filter });
+        expect(status).toBe(400);
+        expect(service.getTimeBuckets).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('GET /timeline/bucket', () => {
@@ -58,6 +98,33 @@ describe(TimelineController.name, () => {
       const { status, body } = await request(ctx.getHttpServer()).get('/timeline/bucket').query({ timeBucket: 'foo' });
       expect(status).toBe(400);
       expect(body).toEqual(errorDto.badRequest('Invalid time bucket format'));
+    });
+  });
+
+  describe('GET /timeline/facets', () => {
+    it('should be an authenticated route', async () => {
+      await request(ctx.getHttpServer()).get('/timeline/facets').query({ facet: 'tag' });
+      expect(ctx.authenticate).toHaveBeenCalled();
+    });
+
+    it('should require a known facet', async () => {
+      for (const query of [{}, { facet: 'foo' }]) {
+        const { status } = await request(ctx.getHttpServer()).get('/timeline/facets').query(query);
+        expect(status).toBe(400);
+      }
+      expect(service.getTimelineFacets).not.toHaveBeenCalled();
+    });
+
+    it('should parse the facet and the filter', async () => {
+      const { status } = await request(ctx.getHttpServer())
+        .get('/timeline/facets')
+        .query({ facet: 'tag', withStacked: 'true', filter: '{"rating":{"gte":4}}' });
+      expect(status).toBe(200);
+      expect(service.getTimelineFacets).toHaveBeenCalledWith(undefined, {
+        facet: 'tag',
+        withStacked: true,
+        filter: { rating: { gte: 4 } },
+      });
     });
   });
 });

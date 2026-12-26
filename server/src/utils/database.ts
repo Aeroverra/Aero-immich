@@ -1105,13 +1105,16 @@ function comparisonPredicates<TB extends keyof DB, RE extends ReferenceExpressio
   eb: ExpressionBuilder<DB, TB>,
   column: RE,
   filter: ComparisonFilter<OperandValueExpression<DB, TB, RE>> = {},
+  { keepMissing = false }: { keepMissing?: boolean } = {},
 ) {
   const predicates: Expression<SqlBool>[] = [];
+  const orMissing = (predicate: Expression<SqlBool>) =>
+    keepMissing ? eb.or([eb(column, 'is', null), predicate]) : predicate;
   if (filter.eq !== undefined) {
     predicates.push(filter.eq === null ? eb(column, 'is', null) : eb(column, '=', filter.eq));
   }
   if (filter.ne !== undefined) {
-    predicates.push(filter.ne === null ? eb(column, 'is not', null) : eb(column, '!=', filter.ne));
+    predicates.push(filter.ne === null ? eb(column, 'is not', null) : orMissing(eb(column, '!=', filter.ne)));
   }
   if (filter.lt !== undefined) {
     predicates.push(eb(column, '<', filter.lt));
@@ -1129,7 +1132,7 @@ function comparisonPredicates<TB extends keyof DB, RE extends ReferenceExpressio
     predicates.push(eb(column, 'in', filter.in));
   }
   if (filter.notIn !== undefined) {
-    predicates.push(eb(column, 'not in', filter.notIn));
+    predicates.push(orMissing(eb(column, 'not in', filter.notIn)));
   }
   return predicates;
 }
@@ -1243,16 +1246,21 @@ function branchPredicates(eb: AssetExpressionBuilder, branch: SearchFilterBranch
   ];
 }
 
-function exifPredicates(eb: AssetExpressionBuilder, branch: SearchFilterBranch) {
+/** with `keepMissing`, leaving out a value (`ne`, `notIn`) keeps the assets that have none */
+function exifPredicates(
+  eb: AssetExpressionBuilder,
+  branch: SearchFilterBranch,
+  options: { keepMissing?: boolean } = {},
+) {
   return [
-    ...comparisonPredicates(eb, 'asset_exif.city', branch.city),
-    ...comparisonPredicates(eb, 'asset_exif.state', branch.state),
-    ...comparisonPredicates(eb, 'asset_exif.country', branch.country),
-    ...comparisonPredicates(eb, 'asset_exif.make', branch.make),
-    ...comparisonPredicates(eb, 'asset_exif.model', branch.model),
-    ...comparisonPredicates(eb, 'asset_exif.lensModel', branch.lensModel),
+    ...comparisonPredicates(eb, 'asset_exif.city', branch.city, options),
+    ...comparisonPredicates(eb, 'asset_exif.state', branch.state, options),
+    ...comparisonPredicates(eb, 'asset_exif.country', branch.country, options),
+    ...comparisonPredicates(eb, 'asset_exif.make', branch.make, options),
+    ...comparisonPredicates(eb, 'asset_exif.model', branch.model, options),
+    ...comparisonPredicates(eb, 'asset_exif.lensModel', branch.lensModel, options),
     ...stringPatternPredicates(eb, 'asset_exif.description', branch.description),
-    ...comparisonPredicates(eb, 'asset_exif.rating', branch.rating),
+    ...comparisonPredicates(eb, 'asset_exif.rating', branch.rating, options),
     ...comparisonPredicates(eb, 'asset_exif.fileSizeInByte', branch.fileSizeInBytes),
   ];
 }
@@ -1260,6 +1268,7 @@ function exifPredicates(eb: AssetExpressionBuilder, branch: SearchFilterBranch) 
 /**
 The structured search filter as one condition on the rows of a query over `asset`, for queries that bring their own
 scope (time buckets). The conditions on exif data are checked in a subquery, so the query does not have to join it.
+An asset without a value, or without any exif data, passes a condition that only leaves out other values.
 
 Favorites are personal: with `viewerId`, an asset of someone else never counts as a favorite, like in the response.
 */
@@ -1278,10 +1287,15 @@ export function assetFilterPredicate(
       predicates.push(isFavorite.eq ? favorite : eb.not(favorite));
     }
 
-    const exif = exifPredicates(assets, branch);
+    const exif = exifPredicates(assets, branch, { keepMissing: true });
     if (exif.length > 0) {
       predicates.push(
-        eb.exists(eb.selectFrom('asset_exif').whereRef('asset_exif.assetId', '=', 'asset.id').where(assets.and(exif))),
+        eb.exists(
+          eb
+            .selectFrom(sql`(select 1)`.as('one'))
+            .leftJoin('asset_exif', (join) => join.onRef('asset_exif.assetId', '=', 'asset.id'))
+            .where(assets.and(exif)),
+        ),
       );
     }
     return eb.and(predicates);

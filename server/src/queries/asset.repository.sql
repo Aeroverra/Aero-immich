@@ -607,6 +607,280 @@ select
 from
   "agg"
 
+-- AssetRepository.getTimelineFacet (type)
+with
+  "timeline" as (
+    select
+      "asset"."id",
+      "asset"."type",
+      asset."isFavorite"
+      and asset."ownerId" = $1::uuid as "isFavorite",
+      coalesce("asset"."stackId", "asset"."id") as "tileId"
+    from
+      "asset"
+    where
+      "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $2
+      and "asset"."ownerId" = any ($3::uuid[])
+  )
+select
+  "timeline"."type" as "value",
+  count(distinct timeline."tileId")::int as "count"
+from
+  "timeline"
+group by
+  "timeline"."type"
+order by
+  "count" desc
+
+-- AssetRepository.getTimelineFacet (favorite)
+with
+  "timeline" as (
+    select
+      "asset"."id",
+      "asset"."type",
+      asset."isFavorite"
+      and asset."ownerId" = $1::uuid as "isFavorite",
+      coalesce("asset"."stackId", "asset"."id") as "tileId"
+    from
+      "asset"
+    where
+      "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $2
+      and "asset"."ownerId" = any ($3::uuid[])
+  )
+select
+  timeline."isFavorite"::text as "value",
+  count(distinct timeline."tileId")::int as "count"
+from
+  "timeline"
+group by
+  "timeline"."isFavorite"
+order by
+  "count" desc
+
+-- AssetRepository.getTimelineFacet (rating)
+with
+  "timeline" as (
+    select
+      "asset"."id",
+      "asset"."type",
+      asset."isFavorite"
+      and asset."ownerId" = $1::uuid as "isFavorite",
+      coalesce("asset"."stackId", "asset"."id") as "tileId"
+    from
+      "asset"
+    where
+      "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $2
+      and "asset"."ownerId" = any ($3::uuid[])
+  )
+select
+  asset_exif.rating::text as "value",
+  count(distinct timeline."tileId")::int as "count"
+from
+  "timeline"
+  left join "asset_exif" on "asset_exif"."assetId" = "timeline"."id"
+group by
+  "asset_exif"."rating"
+order by
+  "asset_exif"."rating" desc nulls last
+
+-- AssetRepository.getTimelineFacet (person)
+with
+  "timeline" as (
+    select
+      "asset"."id",
+      "asset"."type",
+      asset."isFavorite"
+      and asset."ownerId" = $1::uuid as "isFavorite",
+      coalesce("asset"."stackId", "asset"."id") as "tileId"
+    from
+      "asset"
+    where
+      "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $2
+      and "asset"."ownerId" = any ($3::uuid[])
+  )
+select
+  "person"."personGroupId" as "id",
+  "person"."name" as "value",
+  count(distinct timeline."tileId")::int as "count"
+from
+  "timeline"
+  inner join "asset_face" on "asset_face"."assetId" = "timeline"."id"
+  inner join "person" on "person"."personGroupId" = "asset_face"."personGroupId"
+where
+  "asset_face"."deletedAt" is null
+  and "asset_face"."isVisible" = $4
+  and "person"."ownerId" = $5::uuid
+  and "person"."isHidden" = $6
+  and "person"."name" != $7
+group by
+  "person"."personGroupId",
+  "person"."name"
+order by
+  "count" desc,
+  "person"."name"
+limit
+  $8
+
+-- AssetRepository.getTimelineFacet (tag)
+with
+  "timeline" as (
+    select
+      "asset"."id",
+      "asset"."type",
+      asset."isFavorite"
+      and asset."ownerId" = $1::uuid as "isFavorite",
+      coalesce("asset"."stackId", "asset"."id") as "tileId"
+    from
+      "asset"
+    where
+      "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $2
+      and "asset"."ownerId" = any ($3::uuid[])
+  )
+select
+  "tag"."id" as "id",
+  "tag"."value" as "value",
+  count(distinct timeline."tileId")::int as "count"
+from
+  "timeline"
+  inner join "tag_asset" on "tag_asset"."assetId" = "timeline"."id"
+  inner join "tag_closure" on "tag_closure"."id_descendant" = "tag_asset"."tagId"
+  inner join "tag" on "tag"."id" = "tag_closure"."id_ancestor"
+where
+  "tag"."userId" = $4::uuid
+  and not exists (
+    select
+    from
+      "tag_closure"
+      inner join "tag" as "hidden_tag" on "hidden_tag"."id" = "tag_closure"."id_ancestor"
+    where
+      "tag_closure"."id_descendant" = "tag"."id"
+      and "hidden_tag"."isHidden" = $5
+  )
+group by
+  "tag"."id",
+  "tag"."value"
+order by
+  "count" desc,
+  "tag"."value"
+limit
+  $6
+
+-- AssetRepository.getTimelineFacet (city)
+with
+  "timeline" as (
+    select
+      "asset"."id",
+      "asset"."type",
+      asset."isFavorite"
+      and asset."ownerId" = $1::uuid as "isFavorite",
+      coalesce("asset"."stackId", "asset"."id") as "tileId"
+    from
+      "asset"
+    where
+      "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $2
+      and "asset"."ownerId" = any ($3::uuid[])
+  )
+select
+  "asset_exif"."city" as "value",
+  count(distinct timeline."tileId")::int as "count",
+  "asset_exif"."country" as "parent"
+from
+  "timeline"
+  inner join "asset_exif" on "asset_exif"."assetId" = "timeline"."id"
+where
+  "asset_exif"."city" is not null
+  and "asset_exif"."city" != $4
+group by
+  "asset_exif"."country",
+  "asset_exif"."city"
+order by
+  "count" desc,
+  "asset_exif"."city"
+limit
+  $5
+
+-- AssetRepository.getTimelineFacet (camera)
+with
+  "timeline" as (
+    select
+      "asset"."id",
+      "asset"."type",
+      asset."isFavorite"
+      and asset."ownerId" = $1::uuid as "isFavorite",
+      coalesce("asset"."stackId", "asset"."id") as "tileId"
+    from
+      "asset"
+    where
+      "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $2
+      and "asset"."ownerId" = any ($3::uuid[])
+  )
+select
+  "asset_exif"."model" as "value",
+  count(distinct timeline."tileId")::int as "count",
+  "asset_exif"."make" as "parent"
+from
+  "timeline"
+  inner join "asset_exif" on "asset_exif"."assetId" = "timeline"."id"
+where
+  "asset_exif"."model" is not null
+  and "asset_exif"."model" != $4
+group by
+  "asset_exif"."make",
+  "asset_exif"."model"
+order by
+  "count" desc,
+  "asset_exif"."model"
+limit
+  $5
+
+-- AssetRepository.getTimelineFacet (lens)
+with
+  "timeline" as (
+    select
+      "asset"."id",
+      "asset"."type",
+      asset."isFavorite"
+      and asset."ownerId" = $1::uuid as "isFavorite",
+      coalesce("asset"."stackId", "asset"."id") as "tileId"
+    from
+      "asset"
+    where
+      "asset"."deletedAt" is null
+      and "asset"."visibility" in ('archive', 'timeline')
+      and "asset"."isPrivate" = $2
+      and "asset"."ownerId" = any ($3::uuid[])
+  )
+select
+  "asset_exif"."lensModel" as "value",
+  count(distinct timeline."tileId")::int as "count"
+from
+  "timeline"
+  inner join "asset_exif" on "asset_exif"."assetId" = "timeline"."id"
+where
+  "asset_exif"."lensModel" is not null
+  and "asset_exif"."lensModel" != $4
+group by
+  "asset_exif"."lensModel"
+order by
+  "count" desc,
+  "asset_exif"."lensModel"
+limit
+  $5
+
 -- AssetRepository.getAssetIdByCity
 with
   "cities" as (

@@ -1,5 +1,6 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
-import { AssetVisibility } from 'src/enum.js';
+import { TimelineFacet } from 'src/dtos/time-bucket.dto.js';
+import { AssetType, AssetVisibility } from 'src/enum.js';
 import { TimelineService } from 'src/services/timeline.service.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
@@ -333,6 +334,103 @@ describe(TimelineService.name, () => {
         { timeBucket: 'bucket', isPrivate: true, userIds: [auth.user.id] },
         auth,
       );
+    });
+  });
+
+  describe('filter', () => {
+    it('should keep locked assets out of the filter', async () => {
+      mocks.asset.getTimeBuckets.mockResolvedValue([]);
+
+      await sut.getTimeBuckets(authStub.admin, { filter: { type: { eq: AssetType.Video } } });
+
+      expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
+        {
+          userIds: [authStub.admin.user.id],
+          filter: { type: { eq: AssetType.Video }, visibility: { ne: AssetVisibility.Locked } },
+        },
+        authStub.admin,
+      );
+    });
+
+    it('should require an elevated session to filter for locked assets', async () => {
+      const filter = { visibility: { eq: AssetVisibility.Locked } };
+
+      await expect(sut.getTimeBuckets(authStub.admin, { filter })).rejects.toThrow(UnauthorizedException);
+      await expect(sut.getTimeBucket(authStub.admin, { timeBucket: 'bucket', filter })).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
+      expect(mocks.asset.getTimeBucket).not.toHaveBeenCalled();
+    });
+
+    it('should require private mode to filter for private assets', async () => {
+      const auth = AuthFactory.from().session({ privateMode: false }).build();
+
+      await expect(sut.getTimeBuckets(auth, { filter: { isPrivate: { eq: true } } })).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
+    });
+
+    it('should refuse the hidden tags of the filter', async () => {
+      const tagId = newUuid();
+      mocks.access.tag.checkOwnerAccess.mockResolvedValueOnce(new Set([tagId]));
+      mocks.access.tag.checkOwnerAccess.mockResolvedValueOnce(new Set());
+
+      await expect(sut.getTimeBuckets(authStub.admin, { filter: { tagIds: { any: [tagId] } } })).rejects.toThrow(
+        'Not found or no tag.read access',
+      );
+      expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
+    });
+
+    it('should require access to the albums of the filter', async () => {
+      const filter = { or: [{ albumIds: { any: [newUuid()] } }] };
+
+      await expect(sut.getTimeBuckets(authStub.admin, { filter })).rejects.toThrow('Not found or no album.read access');
+      expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
+    });
+
+    it('should refuse a filter with a shared link', async () => {
+      const auth = AuthFactory.from().sharedLink().build();
+      mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-id']));
+
+      await expect(
+        sut.getTimeBuckets(auth, { albumId: 'album-id', filter: { type: { eq: AssetType.Video } } }),
+      ).rejects.toThrow('Filters are not supported for shared links');
+      expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getTimelineFacets', () => {
+    it('should pass the facet and the options of the timeline to the repository', async () => {
+      const items = [{ value: 'Madrid', parent: 'Spain', count: 2 }];
+      mocks.asset.getTimelineFacet.mockResolvedValue(items);
+
+      await expect(
+        sut.getTimelineFacets(authStub.admin, { facet: TimelineFacet.City, withStacked: true }),
+      ).resolves.toEqual(items);
+      expect(mocks.asset.getTimelineFacet).toHaveBeenCalledWith(
+        TimelineFacet.City,
+        { withStacked: true, userIds: [authStub.admin.user.id] },
+        authStub.admin,
+      );
+    });
+
+    it('should check access to the album', async () => {
+      await expect(
+        sut.getTimelineFacets(authStub.admin, { facet: TimelineFacet.Type, albumId: newUuid() }),
+      ).rejects.toThrow('Not found or no album.read access');
+      expect(mocks.asset.getTimelineFacet).not.toHaveBeenCalled();
+    });
+
+    it('should not look up metadata when it is hidden', async () => {
+      const auth = AuthFactory.from().sharedLink({ showExif: false }).build();
+      mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-id']));
+
+      await expect(sut.getTimelineFacets(auth, { facet: TimelineFacet.City, albumId: 'album-id' })).resolves.toEqual(
+        [],
+      );
+      expect(mocks.asset.getTimelineFacet).not.toHaveBeenCalled();
     });
   });
 });

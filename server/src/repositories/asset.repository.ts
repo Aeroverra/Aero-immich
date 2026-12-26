@@ -201,6 +201,18 @@ const withBoundingBox = <T>(qb: SelectQueryBuilder<DB, 'asset' | 'asset_exif', T
   );
 };
 
+const isInBoundingBox = (eb: ExpressionBuilder<DB, 'asset'>, bbox: BoundingBox) =>
+  eb.exists(
+    withBoundingBox(
+      eb.selectFrom(['asset_exif']).whereRef('asset_exif.assetId', '=', 'asset.id') as unknown as SelectQueryBuilder<
+        DB,
+        'asset' | 'asset_exif',
+        unknown
+      >,
+      bbox,
+    ),
+  );
+
 export type LibraryScanAsset = Awaited<ReturnType<AssetRepository['getLibraryScanPage']>>[number];
 /** a facet lists its most used values, a menu longer than this helps nobody */
 const MAX_FACET_VALUES = 500;
@@ -231,6 +243,8 @@ type StackMemberFilters = Pick<
   | 'tagId'
   | 'personId'
   | 'hasCoordinates'
+  | 'isTrashed'
+  | 'bbox'
   | 'filter'
 >;
 
@@ -266,15 +280,20 @@ const isStackRepresentative = (
       .innerJoin('stack as member_stack', 'member_stack.id', 'member.stackId')
       .select('member.id')
       .whereRef('member.stackId', '=', 'asset.stackId')
-      .where('member.deletedAt', 'is', null)
-      .where((eb) =>
-        filters.visibility && filters.visibility !== AssetVisibility.Timeline
+      .where('member.deletedAt', filters.isTrashed ? 'is not' : 'is', null)
+      .where((eb) => {
+        // with a filter, every member the timeline can hold may stand for the stack
+        if (filters.filter && !filters.visibility) {
+          return eb('member.visibility', 'in', [AssetVisibility.Archive, AssetVisibility.Timeline]);
+        }
+
+        return filters.visibility && (filters.filter || filters.visibility !== AssetVisibility.Timeline)
           ? eb('member.visibility', '=', filters.visibility)
           : eb.or([
               eb('member.id', '=', eb.ref('member_stack.primaryAssetId')),
               eb('member.visibility', '=', AssetVisibility.Timeline),
-            ]),
-      )
+            ]);
+      })
       .$if(filters.isFavorite !== undefined, (qb) => qb.where('member.isFavorite', '=', filters.isFavorite!))
       .$if(filters.isPrivate !== undefined, (qb) => qb.where('member.isPrivate', '=', filters.isPrivate!))
       .$if(!!filters.assetType, (qb) => qb.where('member.type', '=', filters.assetType!))
@@ -331,6 +350,8 @@ const isStackRepresentative = (
             .selectFrom('asset')
             .select('asset.id')
             .whereRef('asset.id', '=', 'member.id')
+            .$if(!!filters.isTrashed, (qb) => qb.where('asset.status', '!=', AssetStatus.Deleted))
+            .$if(!!filters.bbox, (qb) => qb.where((eb) => isInBoundingBox(eb, filters.bbox!)))
             .where((eb) => assetFilterPredicate(eb, filters.filter!, { viewerId })),
         ),
       )
@@ -1142,9 +1163,11 @@ export class AssetRepository {
     const scope = auth.sharedLink ? { privateMode: true, userId: auth.user.id } : toPrivateScope(auth);
     const query = this.db
       .with('cte', (qb) =>
-        qb
-          .selectFrom('asset')
-          .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        // a filter can match assets without exif data, the counts of the buckets include them
+        (options.filter
+          ? (qb.selectFrom('asset').leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId') as never)
+          : qb.selectFrom('asset').innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        )
           .select((eb) => [
             'asset.duration',
             'asset.id',
@@ -1360,22 +1383,7 @@ export class AssetRepository {
       .$if(!!options.albumId, withPrivateAlbumScope(scope))
       .$if(!options.albumId, withPrivateScope(scope))
       .$if(options.isPrivate !== undefined, (qb) => qb.where('asset.isPrivate', '=', options.isPrivate!))
-      .$if(!!options.bbox, (qb) =>
-        qb.where((eb) =>
-          eb.exists(
-            withBoundingBox(
-              eb
-                .selectFrom(['asset_exif'])
-                .whereRef('asset_exif.assetId', '=', 'asset.id') as unknown as SelectQueryBuilder<
-                DB,
-                'asset' | 'asset_exif',
-                unknown
-              >,
-              options.bbox!,
-            ),
-          ),
-        ),
-      )
+      .$if(!!options.bbox, (qb) => qb.where((eb) => isInBoundingBox(eb, options.bbox!)))
       .$if(!!options.albumId, (qb) =>
         qb.where((eb) =>
           eb.exists(
@@ -1439,7 +1447,7 @@ export class AssetRepository {
       case TimelineFacet.Rating: {
         return db
           .selectFrom('timeline')
-          .innerJoin('asset_exif', 'asset_exif.assetId', 'timeline.id')
+          .leftJoin('asset_exif', 'asset_exif.assetId', 'timeline.id')
           .select([sql<string | null>`asset_exif.rating::text`.as('value'), count.as('count')])
           .groupBy('asset_exif.rating')
           .orderBy('asset_exif.rating', (ob) => ob.desc().nullsLast())
