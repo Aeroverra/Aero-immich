@@ -126,7 +126,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
       modelName: 'large-v3-turbo',
     ).toJson(),
     'petRecognition': AdminConfigPetRecognitionDto(
-      detectionModelName: 'rf-detr-nano',
+      detectionModelName: 'rfdetr-nano',
       enabled: false,
       maxDistance: 0.45,
       minFaces: 3,

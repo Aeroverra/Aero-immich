@@ -188,7 +188,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     },
     petRecognition: {
       enabled: false,
-      detectionModelName: 'rf-detr-nano',
+      detectionModelName: 'rfdetr-nano',
       minScore: 0.5,
       modelName: 'pet-recognition-base',
       maxDistance: 0.45,
