@@ -105,6 +105,7 @@ export type PeopleFilter = {
   sharedWithId?: string;
   isFavorite?: boolean;
   isHidden?: boolean;
+  isPet?: boolean;
   name?: string;
 };
 

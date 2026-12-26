@@ -36,7 +36,7 @@
   import { resolveStackSelection } from '#lib/services/stack-selection.service.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
-  import { withUpdateStrategy } from '#lib/utils/person.ts';
+  import { getPersonName, getSpeciesName, isSameKind, withUpdateStrategy } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import { AssetVisibility, type PersonResponseDto } from '@immich/sdk';
   import {
@@ -44,6 +44,7 @@
     Button,
     CommandPaletteDefaultProvider,
     ContextMenuButton,
+    Icon,
     IconButton,
     LoadingSpinner,
     modalManager,
@@ -56,6 +57,7 @@
     mdiAccountQuestionOutline,
     mdiArrowLeft,
     mdiDotsVertical,
+    mdiPaw,
     mdiPencilOutline,
   } from '@mdi/js';
   import { DateTime } from 'luxon';
@@ -257,8 +259,11 @@
 
     const normalizedPersonName = normalizeSearchString(personName);
     const existingPerson = result.find(
-      ({ name, id }: PersonResponseDto) =>
-        normalizeSearchString(name) === normalizedPersonName && id !== person.id && name,
+      (other: PersonResponseDto) =>
+        normalizeSearchString(other.name) === normalizedPersonName &&
+        other.id !== person.id &&
+        other.name &&
+        isSameKind(other, person),
     );
     if (existingPerson) {
       personMerge2 = existingPerson;
@@ -269,6 +274,7 @@
             normalizeSearchString(personMerge2?.name ?? '') === normalizeSearchString(person.name) &&
             person.id !== personMerge2?.id &&
             person.id !== personMerge1?.id &&
+            isSameKind(person, personMerge1) &&
             !person.isHidden,
         )
         .slice(0, 3);
@@ -351,7 +357,7 @@
     await updateAssetCount();
   };
 
-  const { Edit, Favorite, Unfavorite, HidePerson, ShowPerson, Access } = $derived(
+  const { Edit, Favorite, Unfavorite, HidePerson, ShowPerson, MarkAsPet, Access } = $derived(
     getPersonActions($t, person, { onHide: () => void goto(previousRoute) }),
   );
   const SelectFeaturePhoto: ActionItem = {
@@ -384,7 +390,9 @@
 />
 <CommandPaletteDefaultProvider
   name={$t('person')}
-  actions={personActionsEnabled ? [SelectFeaturePhoto, Edit, HidePerson, ShowPerson, Merge, Favorite, Unfavorite] : []}
+  actions={personActionsEnabled
+    ? [SelectFeaturePhoto, Edit, HidePerson, ShowPerson, Merge, MarkAsPet, Favorite, Unfavorite]
+    : []}
 />
 
 <main
@@ -436,7 +444,7 @@
                     circle
                     shadow
                     url={thumbnailData}
-                    altText={person.name}
+                    altText={getPersonName($t, person)}
                     widthStyle="100%"
                     hidden={person.isHidden}
                   />
@@ -446,7 +454,7 @@
                   <div class="flex gap-2">
                     <button type="button" title={$t('edit_name')} onclick={() => (isEditingName = true)}>
                       <p class="w-max-40 sm:w-max-72 truncate text-start font-medium">
-                        {person.name || $t('add_a_name')}
+                        {getPersonName($t, person) || $t('add_a_name')}
                       </p>
                     </button>
                     <IconButton
@@ -458,6 +466,15 @@
                       aria-label={$t('edit')}
                     />
                   </div>
+                  {#if person.species}
+                    <p
+                      class="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400"
+                      data-testid="pet-species"
+                    >
+                      <Icon icon={mdiPaw} size="1em" aria-hidden />
+                      {getSpeciesName($t, person.species)}
+                    </p>
+                  {/if}
                   {#if altNames.length > 0}
                     <p class="text-sm text-gray-500 dark:text-gray-400">
                       {$t('also_known_as')}
@@ -525,7 +542,7 @@
                         circle
                         shadow
                         url={getPeopleThumbnailUrl(person)}
-                        altText={person.name}
+                        altText={getPersonName($t, person)}
                         widthStyle="2rem"
                         heightStyle="2rem"
                       />
@@ -588,7 +605,7 @@
           <ViewSwitcherButton />
           <ActionButton action={Access} />
           <ContextMenuButton
-            items={[SelectFeaturePhoto, Edit, HidePerson, ShowPerson, Merge, Favorite, Unfavorite]}
+            items={[SelectFeaturePhoto, Edit, HidePerson, ShowPerson, Merge, MarkAsPet, Favorite, Unfavorite]}
             aria-label={$t('open')}
           />
         {/snippet}

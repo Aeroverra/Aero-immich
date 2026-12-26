@@ -14,6 +14,7 @@
   import { getExploreDataQuery } from '#lib/queries/search.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetMediaUrl, getPeopleThumbnailUrl, memoryLaneTitle } from '#lib/utils.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { getAltText } from '#lib/utils/thumbnail-util.ts';
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
   import { AssetMediaSize } from '@immich/sdk';
@@ -88,12 +89,12 @@
                   circle
                   shadow
                   url={getPeopleThumbnailUrl(person)}
-                  altText={person.name}
+                  altText={getPersonName($t, person)}
                   widthStyle="100%"
                 />
                 <PersonIndicator {person} />
               </div>
-              <p class="mt-2 text-sm font-medium text-ellipsis dark:text-white">{person.name}</p>
+              <p class="mt-2 text-sm font-medium text-ellipsis dark:text-white">{getPersonName($t, person)}</p>
             </a>
           {/each}
         {/snippet}

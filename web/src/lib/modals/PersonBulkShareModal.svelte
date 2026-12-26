@@ -11,6 +11,7 @@
   } from '#lib/queries/person.query.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { PeopleUsersUpsertType, PersonUserRole, type PersonResponseDto, type UserResponseDto } from '@immich/sdk';
   import {
     ActionButton,
@@ -232,8 +233,13 @@
           <div class="immich-scrollbar overflow-y-auto sm:max-h-64">
             {#each selectedPeople as person (person.id)}
               <div class="flex items-center gap-3 rounded-lg px-2 py-1 hover:bg-subtle">
-                <ImageThumbnail circle url={getPeopleThumbnailUrl(person)} altText={person.name} widthStyle="2.5rem" />
-                <Text size="small" class="grow truncate">{person.name}</Text>
+                <ImageThumbnail
+                  circle
+                  url={getPeopleThumbnailUrl(person)}
+                  altText={getPersonName($t, person)}
+                  widthStyle="2.5rem"
+                />
+                <Text size="small" class="grow truncate">{getPersonName($t, person)}</Text>
               </div>
             {:else}
               <Text size="small" color="muted" class="p-2">{$t('no_people_found')}</Text>

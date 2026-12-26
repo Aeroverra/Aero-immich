@@ -25,7 +25,9 @@
 
   let { assetIds, personAssets, onConfirm, onClose, header, merge }: Props = $props();
 
-  const query = createQuery(() => ({ ...getAllPeopleQuery({ withHidden: false }), staleTime: 0 }));
+  // a detected pet only goes to a pet
+  const isPet = $derived(personAssets.species ? true : undefined);
+  const query = createQuery(() => ({ ...getAllPeopleQuery({ withHidden: false, isPet }), staleTime: 0 }));
   const people = $derived(query.data?.people ?? []);
   const createPerson = createMutation(() => createPersonMutation({ error: { toast: false } }));
   const reassignFaces = createMutation(() => reassignFacesMutation({ error: { toast: false } }));
@@ -108,7 +110,7 @@
           disabled={isPending || hasSelection}
           onclick={handleCreate}
         >
-          {$t('create_new_person')}
+          {isPet ? $t('create_new_pet') : $t('create_new_person')}
         </Button>
         <Button
           size="small"
@@ -143,7 +145,7 @@
           </div>
         </div>
       {/if}
-      <PeopleList {people} {peopleToNotShow} {screenHeight} onSelect={handleSelectedPerson} />
+      <PeopleList {people} {peopleToNotShow} {isPet} {screenHeight} onSelect={handleSelectedPerson} />
     </section>
   </section>
 </section>

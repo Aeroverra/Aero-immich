@@ -3,6 +3,7 @@ import { getAllPeoplePagesQuery } from '#lib/queries/person.query.ts';
 import { Route } from '#lib/route.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
+import { PetSpecies } from '@immich/sdk';
 import { expect } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import Page from './+page.svelte';
@@ -184,4 +185,56 @@ test('links to the same person? questions with their count', async ({ data, rout
 
   await expect.element(app.people.suggestionsButton).toHaveAttribute('href', Route.peopleSuggestions());
   await expect.element(app.people.suggestionsCount).toHaveTextContent('2');
+});
+
+test('offers no pet filter without pets', async ({ data, router, render, settle, app, api }) => {
+  data.addPeople(factory.person({ name: 'Alice' }));
+  await router.goto(Route.people());
+  await render(Page, load);
+  await settle();
+
+  expect(api.getAllPeople).toHaveBeenCalledWith({ params: { isPet: true, withHidden: true, size: 1 } });
+  await expect.element(app.people.nameInput(0)).toBeVisible();
+  await expect.element(app.people.petFilter).not.toBeInTheDocument();
+});
+
+test('filters to pets and back', async ({ data, router, render, settle, app }) => {
+  data.addPeople([factory.person({ name: 'Alice' }), factory.person({ name: 'Rex', species: PetSpecies.Dog })]);
+  await router.goto(`${Route.people()}?isFavorite=false`);
+  await render(Page, load);
+  await settle();
+
+  await app.people.petFilterOption('pets').click();
+  expect(router.url.searchParams.get('isPet')).toBe('true');
+  expect(router.url.searchParams.get('isFavorite')).toBe('false');
+
+  await app.people.petFilterOption('people').click();
+  expect(router.url.searchParams.get('isPet')).toBe('false');
+
+  await app.people.petFilterOption('all').click();
+  expect(router.url.searchParams.has('isPet')).toBe(false);
+});
+
+test('asks the server for the pets in the url', async ({ router, render, settle, api, app }) => {
+  await router.goto(`${Route.people()}?isPet=true`);
+  await render(Page, load);
+  await settle();
+
+  expect(api.getAllPeople).toHaveBeenCalledWith({ params: { withHidden: true, isPet: true } });
+  await expect.element(app.people.petFilter).toBeVisible();
+});
+
+test('naming a pet like a person offers no merge', async ({ data, router, render, settle, api, app }) => {
+  const dog = factory.person({ name: '', species: PetSpecies.Dog });
+  data.addPeople([factory.person({ name: 'Alice' }), dog]);
+  await router.goto(Route.people());
+  await render(Page, load);
+  await settle();
+
+  await app.people.unnamedDogInput.fill('Alice');
+  await userEvent.keyboard('{Enter}');
+  await settle();
+
+  expect(api.updatePerson).toHaveBeenCalledWith({ params: { id: dog.id }, body: { name: 'Alice' } });
+  await expect.element(app.people.mergeDialog('Alice')).not.toBeInTheDocument();
 });

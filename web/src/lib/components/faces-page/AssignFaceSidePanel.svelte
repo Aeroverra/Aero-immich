@@ -6,7 +6,7 @@
   import { getAllPeopleQuery } from '#lib/queries/person.query.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { zoomImageToBase64 } from '#lib/utils/people-utils.ts';
-  import { getPersonNameWithHiddenValue } from '#lib/utils/person.ts';
+  import { getPersonName, getPersonNameWithHiddenValue } from '#lib/utils/person.ts';
   import { AssetTypeEnum, type AssetFaceResponseDto, type PersonResponseDto } from '@immich/sdk';
   import { IconButton, LoadingSpinner } from '@immich/ui';
   import { mdiArrowLeftThin, mdiClose, mdiMagnify, mdiPlus } from '@mdi/js';
@@ -14,6 +14,7 @@
   import { linear } from 'svelte/easing';
   import { fly } from 'svelte/transition';
   import ImageThumbnail from '../assets/thumbnail/ImageThumbnail.svelte';
+  import PetBadge from './PetBadge.svelte';
 
   interface Props {
     editedFace: AssetFaceResponseDto;
@@ -26,8 +27,10 @@
 
   let { editedFace, assetId, assetType, onClose, onCreatePerson, onReassign }: Props = $props();
 
+  // a detected pet only goes to a pet
+  const isPet = $derived(editedFace.species ? true : undefined);
   const query = createQuery(() => ({
-    ...getAllPeopleQuery({ withHidden: true, closestAssetId: editedFace.id }),
+    ...getAllPeopleQuery({ withHidden: true, isPet, closestAssetId: editedFace.id }),
     staleTime: 0,
   }));
   const allPeople = $derived(query.data?.people ?? []);
@@ -90,7 +93,7 @@
             variant="ghost"
             shape="round"
             icon={mdiPlus}
-            aria-label={$t('create_new_person')}
+            aria-label={isPet ? $t('create_new_pet') : $t('create_new_person')}
             onclick={handleCreatePerson}
           />
         {:else}
@@ -111,6 +114,7 @@
       <div class="flex w-full">
         <PeopleSearch
           type="input"
+          {isPet}
           bind:searchName
           bind:showLoadingSpinner={isShowLoadingSearch}
           bind:searchedPeopleLocal={searchedPeople}
@@ -132,7 +136,7 @@
     {/if}
   </div>
   <div class="p-4 text-sm">
-    <h2 class="mt-4 mb-8">{$t('all_people')}</h2>
+    <h2 class="mt-4 mb-8">{isPet ? $t('pets') : $t('all_people')}</h2>
     {#if query.isPending}
       <div class="flex w-full justify-center">
         <LoadingSpinner />
@@ -141,6 +145,7 @@
       <div class="mt-4 flex immich-scrollbar flex-wrap gap-2 overflow-y-auto">
         {#each showPeople as person (person.id)}
           {#if !editedFace.person || person.id !== editedFace.person.id}
+            {const name = $derived(getPersonName($t, person))}
             <div class="w-fit">
               <button type="button" class="w-22.5" onclick={() => onReassign(person)}>
                 <div class="relative">
@@ -148,22 +153,27 @@
                     curve
                     shadow
                     url={getPeopleThumbnailUrl(person)}
-                    altText={$getPersonNameWithHiddenValue(person.name, person.isHidden)}
-                    title={$getPersonNameWithHiddenValue(person.name, person.isHidden)}
+                    altText={$getPersonNameWithHiddenValue(name, person.isHidden)}
+                    title={$getPersonNameWithHiddenValue(name, person.isHidden)}
                     widthStyle="90px"
                     heightStyle="90px"
                     hidden={person.isHidden}
                   />
+                  <PetBadge species={person.species} />
                 </div>
 
                 <p
-                  class="mt-1 truncate font-medium"
-                  title={$getPersonNameWithHiddenValue(person.name, person.isHidden)}
+                  class={['mt-1 truncate font-medium', person.species && !person.name && 'text-xs']}
+                  title={$getPersonNameWithHiddenValue(name, person.isHidden)}
                 >
-                  {person.name}
+                  {name}
                 </p>
               </button>
             </div>
+          {/if}
+        {:else}
+          {#if isPet}
+            <p class="text-gray-500">{$t('search_no_pets')}</p>
           {/if}
         {/each}
       </div>

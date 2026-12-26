@@ -16,6 +16,7 @@
   import { handleError } from '#lib/utils/handle-error.ts';
   import { getOcrBoundingBoxes } from '#lib/utils/ocr-utils.ts';
   import { getBoundingBox, type BoundingBox } from '#lib/utils/people-utils.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { type AssetFaceResponseDto, type AssetOcrResponseDto, type SharedLinkResponseDto } from '@immich/sdk';
   import { shortcuts, toastManager } from '@immich/ui';
   import { onDestroy, untrack } from 'svelte';
@@ -189,7 +190,7 @@
       if (face.person.isHidden && !assetViewerManager.isShowingHiddenPeople) {
         continue;
       }
-      map.set(face, face.person.name ?? '');
+      map.set(face, getPersonName($t, face.person));
     }
     return map;
   });

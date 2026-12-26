@@ -56,6 +56,7 @@ import {
   getPersonAssetCountsQuery,
   getPersonQuery,
   getPersonStatisticsQuery,
+  getPetsQuery,
   getUsersForPeopleQuery,
 } from '#lib/queries/person.query.ts';
 import { searchPluginMethodsQuery, searchPluginTemplatesQuery } from '#lib/queries/plugin.query.ts';
@@ -193,6 +194,7 @@ const queries: Record<string, QueryFactory> = {
   getPersonSuggestionsQuery: () => getPersonSuggestionsQuery({ size: 10, personId: id }),
   getPersonSuggestionAnswersQuery: () => getPersonSuggestionAnswersQuery({ size: 10 }),
   getPersonSuggestionStatisticsQuery: () => getPersonSuggestionStatisticsQuery({ personId: id }),
+  getPetsQuery: () => getPetsQuery(),
   getUsersForPeopleQuery: () => getUsersForPeopleQuery({ personId: id }),
   searchPluginMethodsQuery: () => searchPluginMethodsQuery({ trigger: WorkflowTrigger.AssetCreate }),
   searchPluginTemplatesQuery: () => searchPluginTemplatesQuery(),

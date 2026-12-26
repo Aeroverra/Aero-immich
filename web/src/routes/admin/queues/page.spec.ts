@@ -1,3 +1,4 @@
+import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { QueueName } from '@immich/sdk';
@@ -102,6 +103,29 @@ test('resetting all faces asks for confirmation first', async ({ data, render, s
     params: { name: QueueName.FaceDetection },
     body: { command: 'start', force: true },
   });
+});
+
+test('resetting all pets asks for confirmation first', async ({ data, render, settle, api, app }) => {
+  data.serverFeatures.petRecognition = true;
+  await featureFlagsManager.init();
+  data.addQueues([factory.queue({ name: QueueName.PetDetection }), factory.queue({ name: QueueName.PetRecognition })]);
+  await render(Page, load);
+  await settle();
+
+  for (const [title, name] of [
+    ['Admin.pet_detection_job', QueueName.PetDetection],
+    ['Admin.machine_learning_pet_recognition', QueueName.PetRecognition],
+  ] as const) {
+    await app.admin.queues.resetButton(title).click();
+    await expect.element(app.admin.queues.reprocessAllPetsMessage).toBeVisible();
+    await app.confirmButton.click();
+    await settle();
+
+    expect(api.runQueueCommandLegacy).toHaveBeenCalledWith({
+      params: { name },
+      body: { command: 'start', force: true },
+    });
+  }
 });
 
 test('resume paused jobs resumes every paused queue', async ({ data, render, settle, api, app }) => {

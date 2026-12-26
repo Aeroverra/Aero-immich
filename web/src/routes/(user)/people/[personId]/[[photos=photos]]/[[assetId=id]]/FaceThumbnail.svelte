@@ -1,7 +1,9 @@
 <script lang="ts">
   import ImageThumbnail from '#lib/components/assets/thumbnail/ImageThumbnail.svelte';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { type PersonResponseDto } from '@immich/sdk';
+  import { t } from 'svelte-i18n';
 
   interface Props {
     person: PersonResponseDto;
@@ -22,6 +24,8 @@
     border = false,
     onClick = () => {},
   }: Props = $props();
+
+  const name = $derived(getPersonName($t, person));
 </script>
 
 <button
@@ -42,7 +46,7 @@
   >
     <!-- Trigger a re-render on person change as <Image> captures only the first src -->
     {#key person.id}
-      <ImageThumbnail {circle} url={getPeopleThumbnailUrl(person)} altText={person.name} widthStyle="100%" shadow />
+      <ImageThumbnail {circle} url={getPeopleThumbnailUrl(person)} altText={name} widthStyle="100%" shadow />
     {/key}
   </div>
 
@@ -61,11 +65,11 @@
     ></div>
   {/if}
 
-  {#if person.name}
+  {#if name}
     <span
       class="text-white-shadow absolute inset-s-0 bottom-2 w-full px-1 text-center font-medium text-ellipsis text-white hover:cursor-pointer"
     >
-      {person.name}
+      {name}
     </span>
   {/if}
 </button>

@@ -85,6 +85,7 @@ import {
   mdiMapMarkerMultipleOutline,
   mdiMotionPauseOutline,
   mdiMotionPlayOutline,
+  mdiPaw,
   mdiPlus,
   mdiPresentationPlay,
   mdiShareVariantOutline,
@@ -630,6 +631,13 @@ export const getAssetActions = (
     onAction: () => handleRunAssetJob({ name: AssetJobName.RefreshFaces, assetIds: [asset.id] }),
   };
 
+  const RefreshPetsJob: ActionItem = {
+    title: $t('refresh_pets'),
+    icon: mdiPaw,
+    onAction: () => handleRunAssetJob({ name: AssetJobName.RefreshPets, assetIds: [asset.id] }),
+    $if: () => !!featureFlagsManager.value.petRecognition,
+  };
+
   const RefreshMetadataJob: ActionItem = {
     title: $t('refresh_metadata'),
     icon: mdiDatabaseRefreshOutline,
@@ -691,6 +699,7 @@ export const getAssetActions = (
     ViewInTimeline,
     ViewSimilar,
     RefreshFacesJob,
+    RefreshPetsJob,
     RefreshMetadataJob,
     RegenerateThumbnailJob,
     TranscodeVideoJob,
@@ -1080,6 +1089,7 @@ const getAssetJobMessage = ($t: MessageFormatter, job: AssetJobName) => {
   const messages: Record<AssetJobName, string> = {
     [AssetJobName.RefreshFaces]: $t('refreshing_faces'),
     [AssetJobName.RefreshMetadata]: $t('refreshing_metadata'),
+    [AssetJobName.RefreshPets]: $t('refreshing_pets'),
     [AssetJobName.RegenerateThumbnail]: $t('regenerating_thumbnails'),
     [AssetJobName.TranscodeVideo]: $t('refreshing_encoded_video'),
     [AssetJobName.TranscribeVideo]: $t('transcription_queued'),

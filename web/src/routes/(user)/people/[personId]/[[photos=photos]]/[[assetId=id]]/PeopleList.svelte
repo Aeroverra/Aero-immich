@@ -10,11 +10,13 @@
     screenHeight: number;
     people: PersonResponseDto[];
     peopleToNotShow: PersonResponseDto[];
+    /** only find pets (true) or people (false) by name */
+    isPet?: boolean;
     onSelect: (person: PersonResponseDto) => void;
     handleSearch?: (sortFaces: boolean) => void;
   }
 
-  let { screenHeight, people, peopleToNotShow, onSelect, handleSearch }: Props = $props();
+  let { screenHeight, people, peopleToNotShow, isPet, onSelect, handleSearch }: Props = $props();
   let searchedPeopleLocal: PersonResponseDto[] = $state([]);
   let sortBySimilarirty = $state(false);
   let name = $state('');
@@ -28,7 +30,13 @@
 
 <div class="flex h-14 w-40 place-items-center gap-4 sm:w-48 md:w-full">
   <div class="md:w-96">
-    <PeopleSearch type="searchBar" placeholder={$t('search_people')} bind:searchName={name} bind:searchedPeopleLocal />
+    <PeopleSearch
+      type="searchBar"
+      placeholder={$t('search_people')}
+      {isPet}
+      bind:searchName={name}
+      bind:searchedPeopleLocal
+    />
   </div>
 
   {#if handleSearch}

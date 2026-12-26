@@ -41,6 +41,7 @@ export enum QueryParameter {
   IS_FAVORITE = 'isFavorite',
   IS_HIDDEN = 'isHidden',
   IS_OPEN = 'isOpen',
+  IS_PET = 'isPet',
   IS_SAVED = 'isSaved',
   OPEN_SETTING = 'openSetting',
   PREVIOUS_ROUTE = 'previousRoute',

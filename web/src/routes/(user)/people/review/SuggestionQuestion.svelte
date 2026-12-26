@@ -1,6 +1,7 @@
 <script lang="ts">
   import { queryClient } from '#lib/queries/client.ts';
   import { searchPersonQuery } from '#lib/queries/search.query.ts';
+  import { isSameKind } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import { PersonSuggestionAnswer, type PersonResponseDto, type PersonSuggestionResponseDto } from '@immich/sdk';
   import { Button, Input, shortcuts } from '@immich/ui';
@@ -71,7 +72,12 @@
     try {
       const people = await queryClient.query(searchPersonQuery({ name: value.trim(), withHidden: true }));
       if (id === lookup) {
-        existing = people.find((person) => person.name && normalizeSearchString(person.name) === normalized);
+        existing = people.find(
+          (person) =>
+            person.name &&
+            normalizeSearchString(person.name) === normalized &&
+            isSameKind(person, suggestion.target.person),
+        );
       }
     } catch {
       existing = undefined;

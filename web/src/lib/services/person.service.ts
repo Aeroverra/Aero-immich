@@ -1,8 +1,10 @@
 import PersonEditAccessModal from '#lib/modals/PersonEditAccessModal.svelte';
 import PersonEditModal from '#lib/modals/PersonEditModal.svelte';
+import PersonPetModal from '#lib/modals/PersonPetModal.svelte';
 import { executeMutation } from '#lib/queries/client.ts';
 import { updatePersonMutation } from '#lib/queries/person.query.ts';
-import { type AssetResponseDto, type PersonResponseDto } from '@immich/sdk';
+import { handleError } from '#lib/utils/handle-error.ts';
+import { type AssetResponseDto, type BulkIdResponseDto, type PersonResponseDto } from '@immich/sdk';
 import { modalManager, type ActionItem } from '@immich/ui';
 import {
   mdiAccountMultipleOutline,
@@ -11,6 +13,7 @@ import {
   mdiFaceManProfile,
   mdiHeartMinusOutline,
   mdiHeartOutline,
+  mdiPaw,
   mdiPencilOutline,
 } from '@mdi/js';
 import type { MessageFormatter } from 'svelte-i18n';
@@ -88,13 +91,30 @@ export const getPersonActions = (
     shortcuts: { key: 'h' },
   };
 
+  const MarkAsPet: ActionItem = {
+    title: $t('mark_as_pet'),
+    icon: mdiPaw,
+    onAction: () => modalManager.show(PersonPetModal, { person }),
+  };
+
   const Access: ActionItem = {
     title: $t('manage_person_access'),
     icon: mdiAccountMultipleOutline,
     onAction: () => modalManager.show(PersonEditAccessModal, { person }),
   };
 
-  return { Edit, Favorite, Unfavorite, HidePerson, ShowPerson, Access };
+  return { Edit, Favorite, Unfavorite, HidePerson, ShowPerson, MarkAsPet, Access };
+};
+
+/** The request to merge succeeds when some people could not be merged, their results tell */
+export const handleMergeFailure = ($t: MessageFormatter, results: BulkIdResponseDto[]) => {
+  const failed = results.find(({ success }) => !success);
+  if (!failed) {
+    return false;
+  }
+
+  handleError(new Error(failed.error ?? 'unknown'), failed.errorMessage ?? $t('cannot_merge_people'));
+  return true;
 };
 
 export const getPersonAssetActions = ($t: MessageFormatter, person: PersonResponseDto, asset: AssetResponseDto) => {

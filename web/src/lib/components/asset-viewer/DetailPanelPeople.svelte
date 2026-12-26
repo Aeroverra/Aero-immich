@@ -1,11 +1,13 @@
 <script lang="ts">
   import ImageThumbnail from '#lib/components/assets/thumbnail/ImageThumbnail.svelte';
+  import PetBadge from '#lib/components/faces-page/PetBadge.svelte';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { Route } from '#lib/route.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { formatVideoPosition, getFramePositions } from '#lib/utils/people-utils.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { AssetTypeEnum, type AssetFaceResponseDto, type AssetResponseDto, type PersonResponseDto } from '@immich/sdk';
   import { IconButton, Text } from '@immich/ui';
   import { mdiEye, mdiEyeOff, mdiPencil, mdiPlus } from '@mdi/js';
@@ -137,6 +139,7 @@
           personFaces.some((f) => assetViewerManager.highlightedFaces.some((b) => b.id === f.id)),
         )}
         {const framePositions = $derived(asset.type === AssetTypeEnum.Video ? getFramePositions(personFaces) : [])}
+        {const name = $derived(getPersonName($t, person))}
         <div class="min-w-0">
           <a
             class="group outline-none"
@@ -146,18 +149,21 @@
             onpointerenter={() => assetViewerManager.setHighlightedFaces(personFaces)}
             onpointerleave={() => assetViewerManager.clearHighlightedFaces()}
           >
-            <ImageThumbnail
-              curve
-              shadow
-              url={getPeopleThumbnailUrl(person, asset.id)}
-              altText={person.name}
-              title={person.name}
-              widthStyle="100%"
-              hidden={person.isHidden}
-              highlighted={isHighlighted}
-              class="outline-offset-2 outline-immich-primary group-focus-visible:outline-2 dark:outline-immich-dark-primary"
-            />
-            <p class="mt-1 truncate font-medium" title={person.name}>{person.name}</p>
+            <div class="relative">
+              <ImageThumbnail
+                curve
+                shadow
+                url={getPeopleThumbnailUrl(person, asset.id)}
+                altText={name}
+                title={name}
+                widthStyle="100%"
+                hidden={person.isHidden}
+                highlighted={isHighlighted}
+                class="outline-offset-2 outline-immich-primary group-focus-visible:outline-2 dark:outline-immich-dark-primary"
+              />
+              <PetBadge species={person.species} />
+            </div>
+            <p class="mt-1 truncate font-medium" title={name}>{name}</p>
             {#if person.birthDate && person.formattedAge}
               <p class="font-light {visiblePeople.length > 6 ? 'text-xs' : ''}" title={person.formattedBirthDate!}>
                 {person.formattedAge}

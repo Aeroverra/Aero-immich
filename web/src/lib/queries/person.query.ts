@@ -35,6 +35,9 @@ export const getAllPeopleQuery = (params: GetAllPeopleParams) =>
     queryFn: ({ signal }) => getAllPeople(params, { signal }),
   });
 
+/** Whether there are any pets: a page of one pet with the total */
+export const getPetsQuery = () => getAllPeopleQuery({ isPet: true, withHidden: true, size: 1 });
+
 export const getAllPeoplePagesQuery = (params: GetAllPeopleParams) =>
   infiniteQueryOptions({
     queryKey: QueryKeys.peoplePages(params),

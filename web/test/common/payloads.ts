@@ -106,6 +106,7 @@ const serverFeatures = (overrides: Partial<ResponseOf<'getServerFeatures'>> = {}
   realtimeTranscoding: false,
   videoFrameAnalysis: false,
   videoTranscription: false,
+  petRecognition: false,
   ...overrides,
 });
 
@@ -227,6 +228,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
     integrityCheck: { concurrency: 1 },
     videoFrameAnalysis: { concurrency: 1 },
     videoTranscription: { concurrency: 1 },
+    petDetection: { concurrency: 2 },
   },
   logging: { enabled: true, level: LogLevel.Log },
   machineLearning: {
@@ -276,6 +278,14 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
       modelName: 'large-v3-turbo',
       language: '',
       computeType: TranscriptionComputeType.Auto,
+    },
+    petRecognition: {
+      enabled: false,
+      detectionModelName: 'rfdetr-nano',
+      minScore: 0.5,
+      modelName: 'pet-recognition-base',
+      maxDistance: 0.45,
+      minFaces: 3,
     },
   },
   map: {
@@ -377,6 +387,8 @@ const queues = (): ResponseOf<'getQueuesLegacy'> => ({
   migration: idleQueue(),
   notifications: idleQueue(),
   ocr: idleQueue(),
+  petDetection: idleQueue(),
+  petRecognition: idleQueue(),
   search: idleQueue(),
   sidecar: idleQueue(),
   smartSearch: idleQueue(),

@@ -9,6 +9,7 @@
   } from '#lib/queries/person.query.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import {
     BulkIdErrorReason,
@@ -215,7 +216,7 @@
       circle
       shadow={size === '100%'}
       url={getPeopleThumbnailUrl(person)}
-      altText={person.name}
+      altText={getPersonName($t, person)}
       widthStyle={size}
       heightStyle={size === '100%' ? undefined : size}
     />
@@ -237,7 +238,7 @@
       {#each list as person (person.id)}
         <span class="flex items-center gap-1 rounded-full bg-primary/10 py-1 ps-1 pe-1 text-sm">
           {@render avatar(person, '1.5rem')}
-          <span class="max-w-40 truncate">{person.name || $t('unknown')}</span>
+          <span class="max-w-40 truncate">{getPersonName($t, person) || $t('unknown')}</span>
           <IconButton
             icon={mdiClose}
             size="tiny"
@@ -324,7 +325,7 @@
                     <Icon icon={checked ? mdiCheck : mdiMinus} size="14" />
                   </span>
                 {/if}
-                <span class="line-clamp-2 text-center text-xs font-medium">{person.name}</span>
+                <span class="line-clamp-2 text-center text-xs font-medium">{getPersonName($t, person)}</span>
               </button>
             {/each}
           </div>
@@ -343,7 +344,7 @@
         {const kept = $derived(locatedCountOf(person.id))}
         {#if kept > 0 && !unassign}
           <Text size="tiny" color="muted">
-            {$t('people_stay_on_faces', { values: { name: person.name || $t('unknown'), count: kept } })}
+            {$t('people_stay_on_faces', { values: { name: getPersonName($t, person) || $t('unknown'), count: kept } })}
           </Text>
         {/if}
       {/each}

@@ -6,6 +6,7 @@
   import { getPersonQuery } from '#lib/queries/person.query.ts';
   import { getTagByIdQuery } from '#lib/queries/tag.query.ts';
   import type { JSONSchemaProperty } from '#lib/types.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { formatWorkflowConfigValue, isFilterGroupSchema, truncateWorkflowValue } from '#lib/utils/workflow.ts';
   import { type WorkflowStepDto } from '@immich/sdk';
   import { Badge, Card, CardBody, CardDescription, CardHeader, CardTitle, Icon, IconButton } from '@immich/ui';
@@ -217,7 +218,7 @@
                   {#await queryClient.query(getPersonQuery(personId))}
                     {@render badge($t('person'), '…')}
                   {:then person}
-                    {@render badge($t('person'), `"${truncate(person.name || $t('no_name'))}"`)}
+                    {@render badge($t('person'), `"${truncate(getPersonName($t, person) || $t('no_name'))}"`)}
                   {:catch}
                     {@render badge($t('person'), `"${$t('unknown')}"`)}
                   {/await}

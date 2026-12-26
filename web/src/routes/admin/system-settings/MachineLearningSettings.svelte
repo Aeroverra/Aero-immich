@@ -487,6 +487,96 @@
       </SettingAccordion>
 
       <SettingAccordion
+        key="pet-recognition"
+        title={$t('admin.machine_learning_pet_recognition')}
+        subtitle={$t('admin.machine_learning_pet_recognition_description')}
+      >
+        <div class="ms-4 mt-4 flex flex-col gap-4">
+          <SettingSwitch
+            title={$t('admin.machine_learning_pet_recognition_enabled')}
+            subtitle={$t('admin.machine_learning_pet_recognition_enabled_description')}
+            key="machineLearning.petRecognition.enabled"
+            bind:checked={configToEdit.machineLearning.petRecognition.enabled}
+            disabled={!configToEdit.machineLearning.enabled}
+          />
+
+          <hr />
+
+          <SettingSelect
+            label={$t('admin.machine_learning_pet_recognition_detection_model')}
+            desc={$t('admin.machine_learning_pet_recognition_detection_model_description')}
+            name="pet-detection-model"
+            key="machineLearning.petRecognition.detectionModelName"
+            bind:value={configToEdit.machineLearning.petRecognition.detectionModelName}
+            options={[
+              { value: 'rfdetr-nano', text: $t('admin.machine_learning_pet_recognition_detection_model_nano') },
+              { value: 'rfdetr-small', text: $t('admin.machine_learning_pet_recognition_detection_model_small') },
+            ]}
+            disabled={!configToEdit.machineLearning.enabled || !configToEdit.machineLearning.petRecognition.enabled}
+            isEdited={configToEdit.machineLearning.petRecognition.detectionModelName !==
+              config.machineLearning.petRecognition.detectionModelName}
+          />
+
+          <SettingSelect
+            label={$t('admin.machine_learning_pet_recognition_model')}
+            desc={$t('admin.machine_learning_pet_recognition_model_description')}
+            name="pet-recognition-model"
+            key="machineLearning.petRecognition.modelName"
+            bind:value={configToEdit.machineLearning.petRecognition.modelName}
+            options={[
+              { value: 'pet-recognition-small', text: $t('admin.machine_learning_pet_recognition_model_small') },
+              { value: 'pet-recognition-base', text: $t('admin.machine_learning_pet_recognition_model_base') },
+              { value: 'pet-recognition-large', text: $t('admin.machine_learning_pet_recognition_model_large') },
+            ]}
+            disabled={!configToEdit.machineLearning.enabled || !configToEdit.machineLearning.petRecognition.enabled}
+            isEdited={configToEdit.machineLearning.petRecognition.modelName !==
+              config.machineLearning.petRecognition.modelName}
+          />
+
+          <SettingInputField
+            inputType={SettingInputFieldType.NUMBER}
+            label={$t('admin.machine_learning_pet_recognition_min_score')}
+            description={$t('admin.machine_learning_pet_recognition_min_score_description')}
+            key="machineLearning.petRecognition.minScore"
+            bind:value={configToEdit.machineLearning.petRecognition.minScore}
+            step="0.01"
+            min={0.1}
+            max={1}
+            disabled={!configToEdit.machineLearning.enabled || !configToEdit.machineLearning.petRecognition.enabled}
+            isEdited={configToEdit.machineLearning.petRecognition.minScore !==
+              config.machineLearning.petRecognition.minScore}
+          />
+
+          <SettingInputField
+            inputType={SettingInputFieldType.NUMBER}
+            label={$t('admin.machine_learning_pet_recognition_max_distance')}
+            description={$t('admin.machine_learning_pet_recognition_max_distance_description')}
+            key="machineLearning.petRecognition.maxDistance"
+            bind:value={configToEdit.machineLearning.petRecognition.maxDistance}
+            step="0.01"
+            min={0.1}
+            max={2}
+            disabled={!configToEdit.machineLearning.enabled || !configToEdit.machineLearning.petRecognition.enabled}
+            isEdited={configToEdit.machineLearning.petRecognition.maxDistance !==
+              config.machineLearning.petRecognition.maxDistance}
+          />
+
+          <SettingInputField
+            inputType={SettingInputFieldType.NUMBER}
+            label={$t('admin.machine_learning_pet_recognition_min_faces')}
+            description={$t('admin.machine_learning_pet_recognition_min_faces_description')}
+            key="machineLearning.petRecognition.minFaces"
+            bind:value={configToEdit.machineLearning.petRecognition.minFaces}
+            step="1"
+            min={1}
+            disabled={!configToEdit.machineLearning.enabled || !configToEdit.machineLearning.petRecognition.enabled}
+            isEdited={configToEdit.machineLearning.petRecognition.minFaces !==
+              config.machineLearning.petRecognition.minFaces}
+          />
+        </div>
+      </SettingAccordion>
+
+      <SettingAccordion
         key="ocr"
         title={$t('admin.machine_learning_ocr')}
         subtitle={$t('admin.machine_learning_ocr_description')}

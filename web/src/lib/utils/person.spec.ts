@@ -1,5 +1,6 @@
-import type { PersonResponseDto } from '@immich/sdk';
-import { searchNameLocal } from './person';
+import { PetSpecies, type PersonResponseDto } from '@immich/sdk';
+import type { MessageFormatter } from 'svelte-i18n';
+import { getFaceName, getPersonName, isSameKind, searchNameLocal } from './person';
 
 const makePerson = (overrides: Partial<PersonResponseDto> = {}): PersonResponseDto => ({
   id: 'person-1',
@@ -117,5 +118,34 @@ describe('searchNameLocal with personId exclusion', () => {
     const result = searchNameLocal('amelie', people, 10, '1');
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('2');
+  });
+});
+
+describe('names of pets', () => {
+  const $t = ((key: string) => key) as MessageFormatter;
+  const [person, dog, cat] = [
+    makePerson({ name: '' }),
+    makePerson({ name: '', species: PetSpecies.Dog }),
+    makePerson({ name: '', species: PetSpecies.Cat }),
+  ];
+
+  it('should name an unnamed pet by its species and leave an unnamed person empty', () => {
+    expect(getPersonName($t, dog)).toBe('unnamed_dog');
+    expect(getPersonName($t, cat)).toBe('unnamed_cat');
+    expect(getPersonName($t, person)).toBe('');
+    expect(getPersonName($t, { ...dog, name: 'Rex' })).toBe('Rex');
+  });
+
+  it('should name a detected pet without a person by its species', () => {
+    expect(getFaceName($t, { person: null, species: PetSpecies.Cat })).toBe('unnamed_cat');
+    expect(getFaceName($t, { person: null })).toBe('face_unassigned');
+    expect(getFaceName($t, { person: dog, species: PetSpecies.Dog })).toBe('unnamed_dog');
+    expect(getFaceName($t, { person: makePerson({ name: 'Ann' }) })).toBe('Ann');
+  });
+
+  it('should only match pets with pets and people with people', () => {
+    expect(isSameKind(dog, cat)).toBe(true);
+    expect(isSameKind(person, null)).toBe(true);
+    expect(isSameKind(person, dog)).toBe(false);
   });
 });

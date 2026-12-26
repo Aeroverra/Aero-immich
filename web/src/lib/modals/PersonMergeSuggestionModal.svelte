@@ -1,9 +1,11 @@
 <script lang="ts">
   import { executeMutation } from '#lib/queries/client.ts';
   import { mergePeopleMutation } from '#lib/queries/person.query.ts';
+  import { handleMergeFailure } from '#lib/services/person.service.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { type PersonResponseDto } from '@immich/sdk';
-  import { FormModal, Icon, IconButton } from '@immich/ui';
+  import { FormModal, Icon, IconButton, toastManager } from '@immich/ui';
   import { mdiArrowLeft, mdiCallMerge, mdiSwapHorizontal } from '@mdi/js';
   import { onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -36,13 +38,17 @@
 
   const onSubmit = async () => {
     await executeMutation(
-      () =>
-        mergePeopleMutation({
-          success: { toast: 'merge_people_successfully' },
-          error: { toast: 'errors.unable_to_save_name' },
-        }),
+      () => mergePeopleMutation({ error: { toast: 'errors.unable_to_save_name' } }),
       [{ mergePersonDto: { ids: [personToBeMergedInto.id, personToMerge.id] } }],
-      { onSuccess: () => onClose([personToMerge, personToBeMergedInto]) },
+      {
+        onSuccess: (results) => {
+          if (handleMergeFailure($t, results)) {
+            return;
+          }
+          toastManager.primary($t('merge_people_successfully'));
+          onClose([personToMerge, personToBeMergedInto]);
+        },
+      },
     );
   };
 
@@ -69,7 +75,7 @@
             circle
             shadow
             url={getPeopleThumbnailUrl(personToMerge)}
-            altText={personToMerge.name}
+            altText={getPersonName($t, personToMerge)}
             widthStyle="100%"
           />
         {/key}
@@ -110,7 +116,7 @@
             circle
             shadow
             url={getPeopleThumbnailUrl(personToBeMergedInto)}
-            altText={personToBeMergedInto.name}
+            altText={getPersonName($t, personToBeMergedInto)}
             widthStyle="100%"
           />
         {/key}
@@ -131,7 +137,7 @@
                     circle
                     shadow
                     url={getPeopleThumbnailUrl(person)}
-                    altText={person.name}
+                    altText={getPersonName($t, person)}
                     widthStyle="100%"
                   />
                 </button>

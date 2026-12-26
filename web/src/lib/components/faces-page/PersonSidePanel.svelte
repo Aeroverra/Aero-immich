@@ -9,7 +9,7 @@
   import { createPersonMutation } from '#lib/queries/person.query.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { formatVideoPosition, zoomImageToBase64 } from '#lib/utils/people-utils.ts';
-  import { getPersonNameWithHiddenValue } from '#lib/utils/person.ts';
+  import { getFaceName, getPersonName, getPersonNameWithHiddenValue } from '#lib/utils/person.ts';
   import { AssetTypeEnum, type AssetFaceResponseDto, type PersonResponseDto } from '@immich/sdk';
   import { Icon, IconButton, LoadingSpinner, shortcut, toastManager } from '@immich/ui';
   import {
@@ -26,6 +26,7 @@
   import { fly } from 'svelte/transition';
   import ImageThumbnail from '../assets/thumbnail/ImageThumbnail.svelte';
   import AssignFaceSidePanel from './AssignFaceSidePanel.svelte';
+  import PetBadge from './PetBadge.svelte';
 
   interface Props {
     assetId: string;
@@ -166,7 +167,7 @@
     }
 
     await executeMutation(deleteFaceMutation, [{ id: face.id, assetFaceDeleteDto: { force: false } }], {
-      confirm: { prompt: $t('confirm_delete_face', { values: { name: person.name } }) },
+      confirm: { prompt: $t('confirm_delete_face', { values: { name: getPersonName($t, person) } }) },
       onSuccess: () => {
         eventManager.emit('PersonAssetDelete', { id: person.id, assetId });
         void assetViewerManager.setAssetId(assetId);
@@ -227,7 +228,8 @@
         </div>
       {:else}
         {#each peopleWithFaces as face, index (face.id)}
-          {const personName = $derived(face.person ? face.person.name : $t('face_unassigned'))}
+          {const personName = $derived(getFaceName($t, face))}
+          {const species = $derived((selectedPersonToReassign[face.id] ?? face.person)?.species ?? face.species)}
           {const isHighlighted = $derived(assetViewerManager.highlightedFaces.some((b) => b.id === face.id))}
           <div class="relative h-29 w-24">
             <div
@@ -256,9 +258,9 @@
                     shadow
                     highlighted={isHighlighted}
                     url={getPeopleThumbnailUrl(selectedPersonToReassign[face.id])}
-                    altText={selectedPersonToReassign[face.id].name}
+                    altText={getPersonName($t, selectedPersonToReassign[face.id])}
                     title={$getPersonNameWithHiddenValue(
-                      selectedPersonToReassign[face.id].name,
+                      getPersonName($t, selectedPersonToReassign[face.id]),
                       selectedPersonToReassign[face.id]?.isHidden,
                     )}
                     widthStyle={thumbnailWidth}
@@ -271,8 +273,8 @@
                     shadow
                     highlighted={isHighlighted}
                     url={getPeopleThumbnailUrl(face.person, assetId)}
-                    altText={face.person.name}
-                    title={$getPersonNameWithHiddenValue(face.person.name, face.person.isHidden)}
+                    altText={personName}
+                    title={$getPersonNameWithHiddenValue(personName, face.person.isHidden)}
                     widthStyle={thumbnailWidth}
                     heightStyle={thumbnailWidth}
                     hidden={face.person.isHidden}
@@ -284,8 +286,8 @@
                       shadow
                       highlighted={isHighlighted}
                       url="/src/lib/assets/no-thumbnail.png"
-                      altText={$t('face_unassigned')}
-                      title={$t('face_unassigned')}
+                      altText={personName}
+                      title={personName}
                       widthStyle="90px"
                       heightStyle="90px"
                     />
@@ -295,13 +297,14 @@
                       shadow
                       highlighted={isHighlighted}
                       url={data === null ? '/src/lib/assets/no-thumbnail.png' : data}
-                      altText={$t('face_unassigned')}
-                      title={$t('face_unassigned')}
+                      altText={personName}
+                      title={personName}
                       widthStyle="90px"
                       heightStyle="90px"
                     />
                   {/await}
                 {/if}
+                <PetBadge {species} />
                 {#if face.isWholeAsset}
                   <span
                     class="absolute inset-s-1 bottom-1 flex size-6 items-center justify-center rounded-full bg-black/70 text-white"
@@ -332,9 +335,11 @@
               {#if !Object.hasOwn(selectedPersonToCreate, face.id)}
                 <p class="relative mt-1 truncate font-medium" title={personName}>
                   {#if selectedPersonToReassign[face.id]?.id}
-                    {selectedPersonToReassign[face.id]?.name}
+                    {getPersonName($t, selectedPersonToReassign[face.id])}
                   {:else}
-                    <span class={personName === $t('face_unassigned') ? 'dark:text-gray-500' : ''}>{personName}</span>
+                    <span class={[!face.person && 'dark:text-gray-500', species && !face.person?.name && 'text-xs']}>
+                      {personName}
+                    </span>
                   {/if}
                 </p>
               {/if}

@@ -8,6 +8,7 @@
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { getNaturalSize, scaleToFit } from '#lib/utils/container-utils.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import { type PersonResponseDto } from '@immich/sdk';
   import { Button, Input, modalManager, shortcut, toastManager } from '@immich/ui';
@@ -375,13 +376,13 @@
                 curve
                 shadow
                 url={getPeopleThumbnailUrl(person)}
-                altText={person.name}
-                title={person.name}
+                altText={getPersonName($t, person)}
+                title={getPersonName($t, person)}
                 widthStyle="30px"
                 heightStyle="30px"
               />
               <p class="text-sm">
-                {person.name}
+                {getPersonName($t, person)}
               </p>
             </button>
           {/each}

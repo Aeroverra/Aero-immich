@@ -29,6 +29,7 @@
   import { withoutShownStacks } from '#lib/utils/asset-utils.ts';
   import { parseUtcDate } from '#lib/utils/date-time.ts';
   import { isAlbumsRoute, isPeopleRoute } from '#lib/utils/navigation.ts';
+  import { getPersonName as getPersonLabel } from '#lib/utils/person.ts';
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
   import {
     AssetVisibility,
@@ -256,11 +257,7 @@
       personIds.map(async (personId) => {
         const person = await queryClient.query(getPersonQuery(personId));
 
-        if (person.name === '') {
-          return $t('no_name');
-        }
-
-        return person.name;
+        return getPersonLabel($t, person) || $t('no_name');
       }),
     );
 

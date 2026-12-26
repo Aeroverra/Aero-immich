@@ -1,7 +1,7 @@
 import { QueryParameter } from '#lib/constants.ts';
 import { queryClient } from '#lib/queries/client.ts';
 import { getPersonSuggestionStatisticsQuery } from '#lib/queries/person-suggestion.query.ts';
-import { fetchFirstPeoplePage } from '#lib/queries/person.query.ts';
+import { fetchFirstPeoplePage, getPetsQuery } from '#lib/queries/person.query.ts';
 import type { PeopleFilter } from '#lib/types.ts';
 import { authenticate } from '#lib/utils/auth.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
@@ -21,10 +21,13 @@ export const load = (async ({ url }) => {
     sharedWithId: url.searchParams.get(QueryParameter.SHARED_WITH_ID) ?? undefined,
     isFavorite: getBoolean(QueryParameter.IS_FAVORITE),
     isHidden: getBoolean(QueryParameter.IS_HIDDEN),
+    isPet: getBoolean(QueryParameter.IS_PET),
     name: url.searchParams.get(QueryParameter.SEARCHED_PEOPLE) ?? undefined,
   };
   await Promise.all([
     fetchFirstPeoplePage({ withHidden: true, ...filter }),
+    // only decides whether pets can be filtered for
+    queryClient.query({ ...getPetsQuery(), staleTime: 0 }).catch(noop),
     // the questions are a nice to have: the page works without their count
     queryClient.query({ ...getPersonSuggestionStatisticsQuery({}), staleTime: 0 }).catch(noop),
   ]);

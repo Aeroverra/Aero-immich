@@ -8,6 +8,7 @@
   import { locale } from '#lib/stores/preferences.store.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { type BulkIdResponseDto, type PersonResponseDto } from '@immich/sdk';
   import { Button, IconButton, toastManager } from '@immich/ui';
   import { mdiClose, mdiEye, mdiEyeOff, mdiEyeSettings, mdiRestart } from '@mdi/js';
@@ -134,27 +135,28 @@
     <PeopleInfiniteScroll {people} hasNextPage={query.hasNextPage} loadNextPage={() => query.fetchNextPage()}>
       {#snippet children({ person })}
         {const hidden = $derived(overrides.get(person.id) ?? person.isHidden)}
+        {const name = $derived(getPersonName($t, person))}
         <button
           type="button"
           class="group relative size-full"
           onclick={() => setHiddenOverride(person, !hidden)}
           aria-pressed={hidden}
-          aria-label={person.name ? $t('hide_named_person', { values: { name: person.name } }) : $t('hide_person')}
+          aria-label={name ? $t('hide_named_person', { values: { name } }) : $t('hide_person')}
         >
           <ImageThumbnail
             {hidden}
             shadow
             url={getPeopleThumbnailUrl(person)}
-            altText={person.name}
+            altText={name}
             widthStyle="100%"
             hiddenIconClass="text-white group-hover:text-black transition-colors"
             preload={false}
           />
-          {#if person.name}
+          {#if name}
             <span
               class="text-white-shadow absolute inset-s-0 bottom-2 w-full px-1 text-center font-medium text-white select-text"
             >
-              {person.name}
+              {name}
             </span>
           {/if}
         </button>

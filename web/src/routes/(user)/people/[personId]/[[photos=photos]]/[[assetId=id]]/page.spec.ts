@@ -8,7 +8,7 @@ import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { Mock } from '#test/unit/mocks/mock.ts';
 import type { MockRouter } from '#test/unit/mocks/router.ts';
-import { PersonUserRole, type PersonResponseDto } from '@immich/sdk';
+import { BulkIdErrorReason, PersonUserRole, PetSpecies, type PersonResponseDto } from '@immich/sdk';
 import { expect, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import Page from './+page.svelte';
@@ -453,4 +453,76 @@ test('offers the possible matches of the person to review', async ({ data, route
   await expect
     .element(app.person.suggestionsButton)
     .toHaveAttribute('href', Route.peopleSuggestions({ personId: person.id }));
+});
+
+test('marks a person as a pet, and as a person again', async ({ data, router, render, settle, api, app }) => {
+  const person = factory.person({ name: 'Rex' });
+  await showPerson({ data, router, render, settle }, person);
+  await expect.element(app.person.species).not.toBeInTheDocument();
+
+  await app.person.menuButton.click();
+  await app.person.menuItem('mark_as_pet').click();
+  await expect.element(app.person.petOption('not_a_pet')).not.toBeInTheDocument();
+  await app.person.petOption('dog').click();
+  await settle();
+
+  expect(api.updatePerson).toHaveBeenCalledWith({ params: { id: person.id }, body: { species: PetSpecies.Dog } });
+  await expect.element(app.person.species).toHaveTextContent('dog');
+
+  await app.person.menuButton.click();
+  await app.person.menuItem('mark_as_pet').click();
+  await app.person.petOption('not_a_pet').click();
+  await settle();
+
+  expect(api.updatePerson).toHaveBeenCalledWith({ params: { id: person.id }, body: { species: null } });
+  await expect.element(app.person.species).not.toBeInTheDocument();
+});
+
+test('only offers pets to merge into a pet', async ({ data, router, render, settle, api, app }) => {
+  const rex = factory.person({ name: 'Rex', species: PetSpecies.Dog });
+  data.addPeople([factory.person({ name: 'Bob' }), factory.person({ name: 'Mia', species: PetSpecies.Cat })]);
+  await showPerson({ data, router, render, settle }, rex);
+
+  await app.person.menuButton.click();
+  await app.person.menuItem('merge_people').click();
+  await settle();
+
+  expect(api.getAllPeople).toHaveBeenCalledWith({ params: { withHidden: false, isPet: true } });
+  await expect.element(app.person.face('Mia')).toBeVisible();
+  await expect.element(app.person.face('Bob')).not.toBeInTheDocument();
+});
+
+test('shows an error when the people could not be merged', async ({
+  data,
+  router,
+  render,
+  settle,
+  api,
+  app,
+  logger,
+}) => {
+  const person = factory.person({ name: 'Alice' });
+  const bob = factory.person({ name: 'Bob' });
+  data.addPeople(bob);
+  api.on({
+    mergePeople: () => ({
+      json: [
+        { id: person.id, success: true },
+        { id: bob.id, success: false, error: BulkIdErrorReason.Validation },
+      ],
+    }),
+  });
+  await showPerson({ data, router, render, settle }, person);
+
+  await app.person.menuButton.click();
+  await app.person.menuItem('merge_people').click();
+  await app.person.face('Bob').click();
+  await app.person.mergeButton.click();
+  await app.confirmButton.click();
+  await settle();
+
+  expect(api.mergePeople).toHaveBeenCalledWith({ body: { ids: [person.id, bob.id] } });
+  expect(logger.error).toHaveBeenCalledWith(/handleError/);
+  await expect.element(app.toast('cannot_merge_people')).toBeVisible();
+  await expect.element(app.person.mergeButton).toBeVisible();
 });

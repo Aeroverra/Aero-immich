@@ -433,10 +433,21 @@ export class MockData {
     return { assets: this.timelineAssets().filter((asset) => asset.people?.some((person) => person.id === id)).length };
   }
 
-  peoplePage({ withHidden, isHidden, name }: { withHidden?: boolean; isHidden?: boolean; name?: string }) {
+  peoplePage({
+    withHidden,
+    isHidden,
+    isPet,
+    name,
+  }: {
+    withHidden?: boolean;
+    isHidden?: boolean;
+    isPet?: boolean;
+    name?: string;
+  }) {
     const all = this.getPeople().filter(
       (person) =>
         (isHidden === undefined || person.isHidden === isHidden) &&
+        (isPet === undefined || !!person.species === isPet) &&
         (name === undefined || unaccent(person.name ?? '').includes(unaccent(name))),
     );
     const people = withHidden || isHidden !== undefined ? all : all.filter((person) => !person.isHidden);
@@ -573,6 +584,7 @@ export class MockData {
       isHidden: dto.isHidden ?? person.isHidden,
       isFavorite: dto.isFavorite ?? person.isFavorite,
       birthDate: dto.birthDate === undefined ? person.birthDate : dto.birthDate,
+      species: dto.species === undefined ? person.species : (dto.species ?? undefined),
       updatedAt: new Date().toISOString(),
     };
     this.people.set(id, updated);

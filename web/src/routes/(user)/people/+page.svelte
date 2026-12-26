@@ -2,6 +2,7 @@
   import { scrollMemory } from '#lib/actions/scroll-memory.svelte.ts';
   import UserPageLayout from '#lib/components/layouts/UserPageLayout.svelte';
   import { QueryParameter, SessionStorageKey } from '#lib/constants.ts';
+  import GroupTab from '#lib/elements/GroupTab.svelte';
   import SearchBar from '#lib/elements/SearchBar.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import PeopleFilterModal from '#lib/modals/PeopleFilterModal.svelte';
@@ -9,14 +10,14 @@
   import { createInfiniteQuery, createQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
   import { getClusterGroupUsersQuery } from '#lib/queries/cluster-group.query.ts';
   import { getPersonSuggestionStatisticsQuery } from '#lib/queries/person-suggestion.query.ts';
-  import { getAllPeoplePagesQuery, updatePersonMutation } from '#lib/queries/person.query.ts';
+  import { getAllPeoplePagesQuery, getPetsQuery, updatePersonMutation } from '#lib/queries/person.query.ts';
   import { searchPersonQuery } from '#lib/queries/search.query.ts';
   import { Route } from '#lib/route.ts';
   import { getPeopleUserActions } from '#lib/services/person-user.service.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
   import { Draft } from '#lib/utils/draft.svelte.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
-  import { withUpdateStrategy } from '#lib/utils/person.ts';
+  import { getUnnamedPetName, isSameKind, withUpdateStrategy } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import { type PersonResponseDto } from '@immich/sdk';
   import { ActionButton, Badge, Button, Icon, IconButton, modalManager, shortcut } from '@immich/ui';
@@ -104,7 +105,27 @@
     await goto(Route.viewPerson(detail, { previousRoute: Route.people(), action: 'merge' }));
   };
 
-  const hasFilter = $derived(Object.values(data.filter).some((value) => value !== undefined));
+  // pets have their own filter on the page
+  const hasFilter = $derived(Object.values({ ...data.filter, isPet: undefined }).some((value) => value !== undefined));
+
+  const petsQuery = createQuery(() => getPetsQuery());
+  const showPetFilter = $derived(data.filter.isPet !== undefined || (petsQuery.data?.total ?? 0) > 0);
+
+  const handlePetFilter = async (value: string) => {
+    const url = new URL(page.url.href);
+    if (value) {
+      url.searchParams.set(QueryParameter.IS_PET, value);
+    } else {
+      url.searchParams.delete(QueryParameter.IS_PET);
+    }
+    await goto(url, { reset: false });
+  };
+
+  const emptyText = $derived(
+    data.filter.isPet
+      ? $t(searchName ? 'search_no_pets_named' : 'search_no_pets', { values: { name: searchName } })
+      : $t(searchName ? 'search_no_people_named' : 'search_no_people', { values: { name: searchName } }),
+  );
 
   const handleFilter = async () => {
     const filter = await modalManager.show(PeopleFilterModal, { filter: data.filter });
@@ -153,7 +174,7 @@
         return;
       }
 
-      const personWithSimilarName = await findPeopleWithSimilarName(name, targetPerson.id);
+      const personWithSimilarName = await findPeopleWithSimilarName(name, targetPerson);
       if (personWithSimilarName) {
         personMerge1 = targetPerson;
         personMerge2 = personWithSimilarName;
@@ -163,6 +184,7 @@
               normalizeSearchString(personMerge2?.name ?? '') === normalizeSearchString(person.name) &&
               person.id !== personMerge2?.id &&
               person.id !== personMerge1?.id &&
+              isSameKind(person, targetPerson) &&
               !person.isHidden,
           )
           .slice(0, 3);
@@ -187,11 +209,15 @@
     });
   };
 
-  const findPeopleWithSimilarName = async (name: string, personId: string) => {
+  const findPeopleWithSimilarName = async (name: string, target: PersonResponseDto) => {
     const searchResult = await queryClient.query(searchPersonQuery({ name, withHidden: true }));
     const normalizedName = normalizeSearchString(name);
     return searchResult.find(
-      (person) => normalizeSearchString(person.name) === normalizedName && person.id !== personId && person.name,
+      (person) =>
+        normalizeSearchString(person.name) === normalizedName &&
+        person.id !== target.id &&
+        person.name &&
+        isSameKind(person, target),
     );
   };
 </script>
@@ -257,6 +283,18 @@
     </div>
   {/snippet}
 
+  {#if showPetFilter}
+    <div class="mb-4 h-10 w-fit" data-testid="people-pet-filter">
+      <GroupTab
+        label={$t('filter_people')}
+        filters={['', 'false', 'true']}
+        labels={[$t('all'), $t('people'), $t('pets')]}
+        selected={String(data.filter.isPet ?? '')}
+        onSelect={handlePetFilter}
+      />
+    </div>
+  {/if}
+
   {#if countVisiblePeople > 0}
     <PeopleInfiniteScroll
       people={visiblePeople}
@@ -273,7 +311,7 @@
             type="text"
             class="mt-2 w-full rounded-2xl border-gray-100 bg-white py-2 text-center text-sm text-primary placeholder-gray-400 dark:border-gray-900 dark:bg-immich-dark-gray"
             value={person.id === editingPerson?.id ? newName.value : person.name}
-            placeholder={$t('add_a_name')}
+            placeholder={person.species ? getUnnamedPetName($t, person.species) : $t('add_a_name')}
             {@attach shortcut({ shortcut: { key: 'Enter' }, onShortcut: (e) => e.currentTarget.blur() })}
             onfocusin={() => onNameChangeInputFocus(person)}
             onfocusout={() => onNameChangeSubmit(newName.value, person)}
@@ -287,7 +325,7 @@
       <div class="flex flex-col content-center items-center text-center">
         <Icon icon={mdiAccountOff} size="3.5em" />
         <p class="mt-5 line-clamp-2 max-w-lg overflow-hidden text-3xl font-medium">
-          {$t(searchName ? 'search_no_people_named' : 'search_no_people', { values: { name: searchName } })}
+          {emptyText}
         </p>
       </div>
     </div>

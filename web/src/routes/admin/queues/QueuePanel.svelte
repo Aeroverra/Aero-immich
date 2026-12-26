@@ -65,6 +65,17 @@
       missingText: $t('missing'),
       disabled: !machineLearning.facialRecognition.enabled,
     },
+    [QueueName.PetDetection]: {
+      allText: $t('reset'),
+      refreshText: $t('refresh'),
+      missingText: $t('missing'),
+      disabled: !featureFlagsManager.value.petRecognition,
+    },
+    [QueueName.PetRecognition]: {
+      allText: $t('reset'),
+      missingText: $t('missing'),
+      disabled: !featureFlagsManager.value.petRecognition,
+    },
     [QueueName.FaceAttributes]: {
       allText: $t('all'),
       missingText: $t('missing'),
@@ -109,9 +120,12 @@
     const item = asQueueItem($t, { name });
 
     const reprocessesAllFaces = dto.force && (name === QueueName.FaceDetection || name === QueueName.FacialRecognition);
+    const reprocessesAllPets = dto.force && (name === QueueName.PetDetection || name === QueueName.PetRecognition);
 
     await executeMutation(runQueueCommandLegacyMutation, [{ name, queueCommandDto: dto }], {
-      confirm: reprocessesAllFaces && { prompt: $t('admin.confirm_reprocess_all_faces') },
+      confirm:
+        (reprocessesAllFaces && { prompt: $t('admin.confirm_reprocess_all_faces') }) ||
+        (reprocessesAllPets && { prompt: $t('admin.confirm_reprocess_all_pets') }),
       onSuccess: () => {
         if (dto.command === QueueCommand.Empty) {
           toastManager.primary($t('admin.cleared_jobs', { values: { job: item.title } }));

@@ -4,6 +4,7 @@
   import SearchBar from '#lib/elements/SearchBar.svelte';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { type PersonResponseDto } from '@immich/sdk';
   import { Button, Icon, LoadingSpinner, Text } from '@immich/ui';
   import { mdiAccountCancel, mdiArrowRight, mdiCheck, mdiClose } from '@mdi/js';
@@ -91,7 +92,7 @@
                   circle
                   shadow
                   url={getPeopleThumbnailUrl(person)}
-                  altText={person.name}
+                  altText={getPersonName($t, person)}
                   widthStyle="100%"
                 />
                 {#if selectedPeople.has(person.id)}
@@ -114,7 +115,7 @@
                   ? 'line-through'
                   : ''}"
               >
-                {person.name}
+                {getPersonName($t, person)}
               </p>
             </button>
           {/each}

@@ -4,6 +4,7 @@
   import { Route } from '#lib/route.ts';
   import { getPersonActions } from '#lib/services/person.service.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { type PersonResponseDto } from '@immich/sdk';
   import { ContextMenuButton } from '@immich/ui';
   import { mdiAccountMultipleCheckOutline } from '@mdi/js';
@@ -38,8 +39,8 @@
       <ImageThumbnail
         shadow
         url={getPeopleThumbnailUrl(person)}
-        altText={person.name}
-        title={person.name}
+        altText={getPersonName($t, person)}
+        title={getPersonName($t, person)}
         widthStyle="100%"
         circle
         preload={false}

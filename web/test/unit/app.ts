@@ -151,6 +151,9 @@ export const createApp = () => {
         count: (title: string, count: number) => queueCard(title).getByText(String(count), { exact: true }),
         pausedBadge: (title: string) => queueCard(title).getByText('paused', { exact: true }),
         anyPausedBadge: page.getByText('paused', { exact: true }),
+        reprocessAllPetsMessage: page
+          .getByRole('dialog')
+          .getByText('admin.confirm_reprocess_all_pets', { exact: true }),
         reprocessAllFacesMessage: page
           .getByRole('dialog')
           .getByText('admin.confirm_reprocess_all_faces', { exact: true }),
@@ -363,6 +366,8 @@ export const createApp = () => {
       nameInput: page.getByPlaceholder('name_or_nickname', { exact: true }),
       editNameInput: dialog.getByLabelText('name', { exact: true }),
       menuItem: (name: string) => page.getByRole('menuitem', { name, exact: true }),
+      species: page.getByTestId('pet-species'),
+      petOption: (name: string) => dialog.getByRole('button', { name, exact: true }),
       altNames: (names: string) => main.getByText(`also_known_as ${names}`, { exact: true }),
       birthDateSegments: dialog.getByRole('spinbutton'),
       face: (name: string) => page.getByRole('button').filter({ has: page.getByText(name, { exact: true }) }),
@@ -385,10 +390,13 @@ export const createApp = () => {
       filterSharedByButton: page.getByRole('button', { name: /^shared_by/ }),
       searchInput: page.getByPlaceholder('search_people'),
       nameInput: (index: number) => main.getByPlaceholder('add_a_name').nth(index),
+      unnamedDogInput: main.getByPlaceholder('unnamed_dog'),
       cardMenuButton: (index: number) => button('show_person_options').nth(index),
       menuItem: (name: string) => page.getByRole('menuitem', { name, exact: true }),
       mergeDialog: (name: string) => page.getByRole('dialog').getByText(`merge_people - ${name}`, { exact: true }),
       declineMergeButton: page.getByRole('dialog').getByRole('button', { name: 'no', exact: true }),
+      petFilter: page.getByTestId('people-pet-filter'),
+      petFilterOption: (name: string) => page.getByTestId('people-pet-filter').getByText(name, { exact: true }),
       filtersButton: button('filters'),
       filter: {
         favoriteCheckbox: dialog.getByRole('checkbox', { name: 'favorite', exact: true }),

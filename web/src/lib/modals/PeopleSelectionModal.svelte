@@ -2,6 +2,7 @@
   import ImageThumbnail from '#lib/components/assets/thumbnail/ImageThumbnail.svelte';
   import SearchBar from '#lib/elements/SearchBar.svelte';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import { type PersonResponseDto } from '@immich/sdk';
   import {
@@ -91,7 +92,12 @@
                     ? 'ring-2 ring-primary'
                     : ''}"
                 >
-                  <ImageThumbnail circle url={getPeopleThumbnailUrl(person)} altText={person.name} widthStyle="4rem" />
+                  <ImageThumbnail
+                    circle
+                    url={getPeopleThumbnailUrl(person)}
+                    altText={getPersonName($t, person)}
+                    widthStyle="4rem"
+                  />
                 </button>
               {/each}
             </div>

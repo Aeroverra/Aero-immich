@@ -3,6 +3,7 @@
   import { createQuery, executeMutation } from '#lib/queries/client.ts';
   import { getAllPeopleQuery, mergePeopleMutation } from '#lib/queries/person.query.ts';
   import { Route } from '#lib/route.ts';
+  import { handleMergeFailure } from '#lib/services/person.service.ts';
   import { type PersonResponseDto } from '@immich/sdk';
   import { Button, Icon, IconButton, toastManager } from '@immich/ui';
   import { mdiCallMerge, mdiMerge, mdiSwapHorizontal } from '@mdi/js';
@@ -23,8 +24,10 @@
   let { person = $bindable(), onBack, onMerge }: Props = $props();
 
   let sortFaces = $state(false);
+  // a pet and a person cannot be merged
+  const isPet = $derived(!!person.species);
   const query = createQuery(() => ({
-    ...getAllPeopleQuery({ withHidden: false, closestPersonId: sortFaces ? person.id : undefined }),
+    ...getAllPeopleQuery({ withHidden: false, isPet, closestPersonId: sortFaces ? person.id : undefined }),
     staleTime: 0,
   }));
   const people = $derived(query.data?.people ?? []);
@@ -69,6 +72,11 @@
       {
         confirm: { prompt: $t('merge_people_prompt') },
         onSuccess: (results) => {
+          handleMergeFailure($t, results);
+          if (results.every(({ id, success }) => !success || id === person.id)) {
+            return;
+          }
+
           const count = results.filter(({ success }) => success).length;
           toastManager.primary($t('merged_people_count', { values: { count } }));
           onMerge();
@@ -135,7 +143,7 @@
           <FaceThumbnail {person} border circle selectable={false} thumbnailSize={180} />
         </div>
       </div>
-      <PeopleList {people} {peopleToNotShow} {screenHeight} {onSelect} {handleSearch} />
+      <PeopleList {people} {peopleToNotShow} {isPet} {screenHeight} {onSelect} {handleSearch} />
     </section>
   </section>
 </section>

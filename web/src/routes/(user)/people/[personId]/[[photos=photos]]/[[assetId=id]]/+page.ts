@@ -3,6 +3,7 @@ import { getPersonSuggestionStatisticsQuery } from '#lib/queries/person-suggesti
 import { getPersonQuery, getPersonStatisticsQuery } from '#lib/queries/person.query.ts';
 import { authenticate } from '#lib/utils/auth.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
+import { getPersonName } from '#lib/utils/person.ts';
 import { noop } from 'lodash-es';
 import type { PageLoad } from './$types';
 
@@ -21,7 +22,7 @@ export const load = (async ({ params, url }) => {
 
   return {
     meta: {
-      title: person.name || $t('person'),
+      title: getPersonName($t, person) || $t('person'),
     },
   };
 }) satisfies PageLoad;

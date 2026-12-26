@@ -5,6 +5,7 @@
   import { getAllPeopleQuery, getPersonQuery } from '#lib/queries/person.query.ts';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
+  import { getPersonName } from '#lib/utils/person.ts';
   import type { PersonResponseDto } from '@immich/sdk';
   import { Button, Icon, Label, LoadingSpinner, Text, modalManager } from '@immich/ui';
   import { mdiClose } from '@mdi/js';
@@ -103,13 +104,13 @@
               <ImageThumbnail
                 circle
                 url={getPeopleThumbnailUrl(person)}
-                altText={person.name}
+                altText={getPersonName($t, person)}
                 widthStyle="2rem"
                 heightStyle="2rem"
               />
             {/if}
             <Text size="small" fontWeight="medium" class="truncate {person ? '' : 'ps-2'}">
-              {person ? person.name || $t('no_name') : $t('unknown')}
+              {person ? getPersonName($t, person) || $t('no_name') : $t('unknown')}
             </Text>
             <button
               type="button"

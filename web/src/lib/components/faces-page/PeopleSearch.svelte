@@ -16,7 +16,9 @@
   let timeout: NodeJS.Timeout | null = null;
 
   const search = () => {
-    searchedPeopleLocal = searchNameLocal(searchName, searchedPeople, numberPeopleToSearch);
+    const candidates =
+      isPet === undefined ? searchedPeople : searchedPeople.filter(({ species }) => !!species === isPet);
+    searchedPeopleLocal = searchNameLocal(searchName, candidates, numberPeopleToSearch);
   };
 
   const reset = () => {
@@ -37,6 +39,8 @@
     searchName: string;
     searchedPeopleLocal: PersonResponseDto[];
     type: 'searchBar' | 'input';
+    /** only find pets (true) or people (false) */
+    isPet?: boolean;
     numberPeopleToSearch?: number;
     inputClass?: string;
     showLoadingSpinner?: boolean;
@@ -50,6 +54,7 @@
 
     searchedPeopleLocal = $bindable(),
     type,
+    isPet,
     numberPeopleToSearch = maximumLengthSearchPeople,
     inputClass = 'w-full gap-2',
     showLoadingSpinner = $bindable(false),
