@@ -45,6 +45,7 @@ import {
   JobStatus,
   Permission,
   PersonPathType,
+  PetSpecies,
   QueueName,
   SharingDirection,
   SourceType,
@@ -74,7 +75,7 @@ import {
   isFacialRecognitionEnabled,
   isVideoFrameAnalysisEnabled,
 } from 'src/utils/misc.js';
-import { FaceBoundingBox, getOutputDimensions, inverseTransformFaceBoundingBox } from 'src/utils/transform.js';
+import { getBoxOverlap, getOutputDimensions, inverseTransformFaceBoundingBox } from 'src/utils/transform.js';
 
 const personKey = ({ ownerId, personGroupId }: PersonId) => `${ownerId}/${personGroupId}`;
 const shareKey = ({ personId, sharedWithId }: { personId: string; sharedWithId: string }) =>
@@ -172,7 +173,7 @@ export class PersonService extends BaseService {
       for (const face of faces) {
         const ids = await this.checkAccess({ auth, permission: Permission.PersonCreate, ids: [face.id] });
 
-        if (ids.size !== 1 || different.has(face.id)) {
+        if (ids.size !== 1 || different.has(face.id) || !(await this.canHoldFace(person, face))) {
           continue;
         }
 
@@ -183,7 +184,7 @@ export class PersonService extends BaseService {
           changeFeaturePhoto.set(personKey(face.person), face.person);
         }
 
-        await this.personRepository.reassignFace(face.id, person.personGroupId);
+        await this.reassignFace(face, person);
         changedGroupIds.add(person.personGroupId).add(data.personId);
       }
 
@@ -219,7 +220,11 @@ export class PersonService extends BaseService {
       throw new BadRequestException('This face was answered to be a different person');
     }
 
-    await this.personRepository.reassignFace(face.id, person.personGroupId);
+    if (!(await this.canHoldFace(person, face))) {
+      throw new BadRequestException('A detected pet can only be assigned to a pet');
+    }
+
+    await this.reassignFace(face, person);
     if (person.faceAssetId === null) {
       await this.createNewFeaturePhoto([person]);
     }
@@ -235,6 +240,31 @@ export class PersonService extends BaseService {
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.faces()] });
 
     return mapPerson(await this.findOrFail(auth, personGroupId));
+  }
+
+  /** A detected pet only goes to a pet, or to someone new without any face, who becomes that pet */
+  private async canHoldFace(
+    person: PersonId & { species?: PetSpecies | null },
+    face: { species?: PetSpecies | null },
+  ): Promise<boolean> {
+    if (!face.species || person.species) {
+      return true;
+    }
+
+    return !(await this.personRepository.getRandomFace(person.personGroupId));
+  }
+
+  private async reassignFace(
+    face: { id: string; species?: PetSpecies | null },
+    person: PersonId & { species?: PetSpecies | null },
+  ): Promise<void> {
+    await this.personRepository.reassignFace(face.id, person.personGroupId);
+    if (!face.species) {
+      return;
+    }
+
+    person.species ??= face.species;
+    await this.petRepository.setSpecies(person.personGroupId, person.species);
   }
 
   async getFacesById(auth: AuthDto, dto: FaceDto): Promise<AssetFaceResponseDto[]> {
@@ -490,6 +520,7 @@ export class PersonService extends BaseService {
           birthDate: person.birthDate,
           featureFaceAssetId: person.featureFaceAssetId,
           isFavorite: person.isFavorite,
+          species: person.species,
           userId: person.userId,
         });
         for (const userId of updated.userIds) {
@@ -536,10 +567,19 @@ export class PersonService extends BaseService {
   }
 
   private async updatePerson(auth: AuthDto, personGroupId: string, dto: PersonUpdateDto) {
-    const { userId: userIdOverride, name, birthDate, isHidden, featureFaceAssetId: assetId, isFavorite, color } = dto;
+    const {
+      userId: userIdOverride,
+      name,
+      birthDate,
+      isHidden,
+      featureFaceAssetId: assetId,
+      isFavorite,
+      color,
+      species,
+    } = dto;
     const targetOwnerId = userIdOverride ?? auth.user.id;
     const hasSharedProperties = hasSomeDefined([name, birthDate]);
-    const hasPersonalProperties = hasSomeDefined([isHidden, isFavorite, color, assetId]);
+    const hasPersonalProperties = hasSomeDefined([isHidden, isFavorite, color, assetId, species]);
 
     if (targetOwnerId !== auth.user.id && hasPersonalProperties) {
       throw new BadRequestException('Only name and birthDate can be updated for other users');
@@ -550,6 +590,16 @@ export class PersonService extends BaseService {
       permission: Permission.PersonUpdate,
       ids: [{ personGroupId, ownerId: targetOwnerId }],
     });
+
+    if (species) {
+      await this.petRepository.setSpecies(personGroupId, species);
+    } else if (species === null) {
+      if (await this.petRepository.hasDetected(personGroupId)) {
+        throw new BadRequestException('A pet with detected photos cannot be turned into a person');
+      }
+
+      await this.petRepository.removeSpecies(personGroupId);
+    }
 
     if (!userIdOverride && hasSharedProperties) {
       await this.personRepository.updateForWritableOwners({ userId: auth.user.id, personGroupId }, { name, birthDate });
@@ -731,7 +781,7 @@ export class PersonService extends BaseService {
         edits,
         { editedDimensions, originalDimensions },
       );
-      const matches = previewFaces.filter((face) => this.iou(face, box) > 0.5);
+      const matches = previewFaces.filter((face) => getBoxOverlap(face, box) > 0.5);
       // prefer metadata faces over machine learning duplicates
       const match = matches.find((face) => face.sourceType !== SourceType.MachineLearning) ?? matches[0];
 
@@ -789,33 +839,6 @@ export class PersonService extends BaseService {
     });
 
     return JobStatus.Success;
-  }
-
-  private iou(face: FaceBoundingBox, newFace: FaceBoundingBox): number {
-    const box1 = {
-      x1: face.boundingBoxX1 / face.imageWidth,
-      y1: face.boundingBoxY1 / face.imageHeight,
-      x2: face.boundingBoxX2 / face.imageWidth,
-      y2: face.boundingBoxY2 / face.imageHeight,
-    };
-    const box2 = {
-      x1: newFace.boundingBoxX1 / newFace.imageWidth,
-      y1: newFace.boundingBoxY1 / newFace.imageHeight,
-      x2: newFace.boundingBoxX2 / newFace.imageWidth,
-      y2: newFace.boundingBoxY2 / newFace.imageHeight,
-    };
-
-    const x1 = Math.max(box1.x1, box2.x1);
-    const y1 = Math.max(box1.y1, box2.y1);
-    const x2 = Math.min(box1.x2, box2.x2);
-    const y2 = Math.min(box1.y2, box2.y2);
-
-    const intersection = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
-    const area1 = (box1.x2 - box1.x1) * (box1.y2 - box1.y1);
-    const area2 = (box2.x2 - box2.x1) * (box2.y2 - box2.y1);
-    const union = area1 + area2 - intersection;
-
-    return intersection / union;
   }
 
   @OnJob({ name: JobName.FacialRecognitionQueueAll, queue: QueueName.FacialRecognition })
@@ -1089,12 +1112,21 @@ export class PersonService extends BaseService {
       people.filter((person) => person.personGroupId === targetId).map((person) => [person.ownerId, person]),
     );
     const merged: { ownerId: string; id: string }[] = [];
+    const getSpecies = (id: string) => people.find((person) => person.personGroupId === id)?.species;
+    const targetSpecies = targetId ? getSpecies(targetId) : undefined;
 
     if (targets.has(auth.user.id)) {
       results.set(targetId, { id: targetId, success: true });
     }
 
     for (const id of sourceIds) {
+      const isOwn = lookup.has(personKey({ ownerId: auth.user.id, personGroupId: id }));
+      if (isOwn && Boolean(getSpecies(id)) !== Boolean(targetSpecies)) {
+        // a pet and a person are never the same one, a person that is a pet has to be marked as one first
+        results.set(id, { id, success: false, error: BulkIdErrorReason.VALIDATION });
+        continue;
+      }
+
       for (const ownerId of ownerIds) {
         const isAuthUser = ownerId === auth.user.id;
         const source = lookup.get(personKey({ ownerId, personGroupId: id }));
@@ -1163,6 +1195,10 @@ export class PersonService extends BaseService {
     if (merged.length > 0) {
       // the merged people may both have been marked on one asset
       await this.personRepository.deleteDuplicateWholeAssetFaces(targetId);
+
+      if (targetSpecies) {
+        await this.petRepository.setSpecies(targetId, targetSpecies);
+      }
     }
 
     for (const { ownerId, id } of merged) {

@@ -27,7 +27,7 @@ describe(QueueService.name, () => {
     it('should update concurrency', () => {
       sut.onConfigUpdate({ newConfig: defaults, oldConfig: {} as SystemConfig });
 
-      expect(mocks.job.setConcurrency).toHaveBeenCalledTimes(24);
+      expect(mocks.job.setConcurrency).toHaveBeenCalledTimes(26);
       expect(mocks.job.setConcurrency).toHaveBeenCalledWith(QueueName.Takeout, 2);
       expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(5, QueueName.FacialRecognition, 1);
       expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(7, QueueName.DuplicateDetection, 1);
@@ -65,6 +65,16 @@ describe(QueueService.name, () => {
 
       const [jobs] = mocks.job.queueAll.mock.calls[0];
       expect(jobs.map(({ name }) => name)).not.toContain(JobName.PersonSuggestionsQueueAll);
+    });
+
+    it('should recognize new pets at night when pet recognition is enabled', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { petRecognition: { enabled: true } } });
+
+      await sut.handleNightlyJobs();
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith(
+        expect.arrayContaining([{ name: JobName.PetRecognitionQueueAll, data: { force: false } }]),
+      );
     });
 
     it('should not analyze missed videos when that nightly task is off', async () => {
@@ -110,6 +120,8 @@ describe(QueueService.name, () => {
         [QueueName.VideoFrameAnalysis]: expected,
         [QueueName.Takeout]: expected,
         [QueueName.VideoTranscription]: expected,
+        [QueueName.PetDetection]: expected,
+        [QueueName.PetRecognition]: expected,
       });
     });
   });

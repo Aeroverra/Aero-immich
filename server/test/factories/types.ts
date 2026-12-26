@@ -1,6 +1,7 @@
 import { Selectable } from 'kysely';
 import { PersonUser } from 'src/database.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
+import { PetSpecies } from 'src/enum.js';
 import { OAuthRawProfile } from 'src/repositories/oauth.repository.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
@@ -35,6 +36,7 @@ export type SharedLinkLike = Partial<Selectable<SharedLinkTable>>;
 export type UserLike = Partial<Selectable<UserTable>>;
 export type AssetFaceLike = Partial<Selectable<AssetFaceTable>>;
 export type PersonRow = Selectable<PersonTable> & {
+  species: PetSpecies | null;
   otherPeople: { sharedById: string; role: PersonUserRole; name: string; birthDate: string | null }[];
   sharedBy: PersonUser[];
   sharedWith: PersonUser[];

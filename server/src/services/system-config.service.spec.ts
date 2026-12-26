@@ -55,6 +55,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     [QueueName.Editor]: { concurrency: 2 },
     [QueueName.VideoFrameAnalysis]: { concurrency: 1 },
     [QueueName.VideoTranscription]: { concurrency: 1 },
+    [QueueName.PetDetection]: { concurrency: 2 },
   },
   backup: {
     database: {
@@ -184,6 +185,14 @@ const updatedConfig = Object.freeze<SystemConfig>({
       maxFrames: 30,
       detectFaces: true,
       createPeople: false,
+    },
+    petRecognition: {
+      enabled: false,
+      detectionModelName: 'rf-detr-nano',
+      minScore: 0.5,
+      modelName: 'pet-recognition-base',
+      maxDistance: 0.45,
+      minFaces: 3,
     },
     videoTranscription: {
       enabled: false,

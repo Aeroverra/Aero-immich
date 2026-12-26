@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { MachineLearningConfig } from 'src/dtos/config.dto.js';
+import { PetSpecies } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 
 /** the longest a long machine learning request may take */
@@ -59,6 +60,7 @@ export enum ModelTask {
   SEARCH = 'clip',
   OCR = 'ocr',
   SPEECH_TO_TEXT = 'speech-to-text',
+  PET_RECOGNITION = 'pet-recognition',
 }
 
 export enum ModelType {
@@ -200,6 +202,25 @@ export type Transcription = {
 
 export type TranscriptionResponse = { [ModelTask.SPEECH_TO_TEXT]: Transcription };
 
+export type PetRecognitionOptions = ModelOptions & { detectionModelName: string; minScore: number };
+
+export type PetRecognitionRequest = {
+  [ModelTask.PET_RECOGNITION]: {
+    [ModelType.DETECTION]: ModelOptions & { options: { minScore: number } };
+    [ModelType.RECOGNITION]: ModelOptions;
+  };
+};
+
+/** A dog or cat, boxed as the whole animal */
+export interface DetectedPet {
+  boundingBox: BoundingBox;
+  embedding: string;
+  score: number;
+  species: PetSpecies;
+}
+
+export type PetRecognitionResponse = { [ModelTask.PET_RECOGNITION]: DetectedPet[] } & VisualResponse;
+
 export type ImageAnalysisRequest = Partial<ClipVisualRequest & FacialRecognitionRequest>;
 export type ImageAnalysisResponse = Partial<
   { [ModelTask.SEARCH]: string } & { [ModelTask.FACIAL_RECOGNITION]: Face[] | FacesWithCandidates }
@@ -213,6 +234,7 @@ export type MachineLearningRequest =
   | FaceAttributesRequest
   | OcrRequest
   | TranscriptionRequest
+  | PetRecognitionRequest
   | ImageAnalysisRequest;
 export type TextEncodingOptions = ModelOptions & { language?: string };
 
@@ -402,6 +424,17 @@ export class MachineLearningRepository {
       faces: response[ModelTask.FACE_ATTRIBUTES],
       quality: response[ModelTask.IMAGE_QUALITY],
     };
+  }
+
+  async detectPets(imagePath: string, { detectionModelName, minScore, modelName }: PetRecognitionOptions) {
+    const request = {
+      [ModelTask.PET_RECOGNITION]: {
+        [ModelType.DETECTION]: { modelName: detectionModelName, options: { minScore } },
+        [ModelType.RECOGNITION]: { modelName },
+      },
+    };
+    const { imageHeight, imageWidth, ...response } = await this.predict<PetRecognitionResponse>({ imagePath }, request);
+    return { imageHeight, imageWidth, pets: response[ModelTask.PET_RECOGNITION] };
   }
 
   async encodeImage(imagePath: string, { modelName }: MachineLearningConfig['clip']) {

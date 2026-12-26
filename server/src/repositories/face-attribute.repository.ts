@@ -7,7 +7,7 @@ import { AssetFileType, AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import type { AssetFaceAttributeTable } from 'src/schema/tables/asset-face-attribute.table.js';
 import type { AssetQualityTable } from 'src/schema/tables/asset-quality.table.js';
-import { anyUuid, withFilePath } from 'src/utils/database.js';
+import { anyUuid, isPetFace, withFilePath } from 'src/utils/database.js';
 
 export type FaceAttributeStreamOptions = {
   /** include assets that already have results */
@@ -45,6 +45,7 @@ export class FaceAttributeRepository {
             // faces found in other video frames are not visible in the preview these attributes are measured on
             .where('asset_face.frameTimestamp', 'is', null)
             .where('asset_face.isWholeAsset', '=', false)
+            .where((eb) => eb.not(isPetFace(eb)))
             .orderBy('asset_face.id'),
         ).as('faces'),
       ])
@@ -86,6 +87,7 @@ export class FaceAttributeRepository {
                 .where('asset_face.deletedAt', 'is', null)
                 .where('asset_face.frameTimestamp', 'is', null)
                 .where('asset_face.isWholeAsset', '=', false)
+                .where((eb) => eb.not(isPetFace(eb)))
                 .where('asset_face_attribute.faceId', 'is', null),
             ),
           ]),

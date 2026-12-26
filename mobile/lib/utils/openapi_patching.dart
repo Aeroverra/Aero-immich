@@ -96,6 +96,7 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'faceAttributes': AdminConfigJobSettingsDto(concurrency: 2).toJson(),
     'videoFrameAnalysis': AdminConfigJobSettingsDto(concurrency: 1).toJson(),
     'videoTranscription': AdminConfigJobSettingsDto(concurrency: 1).toJson(),
+    'petDetection': AdminConfigJobSettingsDto(concurrency: 2).toJson(),
   },
   'AdminConfigMachineLearningDto': {
     'faceAttributes': AdminConfigFaceAttributesDto(enabled: false, modelName: 'face_landmarker').toJson(),
@@ -124,6 +125,14 @@ final Map<String, Map<String, Object?>> openApiPatches = {
       language: '',
       modelName: 'large-v3-turbo',
     ).toJson(),
+    'petRecognition': AdminConfigPetRecognitionDto(
+      detectionModelName: 'rf-detr-nano',
+      enabled: false,
+      maxDistance: 0.45,
+      minFaces: 3,
+      minScore: 0.5,
+      modelName: 'pet-recognition-base',
+    ).toJson(),
   },
   'UserConfigMachineLearningDto': {
     'faceAttributes': UserConfigFaceAttributesDto(enabled: false).toJson(),
@@ -136,6 +145,8 @@ final Map<String, Map<String, Object?>> openApiPatches = {
     'videoFrameAnalysis': _emptyQueue,
     'takeout': _emptyQueue,
     'videoTranscription': _emptyQueue,
+    'petDetection': _emptyQueue,
+    'petRecognition': _emptyQueue,
   },
   'WorkflowResponseDto': {'logging': false},
   'AdminConfigDto': {

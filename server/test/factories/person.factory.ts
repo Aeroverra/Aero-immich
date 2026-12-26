@@ -18,6 +18,7 @@ export class PersonFactory {
       isFavorite: false,
       isHidden: false,
       name: 'person',
+      species: null,
       otherPeople: [],
       sharedBy: [],
       sharedWith: [],

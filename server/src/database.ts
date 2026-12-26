@@ -9,6 +9,7 @@ import {
   ChecksumAlgorithm,
   MemoryType,
   Permission,
+  PetSpecies,
   SharedLinkType,
   SourceType,
   StackSource,
@@ -314,6 +315,8 @@ export type Person = {
   faceAssetId: string | null;
   isHidden: boolean;
   thumbnailPath: string;
+  /** set when the person is a pet */
+  species?: PetSpecies | null;
   otherPeople: { sharedById: string; name: string; birthDate: string | null; role: PersonUserRole }[];
   sharedBy: PersonUser[];
   sharedWith: PersonUser[];
@@ -334,6 +337,8 @@ export type AssetFace = {
   personGroupId: string | null;
   sourceType: SourceType;
   person?: ShallowDehydrateObject<Person> | null;
+  /** set for a detected pet */
+  species?: PetSpecies | null;
   updatedAt: Date;
   updateId: string;
   isVisible: boolean;

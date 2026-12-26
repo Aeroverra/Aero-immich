@@ -33,6 +33,13 @@ from
 where
   "asset_face"."assetId" = "asset"."id"
   and "asset_face"."sourceType" = $2
+  and not exists (
+    select
+    from
+      "pet_search"
+    where
+      "pet_search"."faceId" = "asset_face"."id"
+  )
   and "user"."clusterGroupId" = $3
 
 -- PersonRepository.unassignPersonFaces
@@ -145,6 +152,13 @@ where
   and "user"."clusterGroupId" = $2
   and "asset_face"."deletedAt" is null
   and "asset_face"."isVisible" is true
+  and not exists (
+    select
+    from
+      "pet_search"
+    where
+      "pet_search"."faceId" = "asset_face"."id"
+  )
 
 -- PersonRepository.forBirthdayMemories
 select
@@ -286,7 +300,15 @@ with
   "people" as (
     select
       "person".*,
-      "faces"."faceCount"
+      "faces"."faceCount",
+      (
+        select
+          "person_group_pet"."species"
+        from
+          "person_group_pet"
+        where
+          "person_group_pet"."personGroupId" = "person"."personGroupId"
+      ) as "species"
     from
       "person"
       inner join "faces" on "faces"."personGroupId" = "person"."personGroupId"
@@ -503,7 +525,15 @@ with
   "people" as (
     select
       "person".*,
-      "faces"."faceCount"
+      "faces"."faceCount",
+      (
+        select
+          "person_group_pet"."species"
+        from
+          "person_group_pet"
+        where
+          "person_group_pet"."personGroupId" = "person"."personGroupId"
+      ) as "species"
     from
       "person"
       inner join "faces" on "faces"."personGroupId" = "person"."personGroupId"
@@ -552,15 +582,32 @@ with
           "closest"."ownerId" = $12
           and "closest"."personGroupId" = $13
       ),
+      (
+        select
+          "pet_search"."embedding"
+        from
+          "pet_search"
+        where
+          "pet_search"."faceId" = "people"."faceAssetId"
+      ) <=> (
+        select
+          "pet_search"."embedding"
+        from
+          "pet_search"
+          inner join "person" as "closest" on "closest"."faceAssetId" = "pet_search"."faceId"
+        where
+          "closest"."ownerId" = $14
+          and "closest"."personGroupId" = $15
+      ),
       "people"."name" = '',
       "people"."faceCount" desc,
       "people"."name",
       "people"."createdAt",
       "people"."personGroupId"
     limit
-      $14
+      $16
     offset
-      $15
+      $17
   )
 select
   "counts"."total",
@@ -586,7 +633,7 @@ select
                   "person" as "other"
                   inner join "person_user" on "person_user"."personGroupId" = "other"."personGroupId"
                   and "person_user"."sharedById" = "other"."ownerId"
-                  and "person_user"."sharedWithId" = $16
+                  and "person_user"."sharedWithId" = $18
                 where
                   "other"."personGroupId" = "person"."personGroupId"
               ) as agg
@@ -610,7 +657,7 @@ select
                   and "user"."deletedAt" is null
                 where
                   "person_user"."personGroupId" = "person"."personGroupId"
-                  and "person_user"."sharedWithId" = $17
+                  and "person_user"."sharedWithId" = $19
                 order by
                   "user"."name"
               ) as agg
@@ -634,7 +681,7 @@ select
                   and "user"."deletedAt" is null
                 where
                   "person_user"."personGroupId" = "person"."personGroupId"
-                  and "person_user"."sharedById" = $18
+                  and "person_user"."sharedById" = $20
                 order by
                   "user"."name"
               ) as agg
@@ -649,7 +696,7 @@ from
       count(*) as "total",
       count(*) filter (
         where
-          "people"."isHidden" = $19
+          "people"."isHidden" = $21
       ) as "hidden"
     from
       "people"
@@ -685,6 +732,14 @@ select
           "person".*,
           (
             select
+              "person_group_pet"."species"
+            from
+              "person_group_pet"
+            where
+              "person_group_pet"."personGroupId" = "person"."personGroupId"
+          ) as "species",
+          (
+            select
               coalesce(json_agg(agg), '[]')
             from
               (
@@ -756,7 +811,15 @@ select
           "person"."personGroupId" = "asset_face"."personGroupId"
           and "person"."ownerId" = $4
       ) as obj
-  ) as "person"
+  ) as "person",
+  (
+    select
+      "pet_search"."species"
+    from
+      "pet_search"
+    where
+      "pet_search"."faceId" = "asset_face"."id"
+  ) as "species"
 from
   "asset_face"
 where
@@ -778,6 +841,14 @@ select
           "person".*,
           (
             select
+              "person_group_pet"."species"
+            from
+              "person_group_pet"
+            where
+              "person_group_pet"."personGroupId" = "person"."personGroupId"
+          ) as "species",
+          (
+            select
               coalesce(json_agg(agg), '[]')
             from
               (
@@ -849,7 +920,15 @@ select
           "person"."personGroupId" = "asset_face"."personGroupId"
           and "person"."ownerId" = $4
       ) as obj
-  ) as "person"
+  ) as "person",
+  (
+    select
+      "pet_search"."species"
+    from
+      "pet_search"
+    where
+      "pet_search"."faceId" = "asset_face"."id"
+  ) as "species"
 from
   "asset_face"
 where
@@ -998,6 +1077,14 @@ where
 -- PersonRepository.getByGroupId
 select
   "person".*,
+  (
+    select
+      "person_group_pet"."species"
+    from
+      "person_group_pet"
+    where
+      "person_group_pet"."personGroupId" = "person"."personGroupId"
+  ) as "species",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -1218,6 +1305,14 @@ where
 -- PersonRepository.getByName
 select
   "person".*,
+  (
+    select
+      "person_group_pet"."species"
+    from
+      "person_group_pet"
+    where
+      "person_group_pet"."personGroupId" = "person"."personGroupId"
+  ) as "species",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -1534,6 +1629,14 @@ select
           "person".*,
           (
             select
+              "person_group_pet"."species"
+            from
+              "person_group_pet"
+            where
+              "person_group_pet"."personGroupId" = "person"."personGroupId"
+          ) as "species",
+          (
+            select
               coalesce(json_agg(agg), '[]')
             from
               (
@@ -1605,7 +1708,15 @@ select
           "person"."personGroupId" = "asset_face"."personGroupId"
           and "person"."ownerId" = $4
       ) as obj
-  ) as "person"
+  ) as "person",
+  (
+    select
+      "pet_search"."species"
+    from
+      "pet_search"
+    where
+      "pet_search"."faceId" = "asset_face"."id"
+  ) as "species"
 from
   "asset_face"
 where
@@ -2050,7 +2161,15 @@ order by
 
 -- PersonRepository.getForMergePerson
 select
-  "person".*
+  "person".*,
+  (
+    select
+      "person_group_pet"."species"
+    from
+      "person_group_pet"
+    where
+      "person_group_pet"."personGroupId" = "person"."personGroupId"
+  ) as "species"
 from
   "person"
 where

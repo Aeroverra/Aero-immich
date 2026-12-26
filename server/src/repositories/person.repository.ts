@@ -27,11 +27,13 @@ import {
   dummy,
   dummyViewFilter,
   inSharedAlbum,
+  isPetFace,
   isViewUnrestricted,
   removeUndefinedKeys,
   viewAssetPredicate,
   withEdits,
   withFilePath,
+  withPersonSpecies,
   withVideoStream,
   type PrivateScope,
 } from 'src/utils/database.js';
@@ -43,6 +45,7 @@ export interface PersonFilterOptions {
   sharedWithId?: string;
   isFavorite?: boolean;
   isHidden?: boolean;
+  isPet?: boolean;
   name?: string;
 }
 
@@ -219,11 +222,19 @@ const withPerson = ({ viewingUserId }: WithPersonOptions) => {
       eb
         .selectFrom('person')
         .selectAll('person')
+        .select(withPersonSpecies)
         .select(withSharing(viewingUserId))
         .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
         .where('person.ownerId', '=', viewingUserId),
     ).as('person');
 };
+
+const withFaceSpecies = (eb: ExpressionBuilder<DB, 'asset_face'>) =>
+  eb
+    .selectFrom('pet_search')
+    .select('pet_search.species')
+    .whereRef('pet_search.faceId', '=', 'asset_face.id')
+    .as('species');
 
 const withFaceSearch = (eb: ExpressionBuilder<DB, 'asset_face'>) => {
   return jsonObjectFrom(
@@ -268,6 +279,7 @@ export class PersonRepository {
         .where('person.personGroupId', '=', oldPersonGroupId)
         .where('person.ownerId', '=', ownerId)
         .returningAll()
+        .returning(withPersonSpecies)
         .executeTakeFirstOrThrow();
     });
   }
@@ -280,6 +292,7 @@ export class PersonRepository {
       .from('asset')
       .whereRef('asset_face.assetId', '=', 'asset.id')
       .where('asset_face.sourceType', '=', sourceType)
+      .where((eb) => eb.not(isPetFace(eb)))
       .$if(!!clusterGroupId, (qb) =>
         qb.innerJoin('user', 'user.id', 'asset.ownerId').where('user.clusterGroupId', '=', clusterGroupId!),
       )
@@ -413,8 +426,13 @@ export class PersonRepository {
     return Number(result.numDeletedRows);
   }
 
+  /** Detected pets are not faces of people and stay, see `PetRepository.deleteDetected` */
   async deleteFaces({ sourceType }: DeleteFacesOptions): Promise<void> {
-    await this.db.deleteFrom('asset_face').where('asset_face.sourceType', '=', sourceType).execute();
+    await this.db
+      .deleteFrom('asset_face')
+      .where('asset_face.sourceType', '=', sourceType)
+      .where((eb) => eb.not(isPetFace(eb)))
+      .execute();
   }
 
   @GenerateSql({
@@ -437,6 +455,7 @@ export class PersonRepository {
       )
       .where('asset_face.deletedAt', 'is', null)
       .where('asset_face.isVisible', 'is', true)
+      .where((eb) => eb.not(isPetFace(eb)))
       .stream();
   }
 
@@ -555,6 +574,7 @@ export class PersonRepository {
           .innerJoin('faces', 'faces.personGroupId', 'person.personGroupId')
           .selectAll('person')
           .select('faces.faceCount')
+          .select(withPersonSpecies)
           .where('person.ownerId', '=', userId)
           .where((eb) => eb.or([eb('person.name', '!=', ''), eb('faces.faceCount', '>=', minimumFaces(userId))]))
           .$if(!!options.sharedById || !!options.sharedWithId, (qb) =>
@@ -575,6 +595,16 @@ export class PersonRepository {
           )
           .$if(options.isFavorite !== undefined, (qb) => qb.where('person.isFavorite', '=', options.isFavorite!))
           .$if(options.isHidden !== undefined, (qb) => qb.where('person.isHidden', '=', options.isHidden!))
+          .$if(options.isPet !== undefined, (qb) =>
+            qb.where((eb) => {
+              const isPet = eb.exists(
+                eb
+                  .selectFrom('person_group_pet')
+                  .whereRef('person_group_pet.personGroupId', '=', 'person.personGroupId'),
+              );
+              return options.isPet ? isPet : eb.not(isPet);
+            }),
+          )
           .$if(options.name !== undefined, (qb) =>
             qb.where(sql<SqlBool>`f_unaccent("person"."name") %> ${unaccentWithThreshold(options.name!)}`),
           ),
@@ -587,19 +617,34 @@ export class PersonRepository {
           .orderBy('people.isHidden', 'asc')
           .orderBy('people.isFavorite', 'desc')
           .$if(!!options.closestPersonId || !!options.closestFaceAssetId, (qb) =>
-            qb.orderBy((eb) => {
-              const embedding = eb.selectFrom('face_search').select('face_search.embedding');
-              return eb(
-                embedding.whereRef('face_search.faceId', '=', 'people.faceAssetId'),
-                '<=>',
-                options.closestPersonId
-                  ? embedding
-                      .innerJoin('person as closest', 'closest.faceAssetId', 'face_search.faceId')
-                      .where('closest.ownerId', '=', userId)
-                      .where('closest.personGroupId', '=', options.closestPersonId)
-                  : embedding.where('face_search.faceId', '=', options.closestFaceAssetId!),
-              );
-            }),
+            qb
+              .orderBy((eb) => {
+                const embedding = eb.selectFrom('face_search').select('face_search.embedding');
+                return eb(
+                  embedding.whereRef('face_search.faceId', '=', 'people.faceAssetId'),
+                  '<=>',
+                  options.closestPersonId
+                    ? embedding
+                        .innerJoin('person as closest', 'closest.faceAssetId', 'face_search.faceId')
+                        .where('closest.ownerId', '=', userId)
+                        .where('closest.personGroupId', '=', options.closestPersonId)
+                    : embedding.where('face_search.faceId', '=', options.closestFaceAssetId!),
+                );
+              })
+              // null unless both are detected pets, which have no face embedding
+              .orderBy((eb) => {
+                const embedding = eb.selectFrom('pet_search').select('pet_search.embedding');
+                return eb(
+                  embedding.whereRef('pet_search.faceId', '=', 'people.faceAssetId'),
+                  '<=>',
+                  options.closestPersonId
+                    ? embedding
+                        .innerJoin('person as closest', 'closest.faceAssetId', 'pet_search.faceId')
+                        .where('closest.ownerId', '=', userId)
+                        .where('closest.personGroupId', '=', options.closestPersonId)
+                    : embedding.where('pet_search.faceId', '=', options.closestFaceAssetId!),
+                );
+              }),
           )
           .orderBy((eb) => eb('people.name', '=', sql.lit('')))
           .orderBy('people.faceCount', 'desc')
@@ -648,6 +693,7 @@ export class PersonRepository {
       .selectFrom('asset_face')
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
+      .select(withFaceSpecies)
       .where('asset_face.assetId', '=', assetId)
       .where('asset_face.deletedAt', 'is', null)
       .$if(isVisible !== undefined, (qb) => qb.where('asset_face.isVisible', '=', isVisible!))
@@ -662,6 +708,7 @@ export class PersonRepository {
       .selectFrom('asset_face')
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
+      .select(withFaceSpecies)
       .where('asset_face.id', '=', id)
       .where('asset_face.deletedAt', 'is', null)
       .executeTakeFirstOrThrow();
@@ -734,6 +781,7 @@ export class PersonRepository {
     return this.db
       .selectFrom('person')
       .selectAll('person')
+      .select(withPersonSpecies)
       .select(withSharing(ownerId))
       .where('person.personGroupId', '=', personGroupId)
       .where('person.ownerId', '=', ownerId)
@@ -804,6 +852,7 @@ export class PersonRepository {
     return this.db
       .selectFrom('person')
       .selectAll('person')
+      .select(withPersonSpecies)
       .select(withSharing(userId))
       .where('person.ownerId', '=', userId)
       .where(sql<SqlBool>`f_unaccent("person"."name") %> ${unaccentWithThreshold(personName)}`)
@@ -861,6 +910,7 @@ export class PersonRepository {
       .insertInto('person')
       .values(person)
       .returningAll()
+      .returning(withPersonSpecies)
       .returning(withSharing(person.ownerId))
       .executeTakeFirstOrThrow();
   }
@@ -950,6 +1000,17 @@ export class PersonRepository {
       }>`(select unnest(${`{${oldIds}}`}::uuid[]) as "oldId", unnest(${`{${newIds}}`}::uuid[]) as "newId")`.as(
         'mapping',
       );
+
+      await trx
+        .insertInto('person_group_pet')
+        .columns(['personGroupId', 'species'])
+        .expression((eb) =>
+          eb
+            .selectFrom('person_group_pet')
+            .innerJoin(remapped, 'mapping.oldId', 'person_group_pet.personGroupId')
+            .select(['mapping.newId', 'person_group_pet.species']),
+        )
+        .execute();
 
       await trx
         .updateTable('person')
@@ -1058,6 +1119,7 @@ export class PersonRepository {
       .where('person.ownerId', '=', person.ownerId)
       .where('person.personGroupId', '=', person.personGroupId)
       .returningAll()
+      .returning(withPersonSpecies)
       .returning(withSharing(person.ownerId))
       .executeTakeFirstOrThrow();
   }
@@ -1129,6 +1191,7 @@ export class PersonRepository {
       .selectFrom('asset_face')
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
+      .select(withFaceSpecies)
       .where('asset_face.assetId', 'in', assetIds)
       .where('asset_face.personGroupId', 'in', personGroupIds)
       .where('asset_face.deletedAt', 'is', null)
@@ -1430,6 +1493,7 @@ export class PersonRepository {
     return this.db
       .selectFrom('person')
       .selectAll('person')
+      .select(withPersonSpecies)
       .where('person.personGroupId', 'in', personGroupIds)
       .execute();
   }

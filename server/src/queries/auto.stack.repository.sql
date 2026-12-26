@@ -118,6 +118,13 @@ select
           and "asset_face"."deletedAt" is null
           and "asset_face"."isVisible" is true
           and "asset_face"."isWholeAsset" = $1
+          and not exists (
+            select
+            from
+              "pet_search"
+            where
+              "pet_search"."faceId" = "asset_face"."id"
+          )
       ) as agg
   ) as "faces"
 from

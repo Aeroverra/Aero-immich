@@ -450,6 +450,18 @@ export function withSmartSearch<O>(qb: SelectQueryBuilder<DB, 'asset', O>) {
     .select((eb) => jsonObjectFrom(eb.table('smart_search')).as('smartSearch'));
 }
 
+/** whether a face is a detected pet: those are kept apart from the faces of people */
+export const isPetFace = (eb: ExpressionBuilder<DB, any>) =>
+  eb.exists(eb.selectFrom('pet_search').whereRef('pet_search.faceId', '=', 'asset_face.id'));
+
+/** the species of a person that is a pet, null for people */
+export const withPersonSpecies = (eb: ExpressionBuilder<DB, any>) =>
+  eb
+    .selectFrom('person_group_pet')
+    .select('person_group_pet.species')
+    .whereRef('person_group_pet.personGroupId', '=', 'person.personGroupId')
+    .as('species');
+
 export function withFaces(eb: ExpressionBuilder<DB, 'asset'>, withHidden?: boolean, withDeletedFace?: boolean) {
   return jsonArrayFrom(
     eb
@@ -497,6 +509,7 @@ export function withFacesAndPeople({ viewingUserId, withHidden, withDeletedFace 
             eb
               .selectFrom('person')
               .selectAll('person')
+              .select(withPersonSpecies)
               .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
               .$if(!viewingUserId, (qb) => qb.whereRef('person.ownerId', '=', 'asset.ownerId'))
               .$if(!!viewingUserId, (qb) => qb.where('person.ownerId', '=', viewingUserId!))
@@ -536,17 +549,19 @@ const visibleAssetFaces = (eb: ExpressionBuilder<DB, 'asset'>) =>
 
 /**
 Keeps the assets where [personGroupIds] are the only ones (only = true), or where someone else is
-there too (only = false). Faces without a person count as someone else.
+there too (only = false). Faces without a person count as someone else, detected pets do not.
 */
 export function withOnlyPeople<O>(qb: SelectQueryBuilder<DB, 'asset', O>, personGroupIds: string[], only: boolean) {
   return qb.where((eb) => {
     const someoneElse = eb.exists(
-      visibleAssetFaces(eb).where((eb) =>
-        eb.or([
-          eb('asset_face.personGroupId', 'is', null),
-          eb.not(eb('asset_face.personGroupId', '=', anyUuid(personGroupIds))),
-        ]),
-      ),
+      visibleAssetFaces(eb)
+        .where((eb) =>
+          eb.or([
+            eb('asset_face.personGroupId', 'is', null),
+            eb.not(eb('asset_face.personGroupId', '=', anyUuid(personGroupIds))),
+          ]),
+        )
+        .where((eb) => eb.not(isPetFace(eb))),
     );
     return only ? eb.not(someoneElse) : someoneElse;
   });
@@ -576,18 +591,20 @@ function namedFaces(eb: ExpressionBuilder<DB, 'asset'>, viewingUserId?: string) 
 
 /**
 Visible faces nobody has put a name to: no person, or a person without a name. A hidden person
-was set aside on purpose, so its faces do not count.
+was set aside on purpose, so its faces do not count, and neither do detected pets.
 */
 function unnamedFaces(eb: ExpressionBuilder<DB, 'asset'>, viewingUserId?: string) {
-  return visibleAssetFaces(eb).where((eb) =>
-    eb.not(
-      eb.exists(
-        faceOwnPerson(eb, viewingUserId).where((eb) =>
-          eb.or([eb('person.name', '!=', ''), eb('person.isHidden', '=', true)]),
+  return visibleAssetFaces(eb)
+    .where((eb) => eb.not(isPetFace(eb)))
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          faceOwnPerson(eb, viewingUserId).where((eb) =>
+            eb.or([eb('person.name', '!=', ''), eb('person.isHidden', '=', true)]),
+          ),
         ),
       ),
-    ),
-  );
+    );
 }
 
 export function inSharedAlbum(userId: string, assetId: 'asset.id' | 'asset_face.assetId') {

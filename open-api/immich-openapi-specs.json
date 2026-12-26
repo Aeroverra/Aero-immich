@@ -10851,6 +10851,15 @@
             }
           },
           {
+            "description": "Filter by pets (true) or people (false)",
+            "in": "query",
+            "name": "isPet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Filter by person name",
             "in": "query",
             "name": "name",
@@ -24301,6 +24310,9 @@
           "ocr": {
             "$ref": "#/components/schemas/AdminConfigJobSettingsDto"
           },
+          "petDetection": {
+            "$ref": "#/components/schemas/AdminConfigJobSettingsDto"
+          },
           "search": {
             "$ref": "#/components/schemas/AdminConfigJobSettingsDto"
           },
@@ -24337,6 +24349,7 @@
           "migration",
           "notifications",
           "ocr",
+          "petDetection",
           "search",
           "sidecar",
           "smartSearch",
@@ -24476,6 +24489,9 @@
           "personSuggestions": {
             "$ref": "#/components/schemas/AdminConfigPersonSuggestionsDto"
           },
+          "petRecognition": {
+            "$ref": "#/components/schemas/AdminConfigPetRecognitionDto"
+          },
           "urls": {
             "description": "ML service URLs",
             "items": {
@@ -24501,6 +24517,7 @@
           "facialRecognition",
           "ocr",
           "personSuggestions",
+          "petRecognition",
           "urls",
           "videoFrameAnalysis",
           "videoTranscription"
@@ -24848,6 +24865,51 @@
         "required": [
           "enabled",
           "minScore"
+        ],
+        "type": "object"
+      },
+      "AdminConfigPetRecognitionDto": {
+        "properties": {
+          "detectionModelName": {
+            "description": "Name of the model that finds the pets",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Enabled",
+            "type": "boolean"
+          },
+          "maxDistance": {
+            "description": "Maximum distance threshold for pet recognition",
+            "format": "double",
+            "maximum": 2,
+            "minimum": 0.1,
+            "type": "number"
+          },
+          "minFaces": {
+            "description": "Minimum number of detected pets required for recognition",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minScore": {
+            "description": "Minimum confidence score for pet detection",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0.1,
+            "type": "number"
+          },
+          "modelName": {
+            "description": "Name of the model that tells pets apart",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detectionModelName",
+          "enabled",
+          "maxDistance",
+          "minFaces",
+          "minScore",
+          "modelName"
         ],
         "type": "object"
       },
@@ -26317,6 +26379,10 @@
           },
           "sourceType": {
             "$ref": "#/components/schemas/SourceType"
+          },
+          "species": {
+            "$ref": "#/components/schemas/PetSpecies",
+            "description": "Species of a detected pet, absent for the face of a person"
           }
         },
         "required": [
@@ -26491,6 +26557,7 @@
         "enum": [
           "refresh-faces",
           "refresh-metadata",
+          "refresh-pets",
           "regenerate-thumbnail",
           "transcode-video",
           "transcribe-video"
@@ -29055,6 +29122,8 @@
           "AssetDeleteCheck",
           "AssetDetectFacesQueueAll",
           "AssetDetectFaces",
+          "AssetDetectPetsQueueAll",
+          "AssetDetectPets",
           "AssetDetectFaceAttributesQueueAll",
           "AssetDetectFaceAttributes",
           "AssetDetectDuplicatesQueueAll",
@@ -29077,6 +29146,8 @@
           "DatabaseBackup",
           "FacialRecognitionQueueAll",
           "FacialRecognition",
+          "PetRecognitionQueueAll",
+          "PetRecognition",
           "FileDelete",
           "FileMigrationQueueAll",
           "LibraryDeleteCheck",
@@ -31921,6 +31992,17 @@
               }
             ]
           },
+          "species": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PetSpecies"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Marks the person as a pet of this species, null as not a pet (refused while it has detected pets)"
+          },
           "userId": {
             "description": "Restrict the update to the person record of this User ID",
             "format": "uuid",
@@ -32465,6 +32547,10 @@
             },
             "type": "array"
           },
+          "species": {
+            "$ref": "#/components/schemas/PetSpecies",
+            "description": "Species of a pet, absent for people"
+          },
           "thumbnailPath": {
             "description": "Thumbnail path",
             "type": [
@@ -32838,6 +32924,17 @@
               }
             ]
           },
+          "species": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PetSpecies"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Marks the person as a pet of this species, null as not a pet (refused while it has detected pets)"
+          },
           "userId": {
             "description": "Restrict the update to the person record of this User ID",
             "format": "uuid",
@@ -32939,6 +33036,14 @@
           "type": "object"
         },
         "type": "array"
+      },
+      "PetSpecies": {
+        "description": "Species of a pet",
+        "enum": [
+          "dog",
+          "cat"
+        ],
+        "type": "string"
       },
       "PinCodeChangeDto": {
         "properties": {
@@ -33543,7 +33648,9 @@
           "editor",
           "videoFrameAnalysis",
           "takeout",
-          "videoTranscription"
+          "videoTranscription",
+          "petDetection",
+          "petRecognition"
         ],
         "type": "string"
       },
@@ -33717,6 +33824,12 @@
           "ocr": {
             "$ref": "#/components/schemas/QueueResponseLegacyDto"
           },
+          "petDetection": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "petRecognition": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
           "search": {
             "$ref": "#/components/schemas/QueueResponseLegacyDto"
           },
@@ -33763,6 +33876,8 @@
           "migration",
           "notifications",
           "ocr",
+          "petDetection",
+          "petRecognition",
           "search",
           "sidecar",
           "smartSearch",
@@ -35617,6 +35732,10 @@
           },
           "passwordLogin": {
             "description": "Whether password login is enabled",
+            "type": "boolean"
+          },
+          "petRecognition": {
+            "description": "Whether dogs and cats are detected and recognized. Absent on servers without it.",
             "type": "boolean"
           },
           "realtimeTranscoding": {

@@ -278,7 +278,15 @@ select
           "asset_face"
           left join lateral (
             select
-              "person".*
+              "person".*,
+              (
+                select
+                  "person_group_pet"."species"
+                from
+                  "person_group_pet"
+                where
+                  "person_group_pet"."personGroupId" = "person"."personGroupId"
+              ) as "species"
             from
               "person"
             where

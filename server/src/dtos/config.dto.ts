@@ -261,6 +261,7 @@ const AdminConfigSchemaWithVisibility = z
         integrityCheck: AdminConfigJobSettingsSchema,
         videoFrameAnalysis: AdminConfigJobSettingsSchema,
         videoTranscription: AdminConfigJobSettingsSchema,
+        petDetection: AdminConfigJobSettingsSchema,
       })
       .meta({ id: 'AdminConfigJobDto' }),
     logging: z
@@ -430,6 +431,27 @@ const AdminConfigSchemaWithVisibility = z
             computeType: TranscriptionComputeTypeSchema,
           })
           .meta({ id: 'AdminConfigVideoTranscriptionDto' }),
+        // admin only: clients learn whether pets are recognized from the petRecognition server feature
+        petRecognition: z
+          .object({
+            enabled: configBool.describe('Enabled'),
+            detectionModelName: z.string().describe('Name of the model that finds the pets'),
+            minScore: z
+              .number()
+              .min(0.1)
+              .max(1)
+              .describe('Minimum confidence score for pet detection')
+              .meta({ format: 'double' }),
+            modelName: z.string().describe('Name of the model that tells pets apart'),
+            maxDistance: z
+              .number()
+              .min(0.1)
+              .max(2)
+              .describe('Maximum distance threshold for pet recognition')
+              .meta({ format: 'double' }),
+            minFaces: z.int().min(1).describe('Minimum number of detected pets required for recognition'),
+          })
+          .meta({ id: 'AdminConfigPetRecognitionDto' }),
       })
       .meta({ id: 'AdminConfigMachineLearningDto' }),
     map: z
@@ -911,6 +933,7 @@ export const defaults = Object.freeze<SystemConfig>({
     integrityCheck: { concurrency: 1 },
     videoFrameAnalysis: { concurrency: 1 },
     videoTranscription: { concurrency: 1 },
+    petDetection: { concurrency: 2 },
   },
   logging: {
     enabled: true,
@@ -983,6 +1006,14 @@ export const defaults = Object.freeze<SystemConfig>({
       modelName: 'large-v3-turbo',
       language: '',
       computeType: TranscriptionComputeType.Auto,
+    },
+    petRecognition: {
+      enabled: false,
+      detectionModelName: 'rf-detr-nano',
+      minScore: 0.5,
+      modelName: 'pet-recognition-base',
+      maxDistance: 0.45,
+      minFaces: 3,
     },
   },
   map: {

@@ -100,6 +100,7 @@ export class DatabaseService extends BaseService {
           VectorIndex.Clip,
           VectorIndex.Face,
           VectorIndex.ClipFrame,
+          VectorIndex.Pet,
         ]);
       } catch (error) {
         this.logger.warn(
@@ -128,6 +129,7 @@ export class DatabaseService extends BaseService {
         this.databaseRepository.prewarm(VectorIndex.Clip),
         this.databaseRepository.prewarm(VectorIndex.Face),
         this.databaseRepository.prewarm(VectorIndex.ClipFrame),
+        this.databaseRepository.prewarm(VectorIndex.Pet),
       );
       await Promise.all(preparation);
     });

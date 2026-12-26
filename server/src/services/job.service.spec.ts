@@ -214,6 +214,25 @@ describe(JobService.name, () => {
       );
     });
 
+    it.each([
+      { enabled: true, times: 1 },
+      { enabled: false, times: 0 },
+    ])('should detect pets after the thumbnails: $enabled', async ({ enabled, times }) => {
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { petRecognition: { enabled } } });
+      mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([
+        AssetFactory.create({ id: 'asset-1' }),
+      ] as never);
+      mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+      await sut.onJobRun(QueueName.ThumbnailGeneration, {
+        name: JobName.AssetGenerateThumbnails,
+        data: { id: 'asset-1', source: 'upload' },
+      });
+
+      const names = mocks.job.queueAll.mock.calls.flatMap(([jobs]) => jobs.map(({ name }) => name));
+      expect(names.filter((name) => name === JobName.AssetDetectPets)).toHaveLength(times);
+    });
+
     it('should not transcribe a video whose thumbnails were regenerated', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { videoTranscription: { enabled: true } } });
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([

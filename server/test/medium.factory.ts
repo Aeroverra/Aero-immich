@@ -65,6 +65,7 @@ import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { PersonSuggestionRepository } from 'src/repositories/person-suggestion.repository.js';
 import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
+import { PetRepository } from 'src/repositories/pet.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
@@ -733,6 +734,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case PersonRepository:
     case PersonUserRepository:
     case PersonSuggestionRepository:
+    case PetRepository:
     case SearchRepository:
     case SessionRepository:
     case SharedLinkRepository:
@@ -829,6 +831,7 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
     case PasskeyRepository:
     case PersonRepository:
     case PersonSuggestionRepository:
+    case PetRepository:
     case SessionRepository:
     case SyncRepository:
     case SyncCheckpointRepository:

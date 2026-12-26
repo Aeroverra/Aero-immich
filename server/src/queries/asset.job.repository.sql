@@ -597,6 +597,13 @@ select
           "asset_face"
         where
           "asset_face"."assetId" = "asset"."id"
+          and not exists (
+            select
+            from
+              "pet_search"
+            where
+              "pet_search"."faceId" = "asset_face"."id"
+          )
       ) as agg
   ) as "faces",
   (
@@ -641,6 +648,174 @@ from
   inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
 where
   "asset"."id" = $1
+
+-- AssetJobRepository.getForDetectPetsJob
+select
+  "asset"."id",
+  "asset"."visibility",
+  (
+    select
+      to_json(obj)
+    from
+      (
+        select
+          "asset_exif"."assetId",
+          "asset_exif"."autoStackId",
+          "asset_exif"."bitsPerSample",
+          "asset_exif"."city",
+          "asset_exif"."colorspace",
+          "asset_exif"."country",
+          "asset_exif"."dateTimeOriginal",
+          "asset_exif"."description",
+          "asset_exif"."exifImageHeight",
+          "asset_exif"."exifImageWidth",
+          "asset_exif"."exposureTime",
+          "asset_exif"."fileSizeInByte",
+          "asset_exif"."fNumber",
+          "asset_exif"."focalLength",
+          "asset_exif"."fps",
+          "asset_exif"."iso",
+          "asset_exif"."latitude",
+          "asset_exif"."lensModel",
+          "asset_exif"."livePhotoCID",
+          "asset_exif"."longitude",
+          "asset_exif"."make",
+          "asset_exif"."model",
+          "asset_exif"."modifyDate",
+          "asset_exif"."orientation",
+          "asset_exif"."profileDescription",
+          "asset_exif"."projectionType",
+          "asset_exif"."rating",
+          "asset_exif"."state",
+          "asset_exif"."tags",
+          "asset_exif"."timeZone"
+        from
+          "asset_exif"
+        where
+          "asset_exif"."assetId" = "asset"."id"
+      ) as obj
+  ) as "exifInfo",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "asset_face".*,
+          "pet_search"."species" as "detectedSpecies",
+          "person_group_pet"."species" as "petSpecies"
+        from
+          "asset_face"
+          left join "pet_search" on "pet_search"."faceId" = "asset_face"."id"
+          left join "person_group_pet" on "person_group_pet"."personGroupId" = "asset_face"."personGroupId"
+        where
+          "asset_face"."assetId" = "asset"."id"
+          and "asset_face"."frameTimestamp" is null
+          and "asset_face"."isWholeAsset" = $1
+          and (
+            "pet_search"."faceId" is not null
+            or (
+              "person_group_pet"."personGroupId" is not null
+              and "asset_face"."sourceType" != $2
+            )
+          )
+      ) as agg
+  ) as "faces",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "asset_edit"."action",
+          "asset_edit"."parameters"
+        from
+          "asset_edit"
+        where
+          "asset_edit"."assetId" = "asset"."id"
+        order by
+          "asset_edit"."sequence" asc
+      ) as agg
+  ) as "edits",
+  (
+    select
+      to_json(obj)
+    from
+      (
+        select
+          "asset_file"."id",
+          "asset_file"."path",
+          "asset_file"."type",
+          "asset_file"."isEdited"
+        from
+          "asset_file"
+        where
+          "asset_file"."assetId" = "asset"."id"
+          and "asset_file"."type" = 'preview'
+        order by
+          "asset_file"."isEdited" desc
+        limit
+          1
+      ) as obj
+  ) as "previewFile"
+from
+  "asset"
+  inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
+where
+  "asset"."id" = $3
+
+-- AssetJobRepository.streamForDetectPetsJob
+select
+  "asset"."id"
+from
+  "asset"
+  inner join "asset_job_status" as "job_status" on "assetId" = "asset"."id"
+where
+  "asset"."visibility" != $1
+  and "asset"."deletedAt" is null
+  and exists (
+    select
+    from
+      "asset_file"
+    where
+      "assetId" = "asset"."id"
+      and "asset_file"."type" = $2
+  )
+order by
+  "asset"."fileCreatedAt" desc
+
+-- AssetJobRepository.streamForDetectPetsJob (missing)
+select
+  "asset"."id"
+from
+  "asset"
+  inner join "asset_job_status" as "job_status" on "assetId" = "asset"."id"
+where
+  "asset"."visibility" != $1
+  and "asset"."deletedAt" is null
+  and exists (
+    select
+    from
+      "asset_file"
+    where
+      "assetId" = "asset"."id"
+      and "asset_file"."type" = $2
+  )
+  and (
+    "job_status"."petsDetectedAt" is null
+    or exists (
+      select
+      from
+        "asset_face"
+        inner join "pet_search" on "pet_search"."faceId" = "asset_face"."id"
+      where
+        "asset_face"."assetId" = "asset"."id"
+        and "asset_face"."frameTimestamp" is null
+        and "pet_search"."modelName" != $3
+    )
+  )
+order by
+  "asset"."fileCreatedAt" desc
 
 -- AssetJobRepository.getForOcr
 select
@@ -1016,6 +1191,13 @@ where
           "asset_face"."assetId" = "asset"."id"
           and "asset_face"."sourceType" = $3
           and "asset_face"."frameTimestamp" is null
+          and not exists (
+            select
+            from
+              "pet_search"
+            where
+              "pet_search"."faceId" = "asset_face"."id"
+          )
       )
     )
   )

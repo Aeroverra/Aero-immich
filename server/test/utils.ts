@@ -65,6 +65,7 @@ import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { PersonSuggestionRepository } from 'src/repositories/person-suggestion.repository.js';
 import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
+import { PetRepository } from 'src/repositories/pet.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { ResourceEvent, ResourceRepository } from 'src/repositories/resource.repository.js';
@@ -301,6 +302,7 @@ export type ServiceOverrides = {
   person: PersonRepository;
   personUser: PersonUserRepository;
   personSuggestion: PersonSuggestionRepository;
+  pet: PetRepository;
   plugin: PluginRepository;
   process: ProcessRepository;
   resource: ResourceRepository;
@@ -403,6 +405,7 @@ export const getMocks = () => {
     person: automock(PersonRepository, { strict: false }),
     personUser: automock(PersonUserRepository, { strict: false }),
     personSuggestion: newPersonSuggestionRepositoryMock(),
+    pet: automock(PetRepository),
     plugin: automock(PluginRepository, { strict: true, args: [databaseMock, loggerMock] }),
     process: automock(ProcessRepository),
     resource: automock(ResourceRepository, { strict: false }),
@@ -514,6 +517,7 @@ export const newTestService = <T extends BaseService>(
     overrides.passkey || (mocks.passkey as As<PasskeyRepository>),
     overrides.person || (mocks.person as As<PersonRepository>),
     overrides.personUser || (mocks.personUser as As<PersonUserRepository>),
+    overrides.pet || (mocks.pet as As<PetRepository>),
     overrides.plugin || (mocks.plugin as As<PluginRepository>),
     overrides.process || (mocks.process as As<ProcessRepository>),
     overrides.resource || (mocks.resource as As<ResourceRepository>),

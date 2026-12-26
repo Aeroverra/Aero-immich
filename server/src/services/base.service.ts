@@ -52,6 +52,7 @@ import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { PersonSuggestionRepository } from 'src/repositories/person-suggestion.repository.js';
 import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
+import { PetRepository } from 'src/repositories/pet.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
@@ -136,6 +137,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   PasskeyRepository,
   PersonRepository,
   PersonUserRepository,
+  PetRepository,
   PluginRepository,
   ProcessRepository,
   ResourceRepository,
@@ -214,6 +216,7 @@ export class BaseService {
     protected passkeyRepository: PasskeyRepository,
     protected personRepository: PersonRepository,
     protected personUserRepository: PersonUserRepository,
+    protected petRepository: PetRepository,
     protected pluginRepository: PluginRepository,
     protected processRepository: ProcessRepository,
     protected resourceRepository: ResourceRepository,
@@ -301,6 +304,7 @@ export class BaseService {
       ctx.passkeyRepository,
       ctx.personRepository,
       ctx.personUserRepository,
+      ctx.petRepository,
       ctx.pluginRepository,
       ctx.processRepository,
       ctx.resourceRepository,

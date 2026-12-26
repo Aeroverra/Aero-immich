@@ -181,6 +181,7 @@ export type ConcurrentQueueName = Exclude<
   QueueName,
   | QueueName.StorageTemplateMigration
   | QueueName.FacialRecognition
+  | QueueName.PetRecognition
   | QueueName.DuplicateDetection
   | QueueName.AutoStack
   | QueueName.BackupDatabase
@@ -417,6 +418,12 @@ export type JobItem =
   | { name: JobName.FacialRecognitionQueueAll; data: IFacialRecognitionQueueAll }
   | { name: JobName.FacialRecognition; data: IDeferrableJob }
   | { name: JobName.PersonGenerateThumbnail; data: IPersonJob }
+
+  // Pet Recognition
+  | { name: JobName.AssetDetectPetsQueueAll; data: IBaseJob }
+  | { name: JobName.AssetDetectPets; data: IEntityJob }
+  | { name: JobName.PetRecognitionQueueAll; data: IBaseJob }
+  | { name: JobName.PetRecognition; data: IDeferrableJob }
 
   // Face Attributes
   | { name: JobName.AssetDetectFaceAttributesQueueAll; data: IBaseJob }

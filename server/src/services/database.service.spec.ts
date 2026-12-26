@@ -270,6 +270,7 @@ describe(DatabaseService.name, () => {
           VectorIndex.Clip,
           VectorIndex.Face,
           VectorIndex.ClipFrame,
+          VectorIndex.Pet,
         ]);
         expect(mocks.database.reindexVectorsIfNeeded).toHaveBeenCalledTimes(1);
         expect(mocks.database.runMigrations).toHaveBeenCalledTimes(1);
@@ -285,6 +286,7 @@ describe(DatabaseService.name, () => {
           VectorIndex.Clip,
           VectorIndex.Face,
           VectorIndex.ClipFrame,
+          VectorIndex.Pet,
         ]);
         expect(mocks.database.runMigrations).not.toHaveBeenCalled();
         expect(mocks.logger.fatal).not.toHaveBeenCalled();

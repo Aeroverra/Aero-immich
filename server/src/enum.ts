@@ -558,6 +558,13 @@ export enum SourceType {
 
 export const SourceTypeSchema = z.enum(SourceType).describe('Face detection source type').meta({ id: 'SourceType' });
 
+export enum PetSpecies {
+  Dog = 'dog',
+  Cat = 'cat',
+}
+
+export const PetSpeciesSchema = z.enum(PetSpecies).describe('Species of a pet').meta({ id: 'PetSpecies' });
+
 export enum PersonSuggestionKind {
   /** an unnamed person or a face without a person may be a named person */
   Named = 'named',
@@ -1033,6 +1040,8 @@ export enum QueueName {
   VideoFrameAnalysis = 'videoFrameAnalysis',
   Takeout = 'takeout',
   VideoTranscription = 'videoTranscription',
+  PetDetection = 'petDetection',
+  PetRecognition = 'petRecognition',
 }
 
 export const QueueNameSchema = z.enum(QueueName).describe('Queue name').meta({ id: 'QueueName' });
@@ -1052,6 +1061,8 @@ export enum JobName {
   AssetDeleteCheck = 'AssetDeleteCheck',
   AssetDetectFacesQueueAll = 'AssetDetectFacesQueueAll',
   AssetDetectFaces = 'AssetDetectFaces',
+  AssetDetectPetsQueueAll = 'AssetDetectPetsQueueAll',
+  AssetDetectPets = 'AssetDetectPets',
   AssetDetectFaceAttributesQueueAll = 'AssetDetectFaceAttributesQueueAll',
   AssetDetectFaceAttributes = 'AssetDetectFaceAttributes',
   AssetDetectDuplicatesQueueAll = 'AssetDetectDuplicatesQueueAll',
@@ -1079,6 +1090,9 @@ export enum JobName {
 
   FacialRecognitionQueueAll = 'FacialRecognitionQueueAll',
   FacialRecognition = 'FacialRecognition',
+
+  PetRecognitionQueueAll = 'PetRecognitionQueueAll',
+  PetRecognition = 'PetRecognition',
 
   FileDelete = 'FileDelete',
   FileMigrationQueueAll = 'FileMigrationQueueAll',
@@ -1198,6 +1212,7 @@ export enum VectorIndex {
   Clip = 'clip_index',
   Face = 'face_index',
   ClipFrame = 'clip_frame_index',
+  Pet = 'pet_index',
 }
 
 export enum DatabaseLock {
@@ -1221,6 +1236,7 @@ export enum DatabaseLock {
   FacialRecognition = 900,
   DuplicateDetection = 1000,
   WorkflowPeopleChange = 1100,
+  PetRecognition = 1200,
 }
 
 export enum MaintenanceAction {

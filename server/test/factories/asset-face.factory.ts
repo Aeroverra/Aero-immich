@@ -1,5 +1,5 @@
 import { Selectable } from 'kysely';
-import { AssetVisibility, SourceType } from 'src/enum.js';
+import { AssetVisibility, PetSpecies, SourceType } from 'src/enum.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { build } from 'test/factories/builder.factory.js';
 import { PersonFactory } from 'test/factories/person.factory.js';
@@ -47,6 +47,6 @@ export class AssetFaceFactory {
   }
 
   build() {
-    return { ...this.value, person: this.#person?.build() ?? null };
+    return { ...this.value, species: null as PetSpecies | null, person: this.#person?.build() ?? null };
   }
 }

@@ -31,4 +31,7 @@ export class AssetJobStatusTable {
   /** When faces were last looked for in the sampled frames of the video */
   @Column({ type: 'timestamp with time zone', nullable: true })
   videoFrameFacesDetectedAt!: Timestamp | null;
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  petsDetectedAt!: Timestamp | null;
 }

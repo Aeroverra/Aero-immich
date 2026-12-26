@@ -114,6 +114,8 @@ export const isVideoFrameAnalysisEnabled = (machineLearning: SystemConfig['machi
   (isSmartSearchEnabled(machineLearning) || isVideoFrameFaceDetectionEnabled(machineLearning));
 export const isVideoTranscriptionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
   isMachineLearningEnabled(machineLearning) && machineLearning.videoTranscription.enabled;
+export const isPetRecognitionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
+  isMachineLearningEnabled(machineLearning) && machineLearning.petRecognition.enabled;
 export const isFaceImportEnabled = (metadata: SystemConfig['metadata']) => metadata.faces.import;
 
 export const handlePromiseError = <T>(promise: Promise<T>, logger: LoggingRepository): void => {

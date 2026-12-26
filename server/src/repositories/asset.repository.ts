@@ -574,6 +574,7 @@ export class AssetRepository {
               autoStackedAt: eb.ref('excluded.autoStackedAt'),
               videoFramesAnalyzedAt: eb.ref('excluded.videoFramesAnalyzedAt'),
               videoFrameFacesDetectedAt: eb.ref('excluded.videoFrameFacesDetectedAt'),
+              petsDetectedAt: eb.ref('excluded.petsDetectedAt'),
             },
             values[0],
           ),

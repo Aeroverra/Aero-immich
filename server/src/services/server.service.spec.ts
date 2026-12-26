@@ -157,6 +157,7 @@ describe(ServerService.name, () => {
         stackSource: true,
         videoFrameAnalysis: false,
         videoTranscription: false,
+        petRecognition: false,
       });
       expect(mocks.systemMetadata.get).toHaveBeenCalled();
     });

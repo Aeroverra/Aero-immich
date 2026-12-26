@@ -55,6 +55,7 @@ export const probes: Record<VectorIndex, number> = {
   [VectorIndex.Clip]: 1,
   [VectorIndex.Face]: 1,
   [VectorIndex.ClipFrame]: 1,
+  [VectorIndex.Pet]: 1,
 };
 
 @Injectable()
@@ -147,6 +148,7 @@ export class DatabaseRepository {
       this.db.schema.dropIndex(VectorIndex.Clip).ifExists().execute(),
       this.db.schema.dropIndex(VectorIndex.Face).ifExists().execute(),
       this.db.schema.dropIndex(VectorIndex.ClipFrame).ifExists().execute(),
+      this.db.schema.dropIndex(VectorIndex.Pet).ifExists().execute(),
     ]);
 
     await sql`ALTER EXTENSION ${sql.raw(extension)} UPDATE TO ${sql.lit(targetVersion)}`.execute(this.db);
@@ -154,6 +156,7 @@ export class DatabaseRepository {
       this.reindexVectors(VectorIndex.Clip),
       this.reindexVectors(VectorIndex.Face),
       this.reindexVectors(VectorIndex.ClipFrame),
+      this.reindexVectors(VectorIndex.Pet),
     ]);
   }
 
@@ -227,8 +230,8 @@ export class DatabaseRepository {
       columnName: string;
     }>`SELECT column_name as "columnName" FROM information_schema.columns WHERE table_name = ${table}`.execute(this.db);
     if (rows.length === 0) {
-      if (indexName === VectorIndex.ClipFrame) {
-        // created together with its index by the video frame analysis migration
+      if (indexName === VectorIndex.ClipFrame || indexName === VectorIndex.Pet) {
+        // created together with its index by its own migration
         this.logger.debug(`Table ${table} does not exist yet, skipping reindexing`);
         return;
       }

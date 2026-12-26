@@ -6,7 +6,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility, StackSource, UserMetadataKey } from 'src/enum.js';
 import type { DB } from 'src/schema/index.js';
 import type { StackAutoExclusionTable } from 'src/schema/tables/stack-auto-exclusion.table.js';
-import { anyUuid, asUuid } from 'src/utils/database.js';
+import { anyUuid, asUuid, isPetFace } from 'src/utils/database.js';
 
 export type AutoStackTimelineSearch = {
   ownerId: string;
@@ -171,8 +171,9 @@ export class AutoStackRepository {
             .whereRef('asset_face.assetId', '=', 'asset.id')
             .where('asset_face.deletedAt', 'is', null)
             .where('asset_face.isVisible', 'is', true)
-            // a whole-asset mark has no face to score
-            .where('asset_face.isWholeAsset', '=', false),
+            // a whole-asset mark has no face to score, and a pet moves whatever the people do
+            .where('asset_face.isWholeAsset', '=', false)
+            .where((eb) => eb.not(isPetFace(eb))),
         ).as('faces'),
       )
       .where('asset.ownerId', '=', asUuid(ownerId))

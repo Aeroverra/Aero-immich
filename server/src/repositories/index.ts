@@ -43,6 +43,7 @@ import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { PersonSuggestionRepository } from 'src/repositories/person-suggestion.repository.js';
 import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
+import { PetRepository } from 'src/repositories/pet.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
@@ -115,6 +116,7 @@ export const repositories = [
   PasskeyRepository,
   PersonRepository,
   PersonUserRepository,
+  PetRepository,
   PluginRepository,
   ProcessRepository,
   ResourceRepository,

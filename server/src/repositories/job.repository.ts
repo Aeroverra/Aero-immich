@@ -293,6 +293,9 @@ export class JobRepository {
       case JobName.FacialRecognitionQueueAll: {
         return { deduplication: { id: JobName.FacialRecognitionQueueAll } };
       }
+      case JobName.PetRecognitionQueueAll: {
+        return { deduplication: { id: JobName.PetRecognitionQueueAll } };
+      }
       case JobName.PersonSuggestionsQueueAll: {
         return { deduplication: { id: JobName.PersonSuggestionsQueueAll } };
       }

@@ -25,6 +25,7 @@ import {
   isFaceAttributesEnabled,
   isFacialRecognitionEnabled,
   isOcrEnabled,
+  isPetRecognitionEnabled,
   isSmartSearchEnabled,
   isVideoFrameAnalysisEnabled,
   isVideoTranscriptionEnabled,
@@ -117,6 +118,7 @@ export class ServerService extends BaseService {
       stackSource: true,
       videoFrameAnalysis: isVideoFrameAnalysisEnabled(machineLearning),
       videoTranscription: isVideoTranscriptionEnabled(machineLearning),
+      petRecognition: isPetRecognitionEnabled(machineLearning),
     };
   }
 

@@ -34,6 +34,13 @@ select
           and "asset_face"."deletedAt" is null
           and "asset_face"."frameTimestamp" is null
           and "asset_face"."isWholeAsset" = $1
+          and not exists (
+            select
+            from
+              "pet_search"
+            where
+              "pet_search"."faceId" = "asset_face"."id"
+          )
         order by
           "asset_face"."id"
       ) as agg
@@ -79,6 +86,13 @@ where
         and "asset_face"."deletedAt" is null
         and "asset_face"."frameTimestamp" is null
         and "asset_face"."isWholeAsset" = $3
+        and not exists (
+          select
+          from
+            "pet_search"
+          where
+            "pet_search"."faceId" = "asset_face"."id"
+        )
         and "asset_face_attribute"."faceId" is null
     )
   )

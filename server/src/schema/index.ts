@@ -89,10 +89,12 @@ import { PartnerTable } from 'src/schema/tables/partner.table.js';
 import { PasskeyTable } from 'src/schema/tables/passkey.table.js';
 import { PersonAuditTable } from 'src/schema/tables/person-audit.table.js';
 import { PersonGroupAuditTable } from 'src/schema/tables/person-group-audit.table.js';
+import { PersonGroupPetTable } from 'src/schema/tables/person-group-pet.table.js';
 import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 import { PersonSuggestionTable } from 'src/schema/tables/person-suggestion.table.js';
 import { PersonUserTable } from 'src/schema/tables/person-user.table.js';
 import { PersonTable } from 'src/schema/tables/person.table.js';
+import { PetSearchTable } from 'src/schema/tables/pet-search.table.js';
 import { PluginMethodTable } from 'src/schema/tables/plugin-method.table.js';
 import { PluginTable } from 'src/schema/tables/plugin.table.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
@@ -192,6 +194,7 @@ export class ImmichDatabase {
     PersonUserTable,
     PersonGroupTable,
     PersonGroupAuditTable,
+    PersonGroupPetTable,
     PersonSuggestionTable,
     SessionTable,
     SharedLinkAssetTable,
@@ -234,6 +237,7 @@ export class ImmichDatabase {
     ViewTagAuditTable,
     AlbumViewStateTable,
     AlbumViewStateCheckpointTable,
+    PetSearchTable,
     PluginTable,
     PluginMethodTable,
     WorkflowTable,
@@ -361,6 +365,7 @@ export interface DB {
   person_user: PersonUserTable;
   person_group: PersonGroupTable;
   person_group_audit: PersonGroupAuditTable;
+  person_group_pet: PersonGroupPetTable;
   person_suggestion: PersonSuggestionTable;
 
   cluster_group: ClusterGroupTable;
@@ -417,6 +422,7 @@ export interface DB {
   view_tag: ViewTagTable;
   view_tag_audit: ViewTagAuditTable;
 
+  pet_search: PetSearchTable;
   plugin: PluginTable;
   plugin_method: PluginMethodTable;
 

@@ -235,3 +235,31 @@ export const transformOcrBoundingBox = (
     y4: p4.y / currentHeight,
   };
 };
+
+/** The intersection over union of two boxes, each relative to its own image */
+export const getBoxOverlap = (face: FaceBoundingBox, newFace: FaceBoundingBox): number => {
+  const box1 = {
+    x1: face.boundingBoxX1 / face.imageWidth,
+    y1: face.boundingBoxY1 / face.imageHeight,
+    x2: face.boundingBoxX2 / face.imageWidth,
+    y2: face.boundingBoxY2 / face.imageHeight,
+  };
+  const box2 = {
+    x1: newFace.boundingBoxX1 / newFace.imageWidth,
+    y1: newFace.boundingBoxY1 / newFace.imageHeight,
+    x2: newFace.boundingBoxX2 / newFace.imageWidth,
+    y2: newFace.boundingBoxY2 / newFace.imageHeight,
+  };
+
+  const x1 = Math.max(box1.x1, box2.x1);
+  const y1 = Math.max(box1.y1, box2.y1);
+  const x2 = Math.min(box1.x2, box2.x2);
+  const y2 = Math.min(box1.y2, box2.y2);
+
+  const intersection = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const area1 = (box1.x2 - box1.x1) * (box1.y2 - box1.y1);
+  const area2 = (box2.x2 - box2.x1) * (box2.y2 - box2.y1);
+  const union = area1 + area2 - intersection;
+
+  return intersection / union;
+};

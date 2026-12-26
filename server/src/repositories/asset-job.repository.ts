@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { sql, type Kysely } from 'kysely';
+import { sql, type ExpressionBuilder, type Kysely } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
@@ -8,6 +8,7 @@ import { AssetFileType, AssetStatus, AssetType, AssetVisibility, SourceType } fr
 import { DB } from 'src/schema/index.js';
 import {
   asUuid,
+  isPetFace,
   withAudioStream,
   withDefaultVisibility,
   withEdits,
@@ -20,6 +21,18 @@ import {
   withVideoStream,
 } from 'src/utils/database.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+
+/** the preview the machine learning models look at, the edited one if there is one */
+const withPreviewFile = (eb: ExpressionBuilder<DB, 'asset'>) =>
+  jsonObjectFrom(
+    eb
+      .selectFrom('asset_file')
+      .select(columns.assetFiles)
+      .whereRef('asset_file.assetId', '=', 'asset.id')
+      .where('asset_file.type', '=', sql.lit(AssetFileType.Preview))
+      .orderBy('asset_file.isEdited', 'desc')
+      .limit(sql.lit(1)),
+  ).as('previewFile');
 
 @Injectable()
 export class AssetJobRepository {
@@ -245,21 +258,78 @@ export class AssetJobRepository {
       .selectFrom('asset')
       .select(['asset.id', 'asset.visibility'])
       .$call(withExifInner)
-      .select((eb) => withFaces(eb, true, true))
-      .select(withEdits)
       .select((eb) =>
-        jsonObjectFrom(
+        jsonArrayFrom(
           eb
-            .selectFrom('asset_file')
-            .select(columns.assetFiles)
-            .whereRef('asset_file.assetId', '=', 'asset.id')
-            .where('asset_file.type', '=', sql.lit(AssetFileType.Preview))
-            .orderBy('asset_file.isEdited', 'desc')
-            .limit(sql.lit(1)),
-        ).as('previewFile'),
+            .selectFrom('asset_face')
+            .selectAll('asset_face')
+            .whereRef('asset_face.assetId', '=', 'asset.id')
+            .where((eb) => eb.not(isPetFace(eb))),
+        ).as('faces'),
       )
+      .select(withEdits)
+      .select(withPreviewFile)
       .where('asset.id', '=', id)
       .executeTakeFirst();
+  }
+
+  /** The faces are the detected pets, and the faces drawn by hand or read from metadata that are of a pet */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  getForDetectPetsJob(id: string) {
+    return this.db
+      .selectFrom('asset')
+      .select(['asset.id', 'asset.visibility'])
+      .$call(withExifInner)
+      .select((eb) =>
+        jsonArrayFrom(
+          eb
+            .selectFrom('asset_face')
+            .leftJoin('pet_search', 'pet_search.faceId', 'asset_face.id')
+            .leftJoin('person_group_pet', 'person_group_pet.personGroupId', 'asset_face.personGroupId')
+            .selectAll('asset_face')
+            .select(['pet_search.species as detectedSpecies', 'person_group_pet.species as petSpecies'])
+            .whereRef('asset_face.assetId', '=', 'asset.id')
+            .where('asset_face.frameTimestamp', 'is', null)
+            .where('asset_face.isWholeAsset', '=', false)
+            .where((eb) =>
+              eb.or([
+                eb('pet_search.faceId', 'is not', null),
+                eb.and([
+                  eb('person_group_pet.personGroupId', 'is not', null),
+                  eb('asset_face.sourceType', '!=', SourceType.MachineLearning),
+                ]),
+              ]),
+            ),
+        ).as('faces'),
+      )
+      .select(withEdits)
+      .select(withPreviewFile)
+      .where('asset.id', '=', id)
+      .executeTakeFirst();
+  }
+
+  /** Missing pet detection includes the assets with pets another recognition model than `modelName` has read */
+  @GenerateSql({ params: [], stream: true }, { name: 'missing', params: [false, DummyValue.STRING], stream: true })
+  streamForDetectPetsJob(force?: boolean, modelName?: string) {
+    return this.assetsWithPreviews()
+      .$if(force === false, (qb) =>
+        qb.where((eb) =>
+          eb.or([
+            eb('job_status.petsDetectedAt', 'is', null),
+            eb.exists(
+              eb
+                .selectFrom('asset_face')
+                .innerJoin('pet_search', 'pet_search.faceId', 'asset_face.id')
+                .whereRef('asset_face.assetId', '=', 'asset.id')
+                .where('asset_face.frameTimestamp', 'is', null)
+                .where('pet_search.modelName', '!=', modelName!),
+            ),
+          ]),
+        ),
+      )
+      .select(['asset.id'])
+      .orderBy('asset.fileCreatedAt', 'desc')
+      .stream();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -462,7 +532,8 @@ export class AssetJobRepository {
                     .selectFrom('asset_face')
                     .whereRef('asset_face.assetId', '=', 'asset.id')
                     .where('asset_face.sourceType', '=', SourceType.MachineLearning)
-                    .where('asset_face.frameTimestamp', 'is', null),
+                    .where('asset_face.frameTimestamp', 'is', null)
+                    .where((eb) => eb.not(isPetFace(eb))),
                 ),
               ),
             ]),

@@ -31,7 +31,7 @@ import type { ArgOf } from 'src/repositories/event.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { ConcurrentQueueName, JobItem } from 'src/types.js';
-import { handlePromiseError } from 'src/utils/misc.js';
+import { handlePromiseError, isPetRecognitionEnabled } from 'src/utils/misc.js';
 
 const asNightlyTasksCron = (config: SystemConfig) => {
   const [hours, minutes] = config.nightlyTasks.startTime.split(':').map(Number);
@@ -286,6 +286,14 @@ export class QueueService extends BaseService {
         return this.jobRepository.queue({ name: JobName.AssetTranscribeVideoQueueAll, data: { force } });
       }
 
+      case QueueName.PetDetection: {
+        return this.jobRepository.queue({ name: JobName.AssetDetectPetsQueueAll, data: { force } });
+      }
+
+      case QueueName.PetRecognition: {
+        return this.jobRepository.queue({ name: JobName.PetRecognitionQueueAll, data: { force } });
+      }
+
       default: {
         throw new BadRequestException(`Invalid job name: ${name}`);
       }
@@ -295,6 +303,7 @@ export class QueueService extends BaseService {
   private isConcurrentQueue(name: QueueName): name is ConcurrentQueueName {
     return ![
       QueueName.FacialRecognition,
+      QueueName.PetRecognition,
       QueueName.StorageTemplateMigration,
       QueueName.DuplicateDetection,
       QueueName.AutoStack,
@@ -347,6 +356,10 @@ export class QueueService extends BaseService {
     if (config.nightlyTasks.clusterNewFaces) {
       // this run queues the person suggestions itself, a job waiting behind it would make it skip
       jobs.push({ name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } });
+
+      if (isPetRecognitionEnabled(config.machineLearning)) {
+        jobs.push({ name: JobName.PetRecognitionQueueAll, data: { force: false } });
+      }
     }
 
     await this.jobRepository.queueAll(jobs);

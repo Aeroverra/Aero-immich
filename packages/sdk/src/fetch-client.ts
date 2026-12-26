@@ -176,6 +176,7 @@ export type AdminConfigJobDto = {
     migration: AdminConfigJobSettingsDto;
     notifications: AdminConfigJobSettingsDto;
     ocr: AdminConfigJobSettingsDto;
+    petDetection: AdminConfigJobSettingsDto;
     search: AdminConfigJobSettingsDto;
     sidecar: AdminConfigJobSettingsDto;
     smartSearch: AdminConfigJobSettingsDto;
@@ -287,6 +288,20 @@ export type AdminConfigPersonSuggestionsDto = {
     /** Minimum similarity (0-1) for asking whether an unnamed person or face is a named person, or whether two unnamed people are one */
     minScore: number;
 };
+export type AdminConfigPetRecognitionDto = {
+    /** Name of the model that finds the pets */
+    detectionModelName: string;
+    /** Enabled */
+    enabled: boolean;
+    /** Maximum distance threshold for pet recognition */
+    maxDistance: number;
+    /** Minimum number of detected pets required for recognition */
+    minFaces: number;
+    /** Minimum confidence score for pet detection */
+    minScore: number;
+    /** Name of the model that tells pets apart */
+    modelName: string;
+};
 export type AdminConfigVideoFrameAnalysisDto = {
     /** Whether faces found only in video frames may create new people */
     createPeople: boolean;
@@ -321,6 +336,7 @@ export type AdminConfigMachineLearningDto = {
     facialRecognition: AdminConfigFacialRecognitionDto;
     ocr: AdminConfigOcrDto;
     personSuggestions: AdminConfigPersonSuggestionsDto;
+    petRecognition: AdminConfigPetRecognitionDto;
     /** ML service URLs */
     urls: string[];
     videoFrameAnalysis: AdminConfigVideoFrameAnalysisDto;
@@ -1556,6 +1572,8 @@ export type PersonResponseDto = {
     sharedBy: PeopleUserResponseDto[];
     /** Users the current user gave access to this person */
     sharedWith: PeopleUserResponseDto[];
+    /** Species of a pet, absent for people */
+    species?: PetSpecies;
     /** Thumbnail path */
     thumbnailPath: string | null;
     /** Last update date */
@@ -2097,6 +2115,8 @@ export type AssetFaceResponseDto = {
     isWholeAsset?: boolean;
     person: PersonResponseDto | null;
     sourceType?: SourceType;
+    /** Species of a detected pet, absent for the face of a person */
+    species?: PetSpecies;
 };
 export type AssetFaceCreateDto = {
     /** Asset ID */
@@ -2169,6 +2189,8 @@ export type QueuesResponseLegacyDto = {
     migration: QueueResponseLegacyDto;
     notifications: QueueResponseLegacyDto;
     ocr: QueueResponseLegacyDto;
+    petDetection: QueueResponseLegacyDto;
+    petRecognition: QueueResponseLegacyDto;
     search: QueueResponseLegacyDto;
     sidecar: QueueResponseLegacyDto;
     smartSearch: QueueResponseLegacyDto;
@@ -2472,6 +2494,8 @@ export type PeopleUpdateItem = {
     isHidden?: boolean;
     /** Person name */
     name?: string | null;
+    /** Marks the person as a pet of this species, null as not a pet (refused while it has detected pets) */
+    species?: PetSpecies | null;
     /** Restrict the update to the person record of this User ID */
     userId?: string;
 };
@@ -2601,6 +2625,8 @@ export type PersonUpdateDto = {
     isHidden?: boolean;
     /** Person name */
     name?: string | null;
+    /** Marks the person as a pet of this species, null as not a pet (refused while it has detected pets) */
+    species?: PetSpecies | null;
     /** Restrict the update to the person record of this User ID */
     userId?: string;
 };
@@ -3472,6 +3498,8 @@ export type ServerFeaturesDto = {
     ocr: boolean;
     /** Whether password login is enabled */
     passwordLogin: boolean;
+    /** Whether dogs and cats are detected and recognized. Absent on servers without it. */
+    petRecognition?: boolean;
     /** Whether real-time transcoding is enabled */
     realtimeTranscoding: boolean;
     /** Whether reverse geocoding is enabled */
@@ -7889,11 +7917,12 @@ export function deletePeople({ peopleDeleteDto }: {
 /**
  * Get all people
  */
-export function getAllPeople({ closestAssetId, closestPersonId, isFavorite, isHidden, name, page, sharedById, sharedWithId, size, withHidden }: {
+export function getAllPeople({ closestAssetId, closestPersonId, isFavorite, isHidden, isPet, name, page, sharedById, sharedWithId, size, withHidden }: {
     closestAssetId?: string;
     closestPersonId?: string;
     isFavorite?: boolean;
     isHidden?: boolean;
+    isPet?: boolean;
     name?: string;
     page?: number;
     sharedById?: string;
@@ -7909,6 +7938,7 @@ export function getAllPeople({ closestAssetId, closestPersonId, isFavorite, isHi
         closestPersonId,
         isFavorite,
         isHidden,
+        isPet,
         name,
         page,
         sharedById,
@@ -10997,6 +11027,7 @@ export enum AssetRejectReason {
 export enum AssetJobName {
     RefreshFaces = "refresh-faces",
     RefreshMetadata = "refresh-metadata",
+    RefreshPets = "refresh-pets",
     RegenerateThumbnail = "regenerate-thumbnail",
     TranscodeVideo = "transcode-video",
     TranscribeVideo = "transcribe-video"
@@ -11005,6 +11036,10 @@ export enum PersonUserRole {
     Read = "read",
     Write = "write",
     Admin = "admin"
+}
+export enum PetSpecies {
+    Dog = "dog",
+    Cat = "cat"
 }
 export enum StackSource {
     Manual = "manual",
@@ -11076,7 +11111,9 @@ export enum QueueName {
     Editor = "editor",
     VideoFrameAnalysis = "videoFrameAnalysis",
     Takeout = "takeout",
-    VideoTranscription = "videoTranscription"
+    VideoTranscription = "videoTranscription",
+    PetDetection = "petDetection",
+    PetRecognition = "petRecognition"
 }
 export enum QueueCommand {
     Start = "start",
@@ -11146,6 +11183,8 @@ export enum JobName {
     AssetDeleteCheck = "AssetDeleteCheck",
     AssetDetectFacesQueueAll = "AssetDetectFacesQueueAll",
     AssetDetectFaces = "AssetDetectFaces",
+    AssetDetectPetsQueueAll = "AssetDetectPetsQueueAll",
+    AssetDetectPets = "AssetDetectPets",
     AssetDetectFaceAttributesQueueAll = "AssetDetectFaceAttributesQueueAll",
     AssetDetectFaceAttributes = "AssetDetectFaceAttributes",
     AssetDetectDuplicatesQueueAll = "AssetDetectDuplicatesQueueAll",
@@ -11168,6 +11207,8 @@ export enum JobName {
     DatabaseBackup = "DatabaseBackup",
     FacialRecognitionQueueAll = "FacialRecognitionQueueAll",
     FacialRecognition = "FacialRecognition",
+    PetRecognitionQueueAll = "PetRecognitionQueueAll",
+    PetRecognition = "PetRecognition",
     FileDelete = "FileDelete",
     FileMigrationQueueAll = "FileMigrationQueueAll",
     LibraryDeleteCheck = "LibraryDeleteCheck",

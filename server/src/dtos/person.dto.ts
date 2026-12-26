@@ -6,7 +6,7 @@ import { HistoryBuilder } from 'src/decorators.js';
 import { BulkIdResponseSchema, BulkIdsSchema } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import { UserResponseSchema, mapUser } from 'src/dtos/user.dto.js';
-import { SharingDirectionSchema, SourceTypeSchema } from 'src/enum.js';
+import { PetSpeciesSchema, SharingDirectionSchema, SourceTypeSchema } from 'src/enum.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import type { ImageDimensions, MaybeDehydrated } from 'src/types.js';
 import { asDateString, asDateTimeString } from 'src/utils/date.js';
@@ -34,6 +34,9 @@ const PersonCreateSchema = z
 
 const PersonUpdateBaseSchema = PersonCreateSchema.extend({
   featureFaceAssetId: z.uuidv4().optional().describe('Asset ID used for feature face thumbnail'),
+  species: PetSpeciesSchema.nullable()
+    .optional()
+    .describe('Marks the person as a pet of this species, null as not a pet (refused while it has detected pets)'),
 });
 
 const PersonUpdateSchema = PersonUpdateBaseSchema.extend({
@@ -120,6 +123,7 @@ export const PersonResponseSchema = z
       .optional()
       .describe('Person color (hex)')
       .meta(new HistoryBuilder().added('v1.126.0').stable('v2').getExtensions()),
+    species: PetSpeciesSchema.optional().describe('Species of a pet, absent for people'),
     otherPeople: z.array(PersonOtherResponseSchema),
     sharedBy: z.array(PeopleUserResponseSchema).describe('Users that gave the current user access to this person'),
     sharedWith: z.array(PeopleUserResponseSchema).describe('Users the current user gave access to this person'),
@@ -160,6 +164,7 @@ export class PersonSearchDto extends createZodDto({
   sharedWithId: z.uuid().optional().describe('Only include people to which the user was given access'),
   isFavorite: stringToBool.optional().describe('Filter by favorite status'),
   isHidden: stringToBool.optional().describe('Filter by hidden status'),
+  isPet: stringToBool.optional().describe('Filter by pets (true) or people (false)'),
   name: z.string().optional().describe('Filter by person name'),
 }) {}
 
@@ -198,6 +203,7 @@ const AssetFaceResponseSchema = z
         'The person is somewhere in the asset without a location: the box covers the whole asset and should not be drawn',
       )
       .meta(new HistoryBuilder().added('v3.2.2').beta('v3.2.2').getExtensions()),
+    species: PetSpeciesSchema.optional().describe('Species of a detected pet, absent for the face of a person'),
     person: PersonResponseSchema.nullable(),
   })
   .describe('Asset face with person')
@@ -376,6 +382,7 @@ export function mapPerson(
     isFavorite: person.isFavorite,
     color: person.color ?? undefined,
     updatedAt: asDateTimeString(person.updatedAt),
+    species: person.species ?? undefined,
     // TODO: use different response dtos for asset faces, which do not load the sharing properties
     otherPeople: person.otherPeople ?? [],
     sharedBy: (person.sharedBy ?? []).map((user) => mapPeopleUser(user)),
@@ -439,6 +446,7 @@ export function mapFaces(
 ): AssetFaceResponseDto {
   return {
     ...mapFacesWithoutPerson(face, edits, assetDimensions),
+    species: face.species ?? undefined,
     person: face.person ? mapPerson(face.person) : null,
   };
 }

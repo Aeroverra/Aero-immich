@@ -184,6 +184,10 @@ export class ServerFeaturesDto extends createZodDto({
     .describe(
       'Whether speech in videos is transcribed (transcripts, captions and spoken word search). Absent on servers without it.',
     ),
+  petRecognition: z
+    .boolean()
+    .optional()
+    .describe('Whether dogs and cats are detected and recognized. Absent on servers without it.'),
 }) {}
 
 @ExtraModel()
