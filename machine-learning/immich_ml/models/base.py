@@ -34,6 +34,7 @@ class InferenceModel[O: Options](ABC):
     # the shapes this model feeds, which pick the artifact and tell the engine what it may pin
     shape_policy: ShapePolicy = ShapePolicy()
     threads: ClassVar[int] = 2  # how many threads one run takes for CPU inference
+    narrows: ClassVar[bool] = True  # whether an accelerator runs it at half precision
 
     def __init__(
         self,
@@ -66,8 +67,8 @@ class InferenceModel[O: Options](ABC):
         model_type = self.model_type.replace("-", " ")
         log.info(f"Downloading {model_type} model '{self.model_name}' to {self.model_dir}. This may take a while.")
         snapshot_download(
-            f"{settings.model_organization}/{self.model_name}",
-            revision=settings.model_revision,
+            self.repository,
+            revision=self.revision,
             cache_dir=self.cache_dir,
             local_dir=self.cache_dir,
             ignore_patterns=_IGNORED_PATTERNS.get(self.model_format, []),
@@ -134,9 +135,17 @@ class InferenceModel[O: Options](ABC):
             case ModelFormat.ARMNN:
                 return AnnSession(self.model_path)
             case ModelFormat.ONNX:
-                return OrtSession(self.model_path, self.shape_policy, threads=self.threads)
+                return OrtSession(self.model_path, self.shape_policy, threads=self.threads, narrows=self.narrows)
             case ModelFormat.RKNN:
                 return rknn.RknnSession(self.model_path)
+
+    @property
+    def repository(self) -> str:
+        return f"{settings.model_organization}/{self.model_name}"
+
+    @property
+    def revision(self) -> str:
+        return settings.model_revision
 
     @property
     def model_dir(self) -> Path:

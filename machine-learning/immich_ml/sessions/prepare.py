@@ -42,8 +42,38 @@ def narrowed(spec: GraphSpec) -> Path:
     if not spec.half:
         return spec.model_path
     destination = spec.directory / "model_fp16.onnx"
-    derive(spec.model_path, destination)
+    try:
+        derive(spec.model_path, destination)
+    except onnx.checker.ValidationError:
+        unchained = spec.model_path.with_name("model.unchained.onnx")  # beside weights it may keep in other files
+        try:
+            if not unchain_casts(spec.model_path, unchained):
+                raise
+            derive(unchained, destination)
+        finally:
+            unchained.unlink(missing_ok=True)
     return destination
+
+
+def unchain_casts(source: Path, destination: Path) -> bool:
+    """Has a Cast of a Cast to the same type read what the first one reads, which gives the same values. `derive` drops
+    both when they change nothing, but leaves what read the second one on the output of the first."""
+    model = onnx.load(source.as_posix(), load_external_data=False)
+    casts = {node.output[0]: node for node in model.graph.node if node.op_type == "Cast"}
+    changed = False
+    for node in casts.values():
+        first = casts.get(node.input[0])
+        if first is not None and cast_type(first) == cast_type(node):
+            node.input[0] = first.input[0]
+            changed = True
+    if changed:
+        onnx.save(model, destination.as_posix())
+    return changed
+
+
+def cast_type(node: onnx.NodeProto) -> int:
+    to: int = next(attribute.i for attribute in node.attribute if attribute.name == "to")
+    return to
 
 
 def rewritten(spec: GraphSpec, graph: Path) -> Path:

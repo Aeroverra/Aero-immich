@@ -47,6 +47,7 @@ from immich_ml.models.base import InferenceEntry, InferenceModel
 from immich_ml.models.cache import ModelCache
 from immich_ml.models.clip.textual import MClipTextualEncoder, OpenClipTextualEncoder
 from immich_ml.models.clip.visual import OpenClipVisualEncoder
+from immich_ml.models.constants import PET_MODEL_REVISIONS
 from immich_ml.models.face_attributes.landmarks import FaceLandmarker, head_pose, scale_box
 from immich_ml.models.facial_recognition._rotation import turn
 from immich_ml.models.facial_recognition.detection import FaceDetector
@@ -55,6 +56,8 @@ from immich_ml.models.image_quality.laplacian import LaplacianImageQuality
 from immich_ml.models.ocr.ctc import logits, probabilities
 from immich_ml.models.ocr.detection import TextDetector
 from immich_ml.models.ocr.recognition import TextRecognizer
+from immich_ml.models.pet_recognition.detection import PetDetector
+from immich_ml.models.pet_recognition.recognition import PetRecognizer
 from immich_ml.models.speech_to_text.whisper import WhisperTranscriber
 from immich_ml.models.speech_to_text.whisper import _device as whisper_device
 from immich_ml.schemas import (
@@ -66,6 +69,8 @@ from immich_ml.schemas import (
     ModelSource,
     ModelTask,
     ModelType,
+    PetDetectionOptions,
+    PetRecognitionOptions,
     RotationRetryOptions,
     Shape,
     TextDetectionOptions,
@@ -871,6 +876,44 @@ class TestPreparedGraphs:
         assert spec.facts.half is half
         assert narrowed == (spec.directory / "model_fp16.onnx" if half else spec.model_path)
         assert derive.called is half
+
+    def test_keeps_a_model_that_does_not_narrow_at_full_precision(self, tmp_path: Path) -> None:
+        spec = graph_spec(tmp_path / "model.onnx", ["CUDAExecutionProvider"], narrows=False)
+
+        assert spec.facts.half is False
+        assert prepare_module.narrowed(spec) == spec.model_path
+
+    @pytest.mark.parametrize("chained", [True, False])
+    def test_narrows_a_graph_that_casts_twice_to_one_type(self, tmp_path: Path, chained: bool) -> None:
+        import onnx
+        from onnx import TensorProto, helper
+
+        # as torch exports the position embeddings of DINOv2: the size of the image in patches, cast twice
+        graph = helper.make_graph(
+            [
+                helper.make_node("Shape", ["input"], ["shape"]),
+                helper.make_node("Cast", ["shape"], ["first"], to=TensorProto.INT64),
+                helper.make_node("Cast", ["first" if chained else "shape"], ["second"], to=TensorProto.INT64),
+                helper.make_node("Cast", ["second"], ["sizes"], to=TensorProto.FLOAT),
+                helper.make_node("ReduceSum", ["sizes"], ["sum"], keepdims=0),
+                helper.make_node("Mul", ["input", "sum"], ["output"]),
+            ],
+            "casts",
+            [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["batch", 4])],
+            [helper.make_tensor_value_info("output", TensorProto.FLOAT, ["batch", 4])],
+        )
+        source = tmp_path / "model.onnx"
+        onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=9), source)
+        published = source.read_bytes()
+
+        narrowed = prepare_module.narrowed(graph_spec(source, ["CUDAExecutionProvider"]))
+
+        session = ort.InferenceSession(narrowed.as_posix(), providers=["CPUExecutionProvider"])
+        output = session.run(None, {"input": np.ones((2, 4), dtype=np.float32)})[0]
+        assert output.dtype == np.float16
+        assert np.array_equal(output, np.full((2, 4), 6))
+        assert source.read_bytes() == published
+        assert not list(tmp_path.glob("*.unchained.onnx"))
 
     def test_moves_skewed_regions_onto_the_boundary_without_losing_a_byte(self, tmp_path: Path) -> None:
         import onnx
@@ -2969,6 +3012,220 @@ class TestSpeechToTextEndpoint:
         assert response.status_code == 400
 
 
+def make_pet_outputs(queries: list[tuple[tuple[float, float, float, float], dict[int, float]]]) -> list[np.ndarray]:
+    """RF-DETR's output for a box (center and size, relative to the image) and scores by COCO class per query."""
+    boxes = np.zeros((1, 300, 4), dtype=np.float32)
+    scores = np.full((1, 300, 91), 0.001, dtype=np.float32)
+    for query, (box, classes) in enumerate(queries):
+        boxes[0, query] = box
+        for index, score in classes.items():
+            scores[0, query, index] = score
+    return [boxes, np.log(scores / (1 - scores))]
+
+
+CAT, DOG, HORSE, BEAR, PERSON = 17, 18, 19, 23, 1
+CENTERED = (0.5, 0.5, 0.5, 0.5)
+
+
+class TestPetRecognition:
+    def detect(
+        self,
+        stub_session: Callable[..., mock.Mock],
+        queries: list[tuple[tuple[float, float, float, float], dict[int, float]]],
+        size: tuple[int, int] = (200, 100),
+        min_score: float = 0.5,
+        dtype: type[np.generic] = np.float32,
+    ) -> Any:
+        outputs = [output.astype(dtype) for output in make_pet_outputs(queries)]
+        detector = PetDetector(
+            "rfdetr-nano", cache_dir="test_cache", session=stub_session((1, 3, 384, 384), outputs, name="input")
+        )
+        return detector.predict(Image.new("RGB", size), options=PetDetectionOptions(min_score=min_score))
+
+    @pytest.mark.parametrize("dtype", [np.float32, np.float16])  # a graph narrowed to half answers in it
+    def test_detection(self, stub_session: Callable[..., mock.Mock], dtype: type[np.generic]) -> None:
+        pets = self.detect(
+            stub_session, [(CENTERED, {DOG: 0.9, CAT: 0.2}), ((0.1, 0.2, 0.2, 0.4), {CAT: 0.8})], dtype=dtype
+        )
+
+        assert pets == [
+            {"boundingBox": {"x1": 50, "y1": 25, "x2": 150, "y2": 75}, "score": mock.ANY, "species": "dog"},
+            {"boundingBox": {"x1": 0, "y1": 0, "x2": 40, "y2": 40}, "score": mock.ANY, "species": "cat"},
+        ]
+        assert np.allclose([pet["score"] for pet in pets], [0.9, 0.8], atol=1e-3)
+
+    @pytest.mark.parametrize(
+        ("classes", "species"),
+        [
+            ({HORSE: 0.9, DOG: 0.6}, []),  # not the dog it would be if nothing else could win
+            ({PERSON: 0.9}, []),
+            ({BEAR: 0.9}, []),
+            ({BEAR: 0.9, DOG: 0.6}, ["dog"]),  # some large dogs look like one
+            ({DOG: 0.6, CAT: 0.7}, ["cat"]),  # one animal, not two
+        ],
+    )
+    def test_detection_answers_only_cats_and_dogs(
+        self, stub_session: Callable[..., mock.Mock], classes: dict[int, float], species: list[str]
+    ) -> None:
+        pets = self.detect(stub_session, [(CENTERED, classes)])
+
+        assert [pet["species"] for pet in pets] == species
+
+    def test_detection_applies_min_score_per_request(self, stub_session: Callable[..., mock.Mock]) -> None:
+        queries = [(CENTERED, {DOG: 0.9}), ((0.1, 0.2, 0.2, 0.4), {CAT: 0.4})]
+
+        assert len(self.detect(stub_session, queries)) == 1
+        assert len(self.detect(stub_session, queries, min_score=0.3)) == 2
+
+    def test_detection_answers_an_animal_two_queries_found_once(self, stub_session: Callable[..., mock.Mock]) -> None:
+        queries = [
+            (CENTERED, {CAT: 0.6}),
+            ((0.51, 0.5, 0.5, 0.5), {DOG: 0.8}),
+            ((0.7, 0.5, 0.5, 0.5), {DOG: 0.7}),  # another one beside it
+        ]
+
+        pets = self.detect(stub_session, queries)
+
+        assert [(pet["species"], round(pet["score"], 2)) for pet in pets] == [("dog", 0.8), ("dog", 0.7)]
+
+    def test_detection_clips_to_the_image_and_leaves_out_what_is_too_small(
+        self, stub_session: Callable[..., mock.Mock]
+    ) -> None:
+        queries = [
+            ((0.9, 0.9, 0.6, 0.6), {DOG: 0.9}),
+            ((1.4, 0.5, 0.2, 0.2), {DOG: 0.9}),  # outside of it
+            ((0.5, 0.5, 0.005, 0.5), {DOG: 0.9}),  # one pixel wide
+        ]
+
+        pets = self.detect(stub_session, queries)
+
+        assert [pet["boundingBox"] for pet in pets] == [{"x1": 120, "y1": 60, "x2": 200, "y2": 100}]
+
+    @pytest.mark.parametrize("size", [384, 512])
+    def test_detection_feeds_the_stretched_image_at_the_size_of_the_model(
+        self, stub_session: Callable[..., mock.Mock], size: int
+    ) -> None:
+        session = stub_session((1, 3, size, size), make_pet_outputs([]), name="input")
+        detector = PetDetector("rfdetr-small", cache_dir="test_cache", session=session)
+
+        assert detector.predict(Image.new("RGB", (300, 100), (255, 0, 0)), options=PetDetectionOptions()) == []
+
+        blob = session.run.call_args.args[1]["input"]
+        assert blob.shape == (1, 3, size, size)
+        assert blob.dtype == np.float32
+        # red, green and blue in this order, and no bars around the image
+        expected = [(1 - 0.485) / 0.229, -0.456 / 0.224, -0.406 / 0.225]
+        assert np.allclose(blob, np.array(expected).reshape(1, 3, 1, 1), atol=1e-4)
+
+    def make_pet(self, x1: int, y1: int, x2: int, y2: int, species: str = "dog") -> dict[str, Any]:
+        return {"boundingBox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}, "score": 0.9, "species": species}
+
+    def test_recognition(self, stub_session: Callable[..., mock.Mock]) -> None:
+        image = Image.new("RGB", (200, 100), (0, 0, 255))
+        image.paste((255, 0, 0), (0, 0, 100, 100))
+        session = stub_session((1, 3, 224, 224), name="input", shapes=(Shape(batch=1), Shape(batch=2)))
+        # an embedding that starts with the mean red of its crop
+        session.run.side_effect = lambda _, feed: [
+            np.repeat(feed["input"][:, 0].mean(axis=(1, 2))[:, None], 512, axis=1)
+        ]
+        recognizer = PetRecognizer("pet-recognition-base", cache_dir="test_cache", session=session)
+        pets = [self.make_pet(0, 0, 90, 100), self.make_pet(110, 10, 200, 60, "cat"), self.make_pet(50, 0, 150, 100)]
+
+        recognized = recognizer.predict(image, pets, options=PetRecognitionOptions())
+
+        assert [{key: value for key, value in pet.items() if key != "embedding"} for pet in recognized] == pets
+        embeddings = np.array([orjson.loads(pet["embedding"]) for pet in recognized])
+        assert embeddings.shape == (3, 512)
+        assert np.allclose(embeddings[:, 0], (np.array([1, 0, 0.5]) - 0.485) / 0.229, atol=0.02)
+        fed = [call.args[1]["input"] for call in session.run.call_args_list]
+        assert [blob.shape for blob in fed] == [(2, 3, 224, 224), (1, 3, 224, 224)]
+        assert {blob.dtype for blob in fed} == {np.dtype(np.float32)}
+
+    def test_recognition_returns_early_without_pets(
+        self, pil_image: Image.Image, stub_session: Callable[..., mock.Mock]
+    ) -> None:
+        session = stub_session((1, 3, 224, 224))
+        recognizer = PetRecognizer("pet-recognition-base", cache_dir="test_cache", session=session)
+
+        assert recognizer.predict(pil_image, [], options=PetRecognitionOptions()) == []
+        session.run.assert_not_called()
+
+    def test_set_custom_max_batch_size(self, mocker: MockerFixture) -> None:
+        assert PetRecognizer("pet-recognition-base").shape_policy.dims == (Shape(batch=1), Shape(batch=4))
+
+        mocker.patch.object(settings, "max_batch_size", MaxBatchSize(pet_recognition=1))
+
+        assert PetRecognizer("pet-recognition-base").shape_policy.dims == (Shape(batch=1),)
+
+    @pytest.mark.parametrize("revision", ["v2", "main"])
+    @pytest.mark.parametrize(
+        ("model", "name"), [(PetDetector, "rfdetr-nano"), (PetRecognizer, "open-noodle/pet-recognition-base")]
+    )
+    def test_downloads_the_pinned_commit_whatever_the_settings_name(
+        self,
+        snapshot_download: mock.Mock,
+        mocker: MockerFixture,
+        model: type[InferenceModel[Any]],
+        name: str,
+        revision: str,
+    ) -> None:
+        mocker.patch.object(settings, "model_revision", revision)
+        mocker.patch.object(settings, "model_organization", "immich-testing")
+        name = name.removeprefix("open-noodle/")
+        commit = PET_MODEL_REVISIONS[name]
+
+        model(name).download()
+
+        cache_dir = settings.cache_folder / "pet-recognition" / name / commit
+        snapshot_download.assert_called_once_with(
+            f"open-noodle/{name}",
+            revision=commit,
+            cache_dir=cache_dir,
+            local_dir=cache_dir,
+            ignore_patterns=["*.armnn", "*.rknn"],
+        )
+
+    def test_pins_a_full_commit_for_every_model(self) -> None:
+        assert all(len(commit) == 40 and int(commit, 16) for commit in PET_MODEL_REVISIONS.values())
+
+    def test_answers_the_request_of_the_server(
+        self, stub_session: Callable[..., mock.Mock], deployed_app: TestClient, mocker: MockerFixture
+    ) -> None:
+        models: dict[type[InferenceModel[Any]], InferenceModel[Any]] = {
+            PetDetector: PetDetector(
+                "rfdetr-nano",
+                session=stub_session((1, 3, 384, 384), make_pet_outputs([(CENTERED, {DOG: 0.75})]), name="input"),
+            ),
+            PetRecognizer: PetRecognizer(
+                "pet-recognition-base", session=stub_session((1, 3, 224, 224), [np.zeros((1, 512), dtype=np.float32)])
+            ),
+        }
+        mocker.patch("immich_ml.main.model_cache.get", side_effect=lambda entry, ttl: models[entry.model])
+        request = {
+            "pet-recognition": {
+                "detection": {"modelName": "rfdetr-nano", "options": {"minScore": 0.5, "addedLater": True}},
+                "recognition": {"modelName": "pet-recognition-base", "options": {"addedLater": {}}},
+            }
+        }
+        image = BytesIO()
+        Image.new("RGB", (200, 100)).save(image, format="PNG")
+
+        response = deployed_app.post(
+            "/predict", data={"entries": json.dumps(request)}, files={"image": image.getvalue()}
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert set(body) == {"pet-recognition", "imageHeight", "imageWidth"}
+        assert (body["imageHeight"], body["imageWidth"]) == (100, 200)
+        (pet,) = body["pet-recognition"]
+        assert set(pet) == {"boundingBox", "score", "species", "embedding"}
+        assert pet["boundingBox"] == {"x1": 50, "y1": 25, "x2": 150, "y2": 75}
+        assert pet["score"] == pytest.approx(0.75)
+        assert pet["species"] == "dog"
+        assert orjson.loads(pet["embedding"]) == [0] * 512
+
+
 @pytest.mark.asyncio
 class TestCache:
     async def test_caches(self) -> None:
@@ -3137,6 +3394,21 @@ class TestCache:
             call.args[0] for call in get.call_args_list
         }
 
+    async def test_preloads_pet_recognition_models(self, monkeypatch: MonkeyPatch, mocker: MockerFixture) -> None:
+        monkeypatch.setenv("MACHINE_LEARNING_PRELOAD__PET_RECOGNITION__DETECTION", "rfdetr-nano")
+        monkeypatch.setenv("MACHINE_LEARNING_PRELOAD__PET_RECOGNITION__RECOGNITION", "pet-recognition-base")
+
+        settings = Settings()
+        assert settings.preload is not None
+        get = mocker.patch("immich_ml.main.model_cache.get")
+
+        await preload_models(settings.preload)
+
+        assert {call.args[0] for call in get.call_args_list} >= {
+            InferenceEntry(PetDetector, "rfdetr-nano", PetDetectionOptions()),
+            InferenceEntry(PetRecognizer, "pet-recognition-base", PetRecognitionOptions()),
+        }
+
 
 @pytest.mark.asyncio
 class TestLoad:
@@ -3254,6 +3526,9 @@ def test_reads_each_entrys_options_as_its_model_takes_them(tmp_path: Path) -> No
         {"facial_recognition": {"recognition": {"modelName": "buffalo_l"}}},
         {"clip": {"visaul": {"modelName": "ViT-B-32__openai"}}},
         {"clip": {"visual": {"modelName": "ViT-B-32__openai", "option": {}}}},
+        {"pet-recognition": {"detection": {"modelName": "pet-recognition-base"}}},
+        {"pet-recognition": {"recognition": {"modelName": "rfdetr-nano"}}},
+        {"pet-recognition": {"detection": {"modelName": "rfdetr-large"}}},
         {},
     ],
 )

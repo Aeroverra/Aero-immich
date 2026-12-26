@@ -198,6 +198,21 @@ WEBLATE_TO_FLORES200 = {
 }
 
 
+# models published by the open-noodle organization, each at the commit it was tested at
+_PET_DETECTION_MODELS = {
+    "rfdetr-nano": "1618db5f22919339f4347d436da8c43afaf91926",
+    "rfdetr-small": "2273529e3faaf306659186df6da4333bc2a763dc",
+}
+
+_PET_RECOGNITION_MODELS = {
+    "pet-recognition-small": "9dd4c915be29a81b116b3e30eb996c59d0e7ede0",
+    "pet-recognition-base": "fa30eb7785ceb764d5c2840c4585fb89821be385",
+    "pet-recognition-large": "cff7cf1559cb99596273f26f1eaae117327d8eb1",
+}
+
+PET_MODEL_REVISIONS = _PET_DETECTION_MODELS | _PET_RECOGNITION_MODELS
+
+
 def get_model_source(model_name: str) -> ModelSource | None:
     cleaned_name = clean_name(model_name)
 
@@ -221,5 +236,11 @@ def get_model_source(model_name: str) -> ModelSource | None:
 
     if cleaned_name in WHISPER_REPOS:
         return ModelSource.WHISPER
+
+    if cleaned_name in _PET_DETECTION_MODELS:
+        return ModelSource.RFDETR
+
+    if cleaned_name in _PET_RECOGNITION_MODELS:
+        return ModelSource.DINOV2
 
     return None

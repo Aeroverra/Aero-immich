@@ -29,7 +29,7 @@ from immich_ml.sessions.ort import flush_denormals
 from .config import PreloadModelData, log, settings
 from .models.base import InferenceEntry
 from .models.cache import ModelCache
-from .pipeline import Clip, FacialRecognition, Ocr, PipelineRequest, Slot, SpeechToText
+from .pipeline import Clip, FacialRecognition, Ocr, PetRecognition, PipelineRequest, Slot, SpeechToText
 from .schemas import (
     FaceDetectionOptions,
     FaceRecognitionOptions,
@@ -37,6 +37,8 @@ from .schemas import (
     ModelFormat,
     ModelIdentity,
     Options,
+    PetDetectionOptions,
+    PetRecognitionOptions,
     TextDetectionOptions,
     TextRecognitionOptions,
     TextualOptions,
@@ -116,6 +118,14 @@ async def preload_models(preload: PreloadModelData) -> None:
         *(
             PipelineRequest(speech_to_text=SpeechToText(transcription=Slot(name, TranscriptionOptions())))
             for name in _names(preload.speech_to_text.transcription)
+        ),
+        *(
+            PipelineRequest(pet_recognition=PetRecognition(detection=Slot(name, PetDetectionOptions())))
+            for name in _names(preload.pet_recognition.detection)
+        ),
+        *(
+            PipelineRequest(pet_recognition=PetRecognition(recognition=Slot(name, PetRecognitionOptions())))
+            for name in _names(preload.pet_recognition.recognition)
         ),
     ]
     for entry in (entry for request in requests for entry in request.entries()):

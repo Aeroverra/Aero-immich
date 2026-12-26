@@ -38,16 +38,23 @@ class SpeechToTextSettings(BaseModel):
     transcription: str | None = None
 
 
+class PetRecognitionSettings(BaseModel):
+    recognition: str | None = None
+    detection: str | None = None
+
+
 class PreloadModelData(BaseModel):
     clip: ClipSettings = ClipSettings()
     facial_recognition: FacialRecognitionSettings = FacialRecognitionSettings()
     ocr: OcrSettings = OcrSettings()
     speech_to_text: SpeechToTextSettings = SpeechToTextSettings()
+    pet_recognition: PetRecognitionSettings = PetRecognitionSettings()
 
 
 class MaxBatchSize(BaseModel):
     facial_recognition: int = 4
     ocr: int = 6
+    pet_recognition: int = 4
 
 
 def default_worker_timeout() -> int:

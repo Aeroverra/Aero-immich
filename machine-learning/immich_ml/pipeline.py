@@ -14,6 +14,8 @@ from .models.facial_recognition.recognition import FaceRecognizer
 from .models.image_quality.laplacian import LaplacianImageQuality
 from .models.ocr.detection import TextDetector
 from .models.ocr.recognition import TextRecognizer
+from .models.pet_recognition.detection import PetDetector
+from .models.pet_recognition.recognition import PetRecognizer
 from .models.speech_to_text.whisper import WhisperTranscriber
 from .schemas import (
     FaceAttributesOptions,
@@ -22,6 +24,8 @@ from .schemas import (
     ImageQualityOptions,
     ModelSource,
     Options,
+    PetDetectionOptions,
+    PetRecognitionOptions,
     TextDetectionOptions,
     TextRecognitionOptions,
     TextualOptions,
@@ -87,6 +91,13 @@ class SpeechToText:
 
 @with_config(STRICT)
 @dataclass(frozen=True)
+class PetRecognition:
+    detection: Slot[PetDetectionOptions] | None = None
+    recognition: Slot[PetRecognitionOptions] | None = None
+
+
+@with_config(STRICT)
+@dataclass(frozen=True)
 class PipelineRequest:
     clip: Clip = field(default_factory=Clip)
     facial_recognition: Annotated[FacialRecognition, Field(alias="facial-recognition")] = field(
@@ -96,6 +107,7 @@ class PipelineRequest:
     face_attributes: Annotated[FaceAttributes, Field(alias="face-attributes")] = field(default_factory=FaceAttributes)
     image_quality: Annotated[ImageQuality, Field(alias="image-quality")] = field(default_factory=ImageQuality)
     speech_to_text: Annotated[SpeechToText, Field(alias="speech-to-text")] = field(default_factory=SpeechToText)
+    pet_recognition: Annotated[PetRecognition, Field(alias="pet-recognition")] = field(default_factory=PetRecognition)
 
     def entries(self) -> Iterator[InferenceEntry[Any]]:
         if (visual := self.clip.visual) is not None:
@@ -116,3 +128,7 @@ class PipelineRequest:
             yield quality.entry(LaplacianImageQuality)
         if (transcription := self.speech_to_text.transcription) is not None:
             yield transcription.entry(WhisperTranscriber)
+        if (pets := self.pet_recognition.detection) is not None:
+            yield pets.entry(PetDetector)
+        if (identities := self.pet_recognition.recognition) is not None:
+            yield identities.entry(PetRecognizer)

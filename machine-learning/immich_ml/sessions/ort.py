@@ -115,6 +115,7 @@ class GraphSpec:
     providers: list[str]
     disabled_optimizers: list[str]
     threads: int = 2  # for the CPU, where they are not configured
+    narrows: bool = True  # to half precision, where the provider computes in it
 
     @property
     def provider(self) -> str:
@@ -154,7 +155,7 @@ class GraphSpec:
 
     @cached_property
     def half(self) -> bool:
-        return not (settings.legacy_models or self.provider == "CPUExecutionProvider")
+        return self.narrows and not (settings.legacy_models or self.provider == "CPUExecutionProvider")
 
     @cached_property
     def facts(self) -> Facts:
@@ -293,7 +294,12 @@ def _cpu() -> str:
 
 class OrtSession:
     def __init__(
-        self, model_path: Path | str, policy: ShapePolicy, providers: list[str] | None = None, threads: int = 2
+        self,
+        model_path: Path | str,
+        policy: ShapePolicy,
+        providers: list[str] | None = None,
+        threads: int = 2,
+        narrows: bool = True,
     ) -> None:
         self.model_path = Path(model_path)
         self.policy = policy
@@ -302,6 +308,7 @@ class OrtSession:
         self.disabled_optimizers = _disabled_optimizers_default(self.providers)
         log.debug(f"Setting disabled_optimizers to {self.disabled_optimizers}")
         self.threads = threads
+        self.narrows = narrows
         self.dynamic = self.providers[0] in DYNAMIC_PROVIDERS
         # the shapes to snap onto, where a dim a shape leaves out takes any size
         self.shapes = (policy.pinned,) if self.dynamic else policy.dims
@@ -328,6 +335,7 @@ class OrtSession:
                     self.providers,
                     self.disabled_optimizers,
                     self.threads,
+                    self.narrows,
                 )
                 graph = self.graphs[shape] = OrtGraph(spec)
             return graph

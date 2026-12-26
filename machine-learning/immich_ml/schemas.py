@@ -27,6 +27,7 @@ class ModelTask(StrEnum):
     SEARCH = "clip"
     OCR = "ocr"
     SPEECH_TO_TEXT = "speech-to-text"
+    PET_RECOGNITION = "pet-recognition"
 
 
 class ModelType(StrEnum):
@@ -46,12 +47,14 @@ class ModelFormat(StrEnum):
 
 
 class ModelSource(StrEnum):
+    DINOV2 = "dinov2"
     INSIGHTFACE = "insightface"
     MCLIP = "mclip"
     MEDIAPIPE = "mediapipe"
     OPENCLIP = "openclip"
     OPENCV = "opencv"
     PADDLE = "paddle"
+    RFDETR = "rfdetr"
     WHISPER = "whisper"
 
 
@@ -151,6 +154,19 @@ class FacesWithCandidates(TypedDict):
 
 
 FacialRecognitionOutput = list[DetectedFace] | FacesWithCandidates
+
+
+PetSpecies = Literal["cat", "dog"]
+
+
+class DetectedPet(TypedDict):
+    boundingBox: BoundingBox
+    score: float
+    species: PetSpecies
+
+
+class RecognizedPet(DetectedPet):
+    embedding: str
 
 
 class FaceAttributesBox(TypedDict):
@@ -260,6 +276,16 @@ class TranscriptionOptions(Options):
     compute_type: Annotated[TranscriptionComputeType, Field(alias="computeType")] = "auto"
     vad_filter: Annotated[bool, Field(alias="vadFilter")] = True
     beam_size: Annotated[int, Field(alias="beamSize", ge=1)] = 5
+
+
+@dataclass(frozen=True)
+class PetDetectionOptions(Options):
+    min_score: Annotated[float, Field(alias="minScore")] = 0.5
+
+
+@dataclass(frozen=True)
+class PetRecognitionOptions(Options):
+    pass
 
 
 InferenceResponse = dict[str, Any]
