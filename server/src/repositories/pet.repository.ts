@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { sql, type Insertable, type Kysely, type NotNull } from 'kysely';
+import { sql, type ExpressionBuilder, type Insertable, type Kysely, type NotNull } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { PetSpecies, SourceType, VectorIndex } from 'src/enum.js';
@@ -29,6 +29,15 @@ export interface RefreshPets {
   faceIdsToClear: string[];
   embeddings: Insertable<PetSearchTable>[];
 }
+
+const isInClusterGroup = (eb: ExpressionBuilder<DB, 'asset_face'>, clusterGroupId: string) =>
+  eb.exists(
+    eb
+      .selectFrom('asset')
+      .innerJoin('user', 'user.id', 'asset.ownerId')
+      .whereRef('asset.id', '=', 'asset_face.assetId')
+      .where('user.clusterGroupId', '=', clusterGroupId),
+  );
 
 @Injectable()
 export class PetRepository {
@@ -99,20 +108,26 @@ export class PetRepository {
     });
   }
 
-  /** Takes every detected pet off the pet it was recognized as, faces drawn by hand or read from metadata stay */
-  @GenerateSql()
-  async unassignDetected(): Promise<void> {
+  /**
+  Takes the detected pets the model has read off the pet they were recognized as. Faces drawn by hand or read from
+  metadata stay, and so do pets another model has read, which cannot be recognized until they are read again.
+  */
+  @GenerateSql({ params: [DummyValue.STRING, DummyValue.UUID] })
+  async unassignDetected(modelName: string, clusterGroupId?: string): Promise<void> {
     await this.db
       .updateTable('asset_face')
       .set({ personGroupId: null })
       .where('asset_face.sourceType', '=', SourceType.MachineLearning)
       .where('asset_face.personGroupId', 'is not', null)
-      .where('asset_face.id', 'in', (eb) => eb.selectFrom('pet_search').select('pet_search.faceId'))
+      .where('asset_face.id', 'in', (eb) =>
+        eb.selectFrom('pet_search').select('pet_search.faceId').where('pet_search.modelName', '=', modelName),
+      )
+      .$if(!!clusterGroupId, (qb) => qb.where((eb) => isInClusterGroup(eb, clusterGroupId!)))
       .execute();
   }
 
-  @GenerateSql({ params: [DummyValue.STRING], stream: true })
-  streamUnassigned(modelName: string) {
+  @GenerateSql({ params: [DummyValue.STRING, DummyValue.UUID], stream: true })
+  streamUnassigned(modelName: string, clusterGroupId?: string) {
     return this.db
       .selectFrom('asset_face')
       .innerJoin('pet_search', 'pet_search.faceId', 'asset_face.id')
@@ -122,6 +137,7 @@ export class PetRepository {
       .where('asset_face.personGroupId', 'is', null)
       .where('asset_face.deletedAt', 'is', null)
       .where('asset_face.isVisible', 'is', true)
+      .$if(!!clusterGroupId, (qb) => qb.where((eb) => isInClusterGroup(eb, clusterGroupId!)))
       .stream();
   }
 
@@ -267,9 +283,19 @@ export class PetRepository {
     });
   }
 
+  /** Makes a pet a person. Detected pets that were deleted from it leave, so restoring one does not bring it back */
   @GenerateSql({ params: [DummyValue.UUID] })
   async removeSpecies(personGroupId: string): Promise<void> {
-    await this.db.deleteFrom('person_group_pet').where('personGroupId', '=', personGroupId).execute();
+    await this.db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('person_group_pet').where('personGroupId', '=', personGroupId).execute();
+      await trx
+        .updateTable('asset_face')
+        .set({ personGroupId: null })
+        .where('asset_face.personGroupId', '=', personGroupId)
+        .where('asset_face.deletedAt', 'is not', null)
+        .where('asset_face.id', 'in', (eb) => eb.selectFrom('pet_search').select('pet_search.faceId'))
+        .execute();
+    });
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -279,6 +305,7 @@ export class PetRepository {
       .innerJoin('pet_search', 'pet_search.faceId', 'asset_face.id')
       .select('asset_face.id')
       .where('asset_face.personGroupId', '=', personGroupId)
+      .where('asset_face.deletedAt', 'is', null)
       .limit(1)
       .executeTakeFirst();
 

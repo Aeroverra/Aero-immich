@@ -344,6 +344,10 @@ export interface IIntegrityPathWithChecksumJob {
   items: { path: string; reportId: string | null; checksum?: string | null }[];
 }
 
+export interface IPetRecognitionQueueAll extends IBaseJob {
+  clusterGroupId?: string;
+}
+
 export interface IFacialRecognitionQueueAll extends INightlyJob {
   clusterGroupId?: string;
 }
@@ -422,7 +426,7 @@ export type JobItem =
   // Pet Recognition
   | { name: JobName.AssetDetectPetsQueueAll; data: IBaseJob }
   | { name: JobName.AssetDetectPets; data: IEntityJob }
-  | { name: JobName.PetRecognitionQueueAll; data: IBaseJob }
+  | { name: JobName.PetRecognitionQueueAll; data: IPetRecognitionQueueAll }
   | { name: JobName.PetRecognition; data: IDeferrableJob }
 
   // Face Attributes

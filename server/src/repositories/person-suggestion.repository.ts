@@ -84,6 +84,17 @@ const isShownFace = (eb: ExpressionBuilder<DB, any>, scope: PrivateScope) =>
     isInScope(eb, scope),
   ]);
 
+/** a pet and a person are never the same */
+const isSameKind = (eb: ExpressionBuilder<DB, any>) => {
+  const isPet = (table: string) =>
+    eb.exists(
+      eb
+        .selectFrom('person_group_pet')
+        .whereRef('person_group_pet.personGroupId', '=', sql.ref(`${table}.personGroupId`)),
+    );
+  return eb(isPet('candidate'), '=', isPet('target'));
+};
+
 /** a list of uuids as a postgres array literal */
 const asArray = (values: string[]) => `{${values}}`;
 
@@ -144,6 +155,7 @@ export class PersonSuggestionRepository {
       .select(['candidate.faces as faces', 'target.faces as targetFaces'])
       .select(similarity.as('similarity'))
       .where('candidate.name', '=', '')
+      .where((eb) => isSameKind(eb))
       .where((eb) =>
         eb.or([eb('target.name', '!=', ''), eb('candidate.personGroupId', '<', eb.ref('target.personGroupId'))]),
       )
@@ -542,7 +554,7 @@ export class PersonSuggestionRepository {
         .where('target.isHidden', '=', false)
         .where((eb) =>
           eb.or([
-            eb.and([eb('candidate.isHidden', '=', false), eb('candidate.name', '=', '')]),
+            eb.and([eb('candidate.isHidden', '=', false), eb('candidate.name', '=', ''), isSameKind(eb)]),
             // a face without a person, or with an unnamed one (questions created through the API); a face that went to
             // a named person in the meantime has its answer
             eb.and([

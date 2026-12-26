@@ -23,6 +23,7 @@ import {
   PersonSuggestionKind,
   PersonSuggestionSource,
   PersonSuggestionStatus,
+  PetSpecies,
   QueueName,
   StorageFolder,
 } from 'src/enum.js';
@@ -167,6 +168,7 @@ export class PersonSuggestionService extends BaseService {
         [candidate, target] = [target, candidate];
       }
 
+      this.requireSameKind(candidate, target);
       pair = { personGroupId: candidate.personGroupId, targetPersonGroupId: target.personGroupId };
     } else {
       const faceId = dto.faceId!;
@@ -174,6 +176,10 @@ export class PersonSuggestionService extends BaseService {
       const face = await this.personRepository.getFaceById(faceId, { viewingUserId: ownerId });
       if (face.personGroupId === target.personGroupId) {
         throw new BadRequestException('The face already belongs to the person');
+      }
+
+      if (face.species) {
+        this.requireSameKind(face, target);
       }
 
       pair = { faceId, targetPersonGroupId: target.personGroupId };
@@ -660,6 +666,10 @@ export class PersonSuggestionService extends BaseService {
     if (suggestion.faceId) {
       await this.requireAccess({ auth, permission: Permission.PersonReassign, ids: [suggestion.faceId] });
       const face = await this.personRepository.getFaceById(suggestion.faceId, { viewingUserId: ownerId });
+      if (face.species) {
+        this.requireSameKind(face, target);
+      }
+
       const undo: PersonSuggestionUndo = { personGroupId: face.personGroupId, faceIds: [face.id] };
       const updated = await this.personSuggestionRepository.update(suggestion.id, {
         status: PersonSuggestionStatus.Same,
@@ -691,6 +701,8 @@ export class PersonSuggestionService extends BaseService {
       throw new BadRequestException('Person not found');
     }
 
+    this.requireSameKind(candidate, target);
+
     const isNaming = !!name && !target.name;
     const undo: PersonSuggestionUndo = {
       personGroupId: candidateGroupId,
@@ -701,6 +713,7 @@ export class PersonSuggestionService extends BaseService {
         isHidden: candidate.isHidden,
         isFavorite: candidate.isFavorite,
         color: candidate.color,
+        species: candidate.species,
       },
       ...(isNaming && { targetName: target.name }),
     };
@@ -782,6 +795,9 @@ export class PersonSuggestionService extends BaseService {
           isFavorite: undo.person?.isFavorite ?? false,
           color: undo.person?.color ?? null,
         });
+        if (undo.person?.species) {
+          await this.petRepository.setSpecies(personGroupId, undo.person.species);
+        }
       }
 
       await this.personSuggestionRepository.moveFaces(faceIds, targetPersonGroupId, personGroupId);
@@ -794,6 +810,12 @@ export class PersonSuggestionService extends BaseService {
 
     if (target.faceAssetId && faceIds.includes(target.faceAssetId)) {
       await this.setFeatureFace(ownerId, targetPersonGroupId);
+    }
+  }
+
+  private requireSameKind(a: { species: PetSpecies | null }, b: { species: PetSpecies | null }) {
+    if (Boolean(a.species) !== Boolean(b.species)) {
+      throw new BadRequestException('A pet and a person cannot be the same');
     }
   }
 

@@ -11,7 +11,7 @@ import {
   type Generated,
 } from '@immich/sql-tools';
 import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { PersonSuggestionKind, PersonSuggestionSource, PersonSuggestionStatus } from 'src/enum.js';
+import { PersonSuggestionKind, PersonSuggestionSource, PersonSuggestionStatus, PetSpecies } from 'src/enum.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
@@ -29,6 +29,7 @@ export type PersonSuggestionUndo = {
     isHidden: boolean;
     isFavorite: boolean;
     color: string | null;
+    species?: PetSpecies | null;
   };
   /** the target's name before the answer named it */
   targetName?: string;

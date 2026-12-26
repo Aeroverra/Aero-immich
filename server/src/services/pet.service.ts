@@ -150,7 +150,7 @@ export class PetService extends BaseService {
   }
 
   @OnJob({ name: JobName.PetRecognitionQueueAll, queue: QueueName.PetRecognition })
-  handleQueueRecognizePets({ force }: JobOf<JobName.PetRecognitionQueueAll>): Promise<JobStatus> {
+  handleQueueRecognizePets({ force, clusterGroupId }: JobOf<JobName.PetRecognitionQueueAll>): Promise<JobStatus> {
     return this.databaseRepository.withLock(DatabaseLock.PetRecognition, async () => {
       const { machineLearning } = await this.getConfig({ withCache: false });
       if (!isPetRecognitionEnabled(machineLearning)) {
@@ -159,8 +159,9 @@ export class PetService extends BaseService {
 
       await this.jobRepository.waitForQueueCompletion(QueueName.ThumbnailGeneration, QueueName.PetDetection);
 
+      const { modelName } = machineLearning.petRecognition;
       if (force) {
-        await this.petRepository.unassignDetected();
+        await this.petRepository.unassignDetected(modelName, clusterGroupId);
         await this.cleanup();
       } else {
         const { waiting } = await this.jobRepository.getJobCounts(QueueName.PetRecognition);
@@ -172,7 +173,7 @@ export class PetService extends BaseService {
 
       await this.databaseRepository.prewarm(VectorIndex.Pet);
 
-      const pets = this.petRepository.streamUnassigned(machineLearning.petRecognition.modelName);
+      const pets = this.petRepository.streamUnassigned(modelName, clusterGroupId);
       for await (const batch of batched(pets)) {
         await this.jobRepository.queueAll(
           batch.map(({ id }) => ({ name: JobName.PetRecognition, data: { id, deferred: false } })),

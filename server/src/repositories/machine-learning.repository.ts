@@ -333,11 +333,12 @@ export class MachineLearningRepository {
 
   `older` is the same request without the options an older service does not know. A server that refuses the request
   is asked again with it, and is asked with it alone for the next minutes.
+  A server that refuses a task that `isNew` is an older one, which is still healthy for the other tasks.
   */
   private async predict<T>(
     payload: ModelPayload,
     config: MachineLearningRequest,
-    { long = false, older }: { long?: boolean; older?: MachineLearningRequest } = {},
+    { long = false, older, isNew = false }: { long?: boolean; older?: MachineLearningRequest; isNew?: boolean } = {},
   ): Promise<T> {
     const formData = await this.getFormData(payload, config);
     const olderFormData = older && this.withEntries(formData, older);
@@ -349,6 +350,7 @@ export class MachineLearningRepository {
     ]) {
       const bodies = olderFormData ? [formData, olderFormData] : [formData];
       const asked = Date.now() < (this.olderUntil[url] ?? 0) ? bodies.slice(-1) : bodies;
+      let isRefused = false;
       for (const body of asked) {
         try {
           const response = long
@@ -365,6 +367,7 @@ export class MachineLearningRepository {
             return response.json();
           }
 
+          isRefused = isNew && response.status >= 400 && response.status < 500;
           this.logger.warn(
             `Machine learning request to "${url}" failed with status ${response.status}: ${response.statusText}`,
           );
@@ -374,7 +377,7 @@ export class MachineLearningRepository {
         }
       }
 
-      if (!long) {
+      if (!long && !isRefused) {
         this.setHealthy(url, false);
       }
     }
@@ -433,7 +436,11 @@ export class MachineLearningRepository {
         [ModelType.RECOGNITION]: { modelName },
       },
     };
-    const { imageHeight, imageWidth, ...response } = await this.predict<PetRecognitionResponse>({ imagePath }, request);
+    const { imageHeight, imageWidth, ...response } = await this.predict<PetRecognitionResponse>(
+      { imagePath },
+      request,
+      { isNew: true },
+    );
     return { imageHeight, imageWidth, pets: response[ModelTask.PET_RECOGNITION] };
   }
 

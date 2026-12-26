@@ -143,34 +143,32 @@
       </div>
     {:else}
       <div class="mt-4 flex immich-scrollbar flex-wrap gap-2 overflow-y-auto">
-        {#each showPeople as person (person.id)}
-          {#if !editedFace.person || person.id !== editedFace.person.id}
-            {const name = $derived(getPersonName($t, person))}
-            <div class="w-fit">
-              <button type="button" class="w-22.5" onclick={() => onReassign(person)}>
-                <div class="relative">
-                  <ImageThumbnail
-                    curve
-                    shadow
-                    url={getPeopleThumbnailUrl(person)}
-                    altText={$getPersonNameWithHiddenValue(name, person.isHidden)}
-                    title={$getPersonNameWithHiddenValue(name, person.isHidden)}
-                    widthStyle="90px"
-                    heightStyle="90px"
-                    hidden={person.isHidden}
-                  />
-                  <PetBadge species={person.species} />
-                </div>
-
-                <p
-                  class={['mt-1 truncate font-medium', person.species && !person.name && 'text-xs']}
+        {#each showPeople.filter(({ id }) => id !== editedFace.person?.id) as person (person.id)}
+          {const name = $derived(getPersonName($t, person))}
+          <div class="w-fit">
+            <button type="button" class="w-22.5" onclick={() => onReassign(person)}>
+              <div class="relative">
+                <ImageThumbnail
+                  curve
+                  shadow
+                  url={getPeopleThumbnailUrl(person)}
+                  altText={$getPersonNameWithHiddenValue(name, person.isHidden)}
                   title={$getPersonNameWithHiddenValue(name, person.isHidden)}
-                >
-                  {name}
-                </p>
-              </button>
-            </div>
-          {/if}
+                  widthStyle="90px"
+                  heightStyle="90px"
+                  hidden={person.isHidden}
+                />
+                <PetBadge species={person.species} />
+              </div>
+
+              <p
+                class={['mt-1 truncate font-medium', person.species && !person.name && 'text-xs']}
+                title={$getPersonNameWithHiddenValue(name, person.isHidden)}
+              >
+                {name}
+              </p>
+            </button>
+          </div>
         {:else}
           {#if isPet}
             <p class="text-gray-500">{$t('search_no_pets')}</p>

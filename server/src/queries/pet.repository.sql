@@ -44,6 +44,17 @@ where
       "pet_search"."faceId"
     from
       "pet_search"
+    where
+      "pet_search"."modelName" = $3
+  )
+  and exists (
+    select
+    from
+      "asset"
+      inner join "user" on "user"."id" = "asset"."ownerId"
+    where
+      "asset"."id" = "asset_face"."assetId"
+      and "user"."clusterGroupId" = $4
   )
 
 -- PetRepository.streamUnassigned
@@ -58,6 +69,15 @@ where
   and "asset_face"."personGroupId" is null
   and "asset_face"."deletedAt" is null
   and "asset_face"."isVisible" is true
+  and exists (
+    select
+    from
+      "asset"
+      inner join "user" on "user"."id" = "asset"."ownerId"
+    where
+      "asset"."id" = "asset_face"."assetId"
+      and "user"."clusterGroupId" = $3
+  )
 
 -- PetRepository.getForRecognition
 select
@@ -160,9 +180,23 @@ set
 rollback
 
 -- PetRepository.removeSpecies
+begin
 delete from "person_group_pet"
 where
   "personGroupId" = $1
+update "asset_face"
+set
+  "personGroupId" = $1
+where
+  "asset_face"."personGroupId" = $2
+  and "asset_face"."deletedAt" is not null
+  and "asset_face"."id" in (
+    select
+      "pet_search"."faceId"
+    from
+      "pet_search"
+  )
+commit
 
 -- PetRepository.hasDetected
 select
@@ -172,5 +206,6 @@ from
   inner join "pet_search" on "pet_search"."faceId" = "asset_face"."id"
 where
   "asset_face"."personGroupId" = $1
+  and "asset_face"."deletedAt" is null
 limit
   $2

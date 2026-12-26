@@ -61,6 +61,19 @@ from
   inner join "centroid" as "target" on "target"."personGroupId" != "candidate"."personGroupId"
 where
   "candidate"."name" = $10
+  and exists (
+    select
+    from
+      "person_group_pet"
+    where
+      "person_group_pet"."personGroupId" = "candidate"."personGroupId"
+  ) = exists (
+    select
+    from
+      "person_group_pet"
+    where
+      "person_group_pet"."personGroupId" = "target"."personGroupId"
+  )
   and (
     "target"."name" != $11
     or "candidate"."personGroupId" < "target"."personGroupId"
@@ -397,6 +410,19 @@ where
     (
       "candidate"."isHidden" = $9
       and "candidate"."name" = $10
+      and exists (
+        select
+        from
+          "person_group_pet"
+        where
+          "person_group_pet"."personGroupId" = "candidate"."personGroupId"
+      ) = exists (
+        select
+        from
+          "person_group_pet"
+        where
+          "person_group_pet"."personGroupId" = "target"."personGroupId"
+      )
     )
     or (
       "face"."id" is not null
@@ -675,6 +701,19 @@ where
     (
       "candidate"."isHidden" = $9
       and "candidate"."name" = $10
+      and exists (
+        select
+        from
+          "person_group_pet"
+        where
+          "person_group_pet"."personGroupId" = "candidate"."personGroupId"
+      ) = exists (
+        select
+        from
+          "person_group_pet"
+        where
+          "person_group_pet"."personGroupId" = "target"."personGroupId"
+      )
     )
     or (
       "face"."id" is not null

@@ -1,6 +1,15 @@
 import { Kysely } from 'kysely';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
-import { AssetFileType, AssetVisibility, JobName, JobStatus, PetSpecies, SourceType } from 'src/enum.js';
+import { PersonUserRole } from 'src/dtos/person.dto.js';
+import {
+  AssetFileType,
+  AssetVisibility,
+  JobName,
+  JobStatus,
+  PersonSuggestionStatus,
+  PetSpecies,
+  SourceType,
+} from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
@@ -23,6 +32,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
 import { DB } from 'src/schema/index.js';
+import { PersonSuggestionService } from 'src/services/person-suggestion.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { PetService } from 'src/services/pet.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
@@ -341,6 +351,37 @@ describe(PetService.name, () => {
       await expect(getMissing()).resolves.toEqual(expect.arrayContaining(photos));
     });
 
+    it('should leave the pets another model has read, which cannot be recognized yet', async () => {
+      const { getPets, newRecognizedDog, setConfig, sut } = await setup();
+      const { photos, personGroupId } = await newRecognizedDog();
+      await setConfig({ modelName: 'pet-recognition-small' });
+
+      await sut.handleQueueRecognizePets({ force: true });
+
+      await expect(getPets(photos[0])).resolves.toEqual([expect.objectContaining({ personGroupId })]);
+    });
+
+    it('should regroup the pets of one cluster group', async () => {
+      const { ctx, getPets, newPhoto, newRecognizedDog, sut, user } = await setup();
+      const { photos, personGroupId } = await newRecognizedDog();
+      const { user: stranger } = await ctx.newUser();
+      const { person } = await ctx.newPerson({ ownerId: stranger.id, name: 'Bella' });
+      const other = await newPhoto([newPet(3, 1)], { ownerId: stranger.id });
+      const [pet] = await getPets(other);
+      await ctx.get(PersonRepository).reassignFaces({ faceIds: [pet.id], newPersonGroupId: person.personGroupId });
+      const { clusterGroupId } = await ctx.database
+        .selectFrom('user')
+        .select('clusterGroupId')
+        .where('id', '=', stranger.id)
+        .executeTakeFirstOrThrow();
+      expect(user.id).not.toBe(stranger.id);
+
+      await sut.handleQueueRecognizePets({ force: true, clusterGroupId });
+
+      await expect(getPets(other)).resolves.toEqual([expect.objectContaining({ personGroupId: null })]);
+      await expect(getPets(photos[0])).resolves.toEqual([expect.objectContaining({ personGroupId })]);
+    });
+
     it('should take detected pets off their pet and queue them again', async () => {
       const { getPets, jobs, newRecognizedDog, sut } = await setup();
       const { photos } = await newRecognizedDog();
@@ -456,6 +497,81 @@ describe(PetService.name, () => {
       );
       await personService.update(auth, personGroupId, { species: PetSpecies.Cat });
       await expect(getPets(photos[0])).resolves.toEqual([expect.objectContaining({ species: 'cat' })]);
+    });
+
+    it('should make a person a pet no more once its detected pets were deleted', async () => {
+      const { auth, ctx, getPets, newRecognizedDog, personService } = await setup();
+      const { photos, personGroupId } = await newRecognizedDog();
+      for (const id of photos) {
+        const [pet] = await getPets(id);
+        await ctx.database.updateTable('asset_face').set({ deletedAt: new Date() }).where('id', '=', pet.id).execute();
+      }
+
+      const person = await personService.update(auth, personGroupId, { species: null });
+      expect(person.species).toBeUndefined();
+      await expect(getPets(photos[0])).resolves.toEqual([expect.objectContaining({ personGroupId: null })]);
+    });
+
+    it('should make a new pet of photos of a pet, also when the first has a box drawn by hand', async () => {
+      const { auth, ctx, getPerson, getPets, newPhoto, newRecognizedDog, personService, user } = await setup();
+      const { photos, personGroupId } = await newRecognizedDog();
+      const byHand = await newPhoto();
+      await ctx.newAssetFace({ assetId: byHand, personGroupId, sourceType: SourceType.Manual });
+      const { person } = await ctx.newPerson({ ownerId: user.id });
+
+      await personService.reassignFaces(auth, person.personGroupId, {
+        data: [byHand, photos[0]].map((assetId) => ({ assetId, personId: personGroupId })),
+      });
+
+      await expect(getPerson(person.personGroupId)).resolves.toMatchObject({ species: 'dog' });
+      await expect(getPets(photos[0])).resolves.toEqual([
+        expect.objectContaining({ personGroupId: person.personGroupId }),
+      ]);
+    });
+
+    it('should not let someone who is only shown a person change its species', async () => {
+      const { ctx, getPerson, personService, user } = await setup();
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Bob' });
+      const { user: friend } = await ctx.newUser();
+      const share = (role: PersonUserRole) =>
+        ctx.newPersonUser({ personGroupId: person.personGroupId, sharedById: user.id, sharedWithId: friend.id, role });
+      await share(PersonUserRole.Read);
+
+      await expect(
+        personService.update(factory.auth({ user: friend }), person.personGroupId, { species: PetSpecies.Dog }),
+      ).rejects.toThrow('Only someone who can edit a shared person can change its species');
+      await expect(getPerson(person.personGroupId)).resolves.toMatchObject({ species: null });
+    });
+
+    it('should never ask whether a pet and a person are the same, and bring a merged pet back as a pet', async () => {
+      const { auth, ctx, getPerson, getPets, newPhoto, newRecognizedDog, user } = await setup();
+      const { sut: suggestions, ctx: suggestionCtx } = newMediumService(PersonSuggestionService, {
+        database: defaultDatabase,
+        ...options,
+      });
+      suggestionCtx.getMock(JobRepository).queue.mockResolvedValue();
+      const rex = await newRecognizedDog(1);
+      const again = await newRecognizedDog(2);
+      await ctx.get(PersonRepository).update({ ownerId: user.id, personGroupId: again.personGroupId, name: '' });
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Someone' });
+      await ctx.newAssetFace({ assetId: await newPhoto(), personGroupId: person.personGroupId });
+
+      await expect(
+        suggestions.create(auth, { personId: again.personGroupId, targetPersonId: person.personGroupId }),
+      ).rejects.toThrow('A pet and a person cannot be the same');
+      const [pet] = await getPets(again.photos[0]);
+      await expect(suggestions.create(auth, { faceId: pet.id, targetPersonId: person.personGroupId })).rejects.toThrow(
+        'A pet and a person cannot be the same',
+      );
+
+      const { id } = await suggestions.create(auth, {
+        personId: again.personGroupId,
+        targetPersonId: rex.personGroupId,
+      });
+      await suggestions.answer(auth, id, { answer: PersonSuggestionStatus.Same });
+      await expect(getPerson(again.personGroupId)).resolves.toBeUndefined();
+      await suggestions.undoAnswer(auth, id);
+      await expect(getPerson(again.personGroupId)).resolves.toMatchObject({ species: 'dog' });
     });
 
     it('should keep the species when a user leaves a cluster group', async () => {

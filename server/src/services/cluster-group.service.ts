@@ -114,6 +114,10 @@ export class ClusterGroupService extends BaseService {
       name: JobName.FacialRecognitionQueueAll,
       data: { clusterGroupId: id, force: true },
     });
+    await this.jobRepository.queue({
+      name: JobName.PetRecognitionQueueAll,
+      data: { clusterGroupId: id, force: true },
+    });
   }
 
   async leave(auth: AuthDto, clusterGroupId: string): Promise<void> {

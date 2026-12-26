@@ -163,6 +163,13 @@ export class PersonService extends BaseService {
         { viewingUserId: auth.user.id },
       );
 
+      // someone new who gets photos of a pet is a pet, whichever of its faces comes first
+      const species = faces.find(({ person }) => person?.species)?.person?.species;
+      if (species && !person.species && !(await this.personRepository.getRandomFace(person.personGroupId))) {
+        person.species = species;
+        await this.petRepository.setSpecies(person.personGroupId, species);
+      }
+
       // a face answered to be someone else is never moved to this person
       const different = new Set(
         await this.personSuggestionRepository.getFacesDifferentFrom(
@@ -591,16 +598,6 @@ export class PersonService extends BaseService {
       ids: [{ personGroupId, ownerId: targetOwnerId }],
     });
 
-    if (species) {
-      await this.petRepository.setSpecies(personGroupId, species);
-    } else if (species === null) {
-      if (await this.petRepository.hasDetected(personGroupId)) {
-        throw new BadRequestException('A pet with detected photos cannot be turned into a person');
-      }
-
-      await this.petRepository.removeSpecies(personGroupId);
-    }
-
     if (!userIdOverride && hasSharedProperties) {
       await this.personRepository.updateForWritableOwners({ userId: auth.user.id, personGroupId }, { name, birthDate });
     }
@@ -615,6 +612,10 @@ export class PersonService extends BaseService {
       }
 
       faceId = face.id;
+    }
+
+    if (species !== undefined) {
+      await this.updateSpecies(auth, personGroupId, species);
     }
 
     const person = await this.personRepository.update({
@@ -636,7 +637,7 @@ export class PersonService extends BaseService {
     }
 
     if (!hasSharedProperties) {
-      return { person, userIds: [person.ownerId] };
+      return { person, userIds: species === undefined ? [person.ownerId] : await this.getOwnerIds([personGroupId]) };
     }
 
     const writableOwnerIds = userIdOverride
@@ -659,6 +660,25 @@ export class PersonService extends BaseService {
     ];
 
     return { person, userIds };
+  }
+
+  /** The species is the same for everyone who has the person, so it takes more than being shown them */
+  private async updateSpecies(auth: AuthDto, personGroupId: string, species: PetSpecies | null) {
+    const person = await this.personRepository.getByGroupId({ ownerId: auth.user.id, personGroupId });
+    if (person?.sharedBy.some(({ role }) => role === PersonUserRole.Read)) {
+      throw new BadRequestException('Only someone who can edit a shared person can change its species');
+    }
+
+    if (species) {
+      await this.petRepository.setSpecies(personGroupId, species);
+      return;
+    }
+
+    if (await this.petRepository.hasDetected(personGroupId)) {
+      throw new BadRequestException('A pet with detected photos cannot be turned into a person');
+    }
+
+    await this.petRepository.removeSpecies(personGroupId);
   }
 
   @Chunked()
