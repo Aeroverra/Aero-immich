@@ -67,6 +67,12 @@ import {
   getQueuesQuery,
 } from '#lib/queries/queue.query.ts';
 import {
+  getReviewLowQualityQuery,
+  getReviewMonthQuery,
+  getReviewMonthsQuery,
+  getReviewStatisticsQuery,
+} from '#lib/queries/review.query.ts';
+import {
   getAssetsByCityQuery,
   getExploreDataQuery,
   getSearchSuggestionsQuery,
@@ -193,6 +199,10 @@ const queries: Record<string, QueryFactory> = {
   getPersonSuggestionsQuery: () => getPersonSuggestionsQuery({ size: 10, personId: id }),
   getPersonSuggestionAnswersQuery: () => getPersonSuggestionAnswersQuery({ size: 10 }),
   getPersonSuggestionStatisticsQuery: () => getPersonSuggestionStatisticsQuery({ personId: id }),
+  getReviewStatisticsQuery: () => getReviewStatisticsQuery({}),
+  getReviewMonthsQuery: () => getReviewMonthsQuery(),
+  getReviewMonthQuery: () => getReviewMonthQuery('2024-05-01'),
+  getReviewLowQualityQuery: () => getReviewLowQualityQuery({}),
   getUsersForPeopleQuery: () => getUsersForPeopleQuery({ personId: id }),
   searchPluginMethodsQuery: () => searchPluginMethodsQuery({ trigger: WorkflowTrigger.AssetCreate }),
   searchPluginTemplatesQuery: () => searchPluginTemplatesQuery(),

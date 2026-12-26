@@ -13,6 +13,8 @@ import type {
   getPersonSuggestionAnswers,
   getPersonSuggestionStatistics,
   getPersonSuggestions,
+  getReviewLowQuality,
+  getReviewStatistics,
   getSearchSuggestions,
   getTimeBucket,
   getTimeBuckets,
@@ -156,6 +158,21 @@ export const QueryKeys = {
 
   // queues
   queues: () => ['queues'],
+
+  // review
+  review: () => ['review'],
+  reviewStatistics: (params: Parameters<typeof getReviewStatistics>[0]) => [
+    ...QueryKeys.review(),
+    'statistics',
+    params,
+  ],
+  reviewMonths: () => [...QueryKeys.review(), 'months'],
+  reviewMonth: ({ month }: { month: string }) => [...QueryKeys.reviewMonths(), month],
+  reviewLowQuality: (params: Parameters<typeof getReviewLowQuality>[0]) => [
+    ...QueryKeys.review(),
+    'low-quality',
+    params,
+  ],
 
   // search
   searchCities: () => ['search', 'cities'],

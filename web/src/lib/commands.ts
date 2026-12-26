@@ -12,6 +12,7 @@ import {
   mdiCog,
   mdiContentDuplicate,
   mdiCrosshairsGps,
+  mdiEyeCheckOutline,
   mdiFolderOutline,
   mdiHeartOutline,
   mdiImageAlbum,
@@ -184,6 +185,11 @@ export const getPagesProvider = ($t: MessageFormatter) => {
   ].map((route) => ({ $if: () => authManager.authenticated, ...route }));
 
   const utilityPages: ActionItem[] = [
+    {
+      title: $t('review_library'),
+      icon: mdiEyeCheckOutline,
+      href: Route.review(),
+    },
     {
       title: $t('review_duplicates'),
       icon: mdiContentDuplicate,

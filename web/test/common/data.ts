@@ -68,6 +68,11 @@ import {
   type QueueName,
   type QueueResponseDto,
   type QueueUpdateDto,
+  type ReviewAssetsResponseDto,
+  type ReviewMonthResponseDto,
+  type ReviewReason,
+  type ReviewStatisticsResponseDto,
+  type ReviewUpdateDto,
   type SearchExploreResponseDto,
   type SearchResponseDto,
   type SessionResponseDto,
@@ -215,6 +220,8 @@ export class MockData {
   private maintenanceStatus: MaintenanceStatusResponseDto = { action: MaintenanceAction.Start, active: true };
   private readonly users = new Map<string, UserAdminResponseDto>([[this.user.id, this.user]]);
   private readonly assets = new Map<string, AssetResponseDto>();
+  private readonly reviewedAssetIds = new Set<string>();
+  private readonly lowQualityReasons = new Map<string, ReviewReason[]>();
   private readonly albums = new Map<string, AlbumResponseDto>();
   private readonly albumAssets = new Map<string, Set<string>>();
   private readonly memories = new Map<string, MemoryResponseDto>();
@@ -925,6 +932,81 @@ export class MockData {
       asset.duplicateId = duplicateId;
     }
     return this.addAssets(assets);
+  }
+
+  private reviewable() {
+    return [...this.assets.values()].filter(({ isTrashed }) => !isTrashed);
+  }
+
+  private toReview(assets: AssetResponseDto[]): ReviewAssetsResponseDto {
+    const left = assets.filter(({ id }) => !this.reviewedAssetIds.has(id));
+    return {
+      assets: left.map((asset) => ({
+        id: asset.id,
+        type: asset.type,
+        originalFileName: asset.originalFileName,
+        localDateTime: asset.localDateTime,
+        thumbhash: asset.thumbhash,
+        width: asset.width,
+        height: asset.height,
+        isFavorite: asset.isFavorite,
+        city: asset.exifInfo?.city ?? null,
+        country: asset.exifInfo?.country ?? null,
+        fileSizeInByte: asset.exifInfo?.fileSizeInByte ?? null,
+        stackCount: asset.stack?.assetCount ?? 0,
+        reasons: this.lowQualityReasons.get(asset.id) ?? [],
+      })),
+      total: left.length,
+    };
+  }
+
+  /** photos that were measured to be blurry or dark */
+  addLowQuality(asset: AssetResponseDto, reasons: ReviewReason[]) {
+    this.lowQualityReasons.set(asset.id, reasons);
+    return this.addAssets(asset);
+  }
+
+  reviewMonths(): ReviewMonthResponseDto[] {
+    const months = new Map<string, ReviewMonthResponseDto>();
+    for (const { id, localDateTime } of this.reviewable()) {
+      const month = `${localDateTime.slice(0, 7)}-01`;
+      const item = months.get(month) ?? { month, total: 0, reviewed: 0 };
+      item.total++;
+      item.reviewed += this.reviewedAssetIds.has(id) ? 1 : 0;
+      months.set(month, item);
+    }
+    return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
+  }
+
+  reviewMonth(month: string) {
+    return this.toReview(this.reviewable().filter(({ localDateTime }) => localDateTime.startsWith(month.slice(0, 7))));
+  }
+
+  reviewLowQuality() {
+    return this.toReview(this.reviewable().filter(({ id }) => this.lowQualityReasons.has(id)));
+  }
+
+  reviewStatistics(): ReviewStatisticsResponseDto {
+    const assets = this.reviewable();
+    return {
+      total: assets.length,
+      reviewed: assets.filter(({ id }) => this.reviewedAssetIds.has(id)).length,
+      lowQuality: this.reviewLowQuality().total,
+      duplicates: this.duplicateList().length,
+    };
+  }
+
+  updateReviewed({ ids, month, isReviewed }: ReviewUpdateDto) {
+    const requested = ids ?? this.reviewMonth(month!).assets.map(({ id }) => id);
+    const changed = requested.filter((id) => this.reviewedAssetIds.has(id) !== isReviewed);
+    for (const id of changed) {
+      if (isReviewed) {
+        this.reviewedAssetIds.add(id);
+      } else {
+        this.reviewedAssetIds.delete(id);
+      }
+    }
+    return changed;
   }
 
   duplicateList(): DuplicateResponseDto[] {

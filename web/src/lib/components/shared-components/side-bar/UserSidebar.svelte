@@ -20,6 +20,8 @@
     mdiArchiveArrowUpOutline,
     mdiCards,
     mdiCardsOutline,
+    mdiEyeCheck,
+    mdiEyeCheckOutline,
     mdiFolderOutline,
     mdiHeart,
     mdiHeartOutline,
@@ -108,6 +110,8 @@
   {#if authManager.preferences.folders.enabled && authManager.preferences.folders.sidebarWeb}
     <NavbarItem title={$t('folders')} href={Route.folders()} icon={{ icon: mdiFolderOutline, flipped: true }} />
   {/if}
+
+  <NavbarItem title={$t('review')} href={Route.review()} icon={mdiEyeCheckOutline} activeIcon={mdiEyeCheck} />
 
   <NavbarItem title={$t('utilities')} href={Route.utilities()} icon={mdiToolboxOutline} activeIcon={mdiToolbox} />
 

@@ -11,11 +11,13 @@
   interface Props {
     suggestion: PersonSuggestionResponseDto;
     busy?: boolean;
+    /** the keys shown on the buttons; S and K both mean the same person, D and X different people */
+    keyHints?: { same: 'S' | 'K'; different: 'D' | 'X' };
     /** answer the question; `existing` is a person the merged person should go into, chosen by name */
     onAnswer: (answer: PersonSuggestionAnswer, name?: string, existing?: PersonResponseDto) => void;
   }
 
-  let { suggestion, busy = false, onAnswer }: Props = $props();
+  let { suggestion, busy = false, keyHints = { same: 'S', different: 'D' }, onAnswer }: Props = $props();
 
   let isNaming = $state(false);
   let name = $state('');
@@ -99,7 +101,9 @@
       ? []
       : [
           { shortcut: { key: 's' }, onShortcut: () => answer(PersonSuggestionAnswer.Same) },
+          { shortcut: { key: 'k' }, onShortcut: () => answer(PersonSuggestionAnswer.Same) },
           { shortcut: { key: 'd' }, onShortcut: () => answer(PersonSuggestionAnswer.Different) },
+          { shortcut: { key: 'x' }, onShortcut: () => answer(PersonSuggestionAnswer.Different) },
           { shortcut: { key: 'n' }, onShortcut: () => answer(PersonSuggestionAnswer.Skipped) },
         ],
   )}
@@ -165,11 +169,11 @@
           leadingIcon={mdiClose}
           disabled={busy}
           onclick={() => answer(PersonSuggestionAnswer.Different)}
-          aria-keyshortcuts="d"
+          aria-keyshortcuts={keyHints.different.toLowerCase()}
           data-testid="suggestion-different"
         >
           {$t('same_person_different')}
-          <kbd class={keyClass} aria-hidden="true">D</kbd>
+          <kbd class={keyClass} aria-hidden="true">{keyHints.different}</kbd>
         </Button>
         <Button
           variant="outline"
@@ -187,11 +191,11 @@
           leadingIcon={mdiCheck}
           disabled={busy}
           onclick={() => answer(PersonSuggestionAnswer.Same)}
-          aria-keyshortcuts="s"
+          aria-keyshortcuts={keyHints.same.toLowerCase()}
           data-testid="suggestion-same"
         >
           {$t('same_person_same')}
-          <kbd class={keyClass} aria-hidden="true">S</kbd>
+          <kbd class={keyClass} aria-hidden="true">{keyHints.same}</kbd>
         </Button>
       </div>
     {/if}

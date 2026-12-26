@@ -52,6 +52,16 @@ export enum QueryParameter {
   PAGE = 'page',
   PATH = 'path',
   PERSON_ID = 'personId',
+  QUEUE = 'queue',
+  MONTH = 'month',
+  SENSITIVITY = 'sensitivity',
+}
+
+export enum ReviewQueue {
+  Months = 'months',
+  Quality = 'quality',
+  Duplicates = 'duplicates',
+  People = 'people',
 }
 
 export enum SessionStorageKey {
