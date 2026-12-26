@@ -19650,6 +19650,16 @@
             }
           },
           {
+            "description": "Only assets that match this structured search filter, as a JSON encoded SearchFilter. Not supported for shared links.",
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "example": "{\"type\":{\"eq\":\"VIDEO\"},\"rating\":{\"gte\":4}}",
+              "type": "string"
+            }
+          },
+          {
             "description": "Filter by GPS coordinates (true for assets with coordinates only, false for assets without)",
             "in": "query",
             "name": "hasCoordinates",
@@ -19876,6 +19886,16 @@
             }
           },
           {
+            "description": "Only assets that match this structured search filter, as a JSON encoded SearchFilter. Not supported for shared links.",
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "example": "{\"type\":{\"eq\":\"VIDEO\"},\"rating\":{\"gte\":4}}",
+              "type": "string"
+            }
+          },
+          {
             "description": "Filter by GPS coordinates (true for assets with coordinates only, false for assets without)",
             "in": "query",
             "name": "hasCoordinates",
@@ -20062,6 +20082,227 @@
           {
             "state": "Internal",
             "version": "v1"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Internal"
+      }
+    },
+    "/timeline/facets": {
+      "get": {
+        "description": "Retrieve the values the assets of a timeline have for one facet (people, tags, cities, ...) with the number of assets of each, to offer as filters for that timeline.",
+        "operationId": "getTimelineFacets",
+        "parameters": [
+          {
+            "description": "Filter assets belonging to a specific album",
+            "in": "query",
+            "name": "albumId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Bounding box coordinates as west,south,east,north (WGS84)",
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "schema": {
+              "example": "11.075683,49.416711,11.117589,49.454875",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "facet",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineFacet"
+            }
+          },
+          {
+            "description": "Only assets that match this structured search filter, as a JSON encoded SearchFilter. Not supported for shared links.",
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "example": "{\"type\":{\"eq\":\"VIDEO\"},\"rating\":{\"gte\":4}}",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by GPS coordinates (true for assets with coordinates only, false for assets without)",
+            "in": "query",
+            "name": "hasCoordinates",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Filter by favorite status (true for favorites only, false for non-favorites only)",
+            "in": "query",
+            "name": "isFavorite",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only private assets (requires private mode)",
+            "in": "query",
+            "name": "isPrivate",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Filter by trash status (true for trashed assets only, false for non-trashed only)",
+            "in": "query",
+            "name": "isTrashed",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Sort order for assets within time buckets (ASC for oldest first, DESC for newest first)",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AssetOrder"
+            }
+          },
+          {
+            "description": "Date to group and order assets by (takenAt for date taken, createdAt for date added to Immich)",
+            "in": "query",
+            "name": "orderBy",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AssetOrderBy"
+            }
+          },
+          {
+            "description": "Filter assets containing a specific person (face recognition)",
+            "in": "query",
+            "name": "personId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter assets with a specific tag",
+            "in": "query",
+            "name": "tagId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter assets by specific user ID",
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED)",
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AssetVisibility"
+            }
+          },
+          {
+            "description": "Together with withStacked, whether stacks created automatically are collapsed as well (default true). When false, the assets of automatic stacks are returned individually and without stack information.",
+            "in": "query",
+            "name": "withAutoStacked",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include location data in the response",
+            "in": "query",
+            "name": "withCoordinates",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include assets shared by partners",
+            "in": "query",
+            "name": "withPartners",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include stacked assets in the response. When true, only primary assets from stacks are returned.",
+            "in": "query",
+            "name": "withStacked",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TimelineFacetResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get timeline facets",
+        "tags": [
+          "Timeline"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4"
+          },
+          {
+            "state": "Internal",
+            "version": "v4"
           }
         ],
         "x-immich-permission": "asset.read",
@@ -35074,6 +35315,9 @@
           "libraryId": {
             "$ref": "#/components/schemas/IdFilterNullable"
           },
+          "localDateTime": {
+            "$ref": "#/components/schemas/DateFilter"
+          },
           "make": {
             "$ref": "#/components/schemas/StringFilterNullable"
           },
@@ -35188,6 +35432,9 @@
           },
           "libraryId": {
             "$ref": "#/components/schemas/IdFilterNullable"
+          },
+          "localDateTime": {
+            "$ref": "#/components/schemas/DateFilter"
           },
           "make": {
             "$ref": "#/components/schemas/StringFilterNullable"
@@ -44390,6 +44637,56 @@
         "required": [
           "count",
           "timeBucket"
+        ],
+        "type": "object"
+      },
+      "TimelineFacet": {
+        "description": "What to group the assets of a timeline by",
+        "enum": [
+          "type",
+          "favorite",
+          "rating",
+          "person",
+          "tag",
+          "city",
+          "camera",
+          "lens"
+        ],
+        "type": "string"
+      },
+      "TimelineFacetResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Number of assets, a stack counts once when stacks are collapsed",
+            "example": 42,
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "id": {
+            "description": "ID of the person or tag",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "parent": {
+            "description": "Country of the city, or make of the camera",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "Asset type, \"true\"/\"false\", rating, name, city, camera model or lens; null when the assets have none",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "count",
+          "value"
         ],
         "type": "object"
       },

@@ -2875,6 +2875,7 @@ export type SearchFilterBranch = {
     isPrivate?: BoolFilter;
     lensModel?: StringFilterNullable;
     libraryId?: IdFilterNullable;
+    localDateTime?: DateFilter;
     make?: StringFilterNullable;
     model?: StringFilterNullable;
     ocr?: StringSimilarityFilter;
@@ -2911,6 +2912,7 @@ export type SearchFilter = {
     isPrivate?: BoolFilter;
     lensModel?: StringFilterNullable;
     libraryId?: IdFilterNullable;
+    localDateTime?: DateFilter;
     make?: StringFilterNullable;
     model?: StringFilterNullable;
     ocr?: StringSimilarityFilter;
@@ -4420,6 +4422,16 @@ export type TimeBucketsResponseDto = {
     count: number;
     /** Time bucket identifier in YYYY-MM-DD format representing the start of the time period */
     timeBucket: string;
+};
+export type TimelineFacetResponseDto = {
+    /** Number of assets, a stack counts once when stacks are collapsed */
+    count: number;
+    /** ID of the person or tag */
+    id?: string;
+    /** Country of the city, or make of the camera */
+    parent?: string | null;
+    /** Asset type, "true"/"false", rating, name, city, camera model or lens; null when the assets have none */
+    value: string | null;
 };
 export type TrashResponseDto = {
     /** Number of items in trash */
@@ -9762,9 +9774,10 @@ export function uploadTakeoutChunk({ uploadOffset, id, body }: {
 /**
  * Get time bucket
  */
-export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isPrivate, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withAutoStacked, withCoordinates, withPartners, withStacked }: {
+export function getTimeBucket({ albumId, bbox, filter, hasCoordinates, isFavorite, isPrivate, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withAutoStacked, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
+    filter?: string;
     hasCoordinates?: boolean;
     isFavorite?: boolean;
     isPrivate?: boolean;
@@ -9789,6 +9802,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isPri
     }>(`/timeline/bucket${QS.query(QS.explode({
         albumId,
         bbox,
+        filter,
         hasCoordinates,
         isFavorite,
         isPrivate,
@@ -9813,9 +9827,10 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isPri
 /**
  * Get time buckets
  */
-export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isPrivate, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withAutoStacked, withCoordinates, withPartners, withStacked }: {
+export function getTimeBuckets({ albumId, bbox, filter, hasCoordinates, isFavorite, isPrivate, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withAutoStacked, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
+    filter?: string;
     hasCoordinates?: boolean;
     isFavorite?: boolean;
     isPrivate?: boolean;
@@ -9839,6 +9854,7 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isPr
     }>(`/timeline/buckets${QS.query(QS.explode({
         albumId,
         bbox,
+        filter,
         hasCoordinates,
         isFavorite,
         isPrivate,
@@ -9848,6 +9864,55 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isPr
         orderBy,
         personId,
         slug,
+        tagId,
+        userId,
+        visibility,
+        withAutoStacked,
+        withCoordinates,
+        withPartners,
+        withStacked
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Get timeline facets
+ */
+export function getTimelineFacets({ albumId, bbox, facet, filter, hasCoordinates, isFavorite, isPrivate, isTrashed, order, orderBy, personId, tagId, userId, visibility, withAutoStacked, withCoordinates, withPartners, withStacked }: {
+    albumId?: string;
+    bbox?: string;
+    facet: TimelineFacet;
+    filter?: string;
+    hasCoordinates?: boolean;
+    isFavorite?: boolean;
+    isPrivate?: boolean;
+    isTrashed?: boolean;
+    order?: AssetOrder;
+    orderBy?: AssetOrderBy;
+    personId?: string;
+    tagId?: string;
+    userId?: string;
+    visibility?: AssetVisibility;
+    withAutoStacked?: boolean;
+    withCoordinates?: boolean;
+    withPartners?: boolean;
+    withStacked?: boolean;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TimelineFacetResponseDto[];
+    }>(`/timeline/facets${QS.query(QS.explode({
+        albumId,
+        bbox,
+        facet,
+        filter,
+        hasCoordinates,
+        isFavorite,
+        isPrivate,
+        isTrashed,
+        order,
+        orderBy,
+        personId,
         tagId,
         userId,
         visibility,
@@ -11543,6 +11608,16 @@ export enum TakeoutZoneSource {
 export enum AssetOrderBy {
     TakenAt = "takenAt",
     CreatedAt = "createdAt"
+}
+export enum TimelineFacet {
+    Type = "type",
+    Favorite = "favorite",
+    Rating = "rating",
+    Person = "person",
+    Tag = "tag",
+    City = "city",
+    Camera = "camera",
+    Lens = "lens"
 }
 export enum ViewAccess {
     Open = "open",

@@ -16,6 +16,8 @@ import { JOBS_LIBRARY_PAGINATION_SIZE } from 'src/constants.js';
 import { LockableProperty, Stack, lockableProperties } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
 import { isMetadataHidden, type AuthDto } from 'src/dtos/auth.dto.js';
+import { SearchFilter } from 'src/dtos/search.dto.js';
+import { TimelineFacet } from 'src/dtos/time-bucket.dto.js';
 import {
   AssetFileType,
   AssetOrder,
@@ -37,8 +39,10 @@ import { toPrivateScope } from 'src/utils/access.js';
 import {
   anyUuid,
   asUuid,
+  assetFilterPredicate,
   hasPeople,
   inSharedAlbum,
+  isTagHidden,
   isViewUnrestricted,
   removeUndefinedKeys,
   truncatedDate,
@@ -104,11 +108,19 @@ interface AssetBuilderOptions {
   withCoordinates?: boolean;
   hasCoordinates?: boolean;
   bbox?: BoundingBox;
+  filter?: SearchFilter;
 }
 
 export interface TimeBucketOptions extends AssetBuilderOptions {
   order?: AssetOrder;
   orderBy?: AssetOrderBy;
+}
+
+export interface TimelineFacetItem {
+  id?: string;
+  value: string | null;
+  parent?: string | null;
+  count: number;
 }
 
 export interface TimeBucketItem {
@@ -190,6 +202,15 @@ const withBoundingBox = <T>(qb: SelectQueryBuilder<DB, 'asset' | 'asset_exif', T
 };
 
 export type LibraryScanAsset = Awaited<ReturnType<AssetRepository['getLibraryScanPage']>>[number];
+/** a facet lists its most used values, a menu longer than this helps nobody */
+const MAX_FACET_VALUES = 500;
+
+const facetExifColumns = {
+  [TimelineFacet.City]: { value: 'asset_exif.city', parent: 'asset_exif.country' },
+  [TimelineFacet.Camera]: { value: 'asset_exif.model', parent: 'asset_exif.make' },
+  [TimelineFacet.Lens]: { value: 'asset_exif.lensModel', parent: undefined },
+} as const;
+
 /** the asset belongs to a stack that was created automatically */
 const isInAutoStack = (eb: ExpressionBuilder<DB, 'asset'>) =>
   eb.exists(
@@ -202,7 +223,15 @@ const isInAutoStack = (eb: ExpressionBuilder<DB, 'asset'>) =>
 /** The filters of a time bucket query that a stack member has to pass as well to stand for its stack */
 type StackMemberFilters = Pick<
   AssetBuilderOptions,
-  'visibility' | 'isFavorite' | 'isPrivate' | 'assetType' | 'albumId' | 'tagId' | 'personId' | 'hasCoordinates'
+  | 'visibility'
+  | 'isFavorite'
+  | 'isPrivate'
+  | 'assetType'
+  | 'albumId'
+  | 'tagId'
+  | 'personId'
+  | 'hasCoordinates'
+  | 'filter'
 >;
 
 /** whether the query can leave out a stack's primary asset while keeping another member */
@@ -214,7 +243,8 @@ const hasStackMemberFilters = (options: StackMemberFilters) =>
   !!options.albumId ||
   !!options.tagId ||
   !!options.personId ||
-  options.hasCoordinates !== undefined;
+  options.hasCoordinates !== undefined ||
+  !!options.filter;
 
 /**
 While a view or the query's own filters (favorites, videos, a tag, a person, an album) leave out some stack members,
@@ -226,6 +256,7 @@ const isStackRepresentative = (
   eb: ExpressionBuilder<DB, 'asset'>,
   scope: PrivateScope,
   filters: StackMemberFilters = {},
+  viewerId?: string,
 ) =>
   eb(
     'asset.id',
@@ -292,6 +323,15 @@ const isStackRepresentative = (
                   : eb.or([eb('member_exif.latitude', 'is', null), eb('member_exif.longitude', 'is', null)]),
               ),
           ),
+        ),
+      )
+      .$if(!!filters.filter, (qb) =>
+        qb.where('member.id', 'in', (eb) =>
+          eb
+            .selectFrom('asset')
+            .select('asset.id')
+            .whereRef('asset.id', '=', 'member.id')
+            .where((eb) => assetFilterPredicate(eb, filters.filter!, { viewerId })),
         ),
       )
       .$if(!isViewUnrestricted(scope.view), (qb) =>
@@ -1063,7 +1103,7 @@ export class AssetRepository {
               eb.or([
                 eb('asset.stackId', 'is', null),
                 ...(options.withAutoStacked === false ? [isInAutoStack(eb)] : []),
-                isStackRepresentative(eb, scope, options),
+                isStackRepresentative(eb, scope, options, auth.user.id),
               ]),
             ),
           )
@@ -1080,6 +1120,9 @@ export class AssetRepository {
             qb.where('asset.duplicateId', options.isDuplicate ? 'is not' : 'is', null),
           )
           .$if(!!options.tagId, (qb) => withTagId(qb, options.tagId!))
+          .$if(!!options.filter, (qb) =>
+            qb.where((eb) => assetFilterPredicate(eb, options.filter!, { viewerId: auth.user.id })),
+          )
           .$if(options.hasCoordinates !== undefined, (qb) => withCoordinatesFilter(qb, options.hasCoordinates!)),
       )
       .selectFrom('asset')
@@ -1201,7 +1244,7 @@ export class AssetRepository {
                   eb.or([
                     eb('asset.stackId', 'is', null),
                     ...(options.withAutoStacked === false ? [isInAutoStack(eb)] : []),
-                    isStackRepresentative(eb, scope, options),
+                    isStackRepresentative(eb, scope, options, auth.user.id),
                   ]),
                 ),
               )
@@ -1235,6 +1278,9 @@ export class AssetRepository {
           )
           .$if(!!options.isTrashed, (qb) => qb.where('asset.status', '!=', AssetStatus.Deleted))
           .$if(!!options.tagId, (qb) => withTagId(qb, options.tagId!))
+          .$if(!!options.filter, (qb) =>
+            qb.where((eb) => assetFilterPredicate(eb, options.filter!, { viewerId: auth.user.id })),
+          )
           .orderBy(
             options.orderBy === AssetOrderBy.CreatedAt
               ? sql`"createdAt"`
@@ -1286,6 +1332,175 @@ export class AssetRepository {
       .select(sql<string>`to_json(agg)::text`.as('assets'));
 
     return query.executeTakeFirstOrThrow();
+  }
+
+  /**
+  The values the assets of a timeline have for one facet, with the number of assets of each, most used first.
+  The assets are the ones the time buckets of the same options hold, where a collapsed stack counts once.
+  */
+  @GenerateSql(
+    ...Object.values(TimelineFacet).map((facet) => ({
+      name: facet,
+      params: [facet, { withStacked: true, userIds: [DummyValue.UUID] }, { user: { id: DummyValue.UUID } }],
+    })),
+  )
+  async getTimelineFacet(
+    facet: TimelineFacet,
+    options: TimeBucketOptions,
+    auth: AuthDto,
+  ): Promise<TimelineFacetItem[]> {
+    const scope = toPrivateScope(auth);
+    const userId = auth.user.id;
+    const assets = this.db
+      .selectFrom('asset')
+      .where('asset.deletedAt', options.isTrashed ? 'is not' : 'is', null)
+      .$if(!!options.isTrashed, (qb) => qb.where('asset.status', '!=', AssetStatus.Deleted))
+      .$if(options.visibility === undefined, withDefaultVisibility)
+      .$if(!!options.visibility, (qb) => qb.where('asset.visibility', '=', options.visibility!))
+      .$if(!!options.albumId, withPrivateAlbumScope(scope))
+      .$if(!options.albumId, withPrivateScope(scope))
+      .$if(options.isPrivate !== undefined, (qb) => qb.where('asset.isPrivate', '=', options.isPrivate!))
+      .$if(!!options.bbox, (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            withBoundingBox(
+              eb
+                .selectFrom(['asset_exif'])
+                .whereRef('asset_exif.assetId', '=', 'asset.id') as unknown as SelectQueryBuilder<
+                DB,
+                'asset' | 'asset_exif',
+                unknown
+              >,
+              options.bbox!,
+            ),
+          ),
+        ),
+      )
+      .$if(!!options.albumId, (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('album_asset')
+              .whereRef('album_asset.assetId', '=', 'asset.id')
+              .where('album_asset.albumId', '=', asUuid(options.albumId!)),
+          ),
+        ),
+      )
+      .$if(!!options.personId, (qb) => hasPeople(qb, [options.personId!]))
+      .$if(!!options.userIds, (qb) =>
+        qb.where((eb) => {
+          const isOwner = eb('asset.ownerId', '=', anyUuid(options.userIds!));
+          return options.personId ? eb.or([isOwner, inSharedAlbum(userId, 'asset.id')]) : isOwner;
+        }),
+      )
+      .$if(options.isFavorite !== undefined, (qb) => qb.where('asset.isFavorite', '=', options.isFavorite!))
+      .$if(!!options.assetType, (qb) => qb.where('asset.type', '=', options.assetType!))
+      .$if(!!options.tagId, (qb) => withTagId(qb, options.tagId!))
+      .$if(options.hasCoordinates !== undefined, (qb) => withCoordinatesFilter(qb, options.hasCoordinates!))
+      .$if(!!options.filter, (qb) => qb.where((eb) => assetFilterPredicate(eb, options.filter!, { viewerId: userId })))
+      .select((eb) => [
+        'asset.id',
+        'asset.type',
+        sql<boolean>`asset."isFavorite" and asset."ownerId" = ${asUuid(userId)}`.as('isFavorite'),
+        // what is one tile of the timeline
+        (options.withStacked
+          ? eb.fn.coalesce(
+              options.withAutoStacked === false
+                ? eb.case().when(isInAutoStack(eb)).then(null).else(eb.ref('asset.stackId')).end()
+                : eb.ref('asset.stackId'),
+              eb.ref('asset.id'),
+            )
+          : eb.ref('asset.id')
+        ).as('tileId'),
+      ]);
+
+    const db = this.db.with('timeline', () => assets);
+    const count = sql<number>`count(distinct timeline."tileId")::int`;
+
+    switch (facet) {
+      case TimelineFacet.Type: {
+        return db
+          .selectFrom('timeline')
+          .select(['timeline.type as value', count.as('count')])
+          .groupBy('timeline.type')
+          .orderBy('count', 'desc')
+          .execute();
+      }
+
+      case TimelineFacet.Favorite: {
+        return db
+          .selectFrom('timeline')
+          .select([sql<string>`timeline."isFavorite"::text`.as('value'), count.as('count')])
+          .groupBy('timeline.isFavorite')
+          .orderBy('count', 'desc')
+          .execute();
+      }
+
+      case TimelineFacet.Rating: {
+        return db
+          .selectFrom('timeline')
+          .innerJoin('asset_exif', 'asset_exif.assetId', 'timeline.id')
+          .select([sql<string | null>`asset_exif.rating::text`.as('value'), count.as('count')])
+          .groupBy('asset_exif.rating')
+          .orderBy('asset_exif.rating', (ob) => ob.desc().nullsLast())
+          .execute();
+      }
+
+      case TimelineFacet.Person: {
+        return db
+          .selectFrom('timeline')
+          .innerJoin('asset_face', 'asset_face.assetId', 'timeline.id')
+          .innerJoin('person', 'person.personGroupId', 'asset_face.personGroupId')
+          .where('asset_face.deletedAt', 'is', null)
+          .where('asset_face.isVisible', '=', true)
+          .where('person.ownerId', '=', asUuid(userId))
+          .where('person.isHidden', '=', false)
+          .where('person.name', '!=', '')
+          .select(['person.personGroupId as id', 'person.name as value', count.as('count')])
+          .groupBy(['person.personGroupId', 'person.name'])
+          .orderBy('count', 'desc')
+          .orderBy('person.name')
+          .limit(MAX_FACET_VALUES)
+          .execute();
+      }
+
+      case TimelineFacet.Tag: {
+        return (
+          db
+            .selectFrom('timeline')
+            .innerJoin('tag_asset', 'tag_asset.assetId', 'timeline.id')
+            .innerJoin('tag_closure', 'tag_closure.id_descendant', 'tag_asset.tagId')
+            .innerJoin('tag', 'tag.id', 'tag_closure.id_ancestor')
+            .where('tag.userId', '=', asUuid(userId))
+            // hidden tags and their descendants do not exist while private mode is locked
+            .$if(!scope.privateMode, (qb) => qb.where((eb) => eb.not(isTagHidden(eb, 'tag.id'))))
+            .select(['tag.id as id', 'tag.value as value', count.as('count')])
+            .groupBy(['tag.id', 'tag.value'])
+            .orderBy('count', 'desc')
+            .orderBy('tag.value')
+            .limit(MAX_FACET_VALUES)
+            .execute()
+        );
+      }
+
+      case TimelineFacet.City:
+      case TimelineFacet.Camera:
+      case TimelineFacet.Lens: {
+        const { value, parent } = facetExifColumns[facet];
+        return db
+          .selectFrom('timeline')
+          .innerJoin('asset_exif', 'asset_exif.assetId', 'timeline.id')
+          .where(value, 'is not', null)
+          .where(value, '!=', '')
+          .select([(eb) => eb.ref(value).as('value'), count.as('count')])
+          .$if(!!parent, (qb) => qb.select((eb) => eb.ref(parent!).as('parent')).groupBy(parent!))
+          .groupBy(value)
+          .orderBy('count', 'desc')
+          .orderBy(value)
+          .limit(MAX_FACET_VALUES)
+          .execute();
+      }
+    }
   }
 
   @GenerateSql({

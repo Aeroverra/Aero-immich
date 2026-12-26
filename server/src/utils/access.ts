@@ -52,6 +52,19 @@ export const requireQuota = (auth: AuthDto, size: number) => {
   }
 };
 
+/** a hidden tag does not exist while private mode is locked, so filtering by it is refused like an unknown tag */
+export const requireVisibleTags = async (access: AccessRepository, auth: AuthDto, tagIds?: string[] | null) => {
+  if (!tagIds || tagIds.length === 0 || isPrivateMode(auth)) {
+    return;
+  }
+
+  const owned = await access.tag.checkOwnerAccess(auth.user.id, new Set(tagIds), true);
+  const visible = await access.tag.checkOwnerAccess(auth.user.id, owned, false);
+  if (visible.size < owned.size) {
+    throw new BadRequestException(`Not found or no ${Permission.TagRead} access`);
+  }
+};
+
 export const requireAccess = async (access: AccessRepository, request: AccessRequest) => {
   const allowedIds = await checkAccess(access, request);
   if (!areSetsEqual(new Set(request.ids), allowedIds)) {

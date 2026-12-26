@@ -25,6 +25,7 @@ import { DummyValue, GenerateSqlQueries } from 'src/decorators.js';
 import { AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import {
   IdsFilter,
+  SearchFilter,
   SearchFilterBranch,
   StringFilter,
   StringPatternFilter,
@@ -1222,6 +1223,7 @@ function branchPredicates(eb: AssetExpressionBuilder, branch: SearchFilterBranch
       : []),
     ...(branch.transcript ? [transcriptMatches(eb, branch.transcript.matches)] : []),
     ...comparisonPredicates(eb, 'asset.fileCreatedAt', branch.takenAt),
+    ...comparisonPredicates(eb, 'asset.localDateTime', branch.localDateTime),
     ...comparisonPredicates(eb, 'asset.createdAt', branch.createdAt),
     ...comparisonPredicates(eb, 'asset.updatedAt', branch.updatedAt),
     ...comparisonPredicates(eb, 'asset.deletedAt', branch.trashedAt),
@@ -1253,6 +1255,40 @@ function exifPredicates(eb: AssetExpressionBuilder, branch: SearchFilterBranch) 
     ...comparisonPredicates(eb, 'asset_exif.rating', branch.rating),
     ...comparisonPredicates(eb, 'asset_exif.fileSizeInByte', branch.fileSizeInBytes),
   ];
+}
+
+/**
+The structured search filter as one condition on the rows of a query over `asset`, for queries that bring their own
+scope (time buckets). The conditions on exif data are checked in a subquery, so the query does not have to join it.
+
+Favorites are personal: with `viewerId`, an asset of someone else never counts as a favorite, like in the response.
+*/
+export function assetFilterPredicate(
+  eb: ExpressionBuilder<DB, 'asset'>,
+  filter: SearchFilter,
+  { viewerId }: { viewerId?: string } = {},
+) {
+  const assets = eb as unknown as AssetExpressionBuilder;
+  const matches = ({ isFavorite, ...branch }: SearchFilterBranch) => {
+    const predicates = branchPredicates(assets, branch);
+    if (isFavorite) {
+      const favorite = viewerId
+        ? eb.and([eb('asset.isFavorite', '=', true), eb('asset.ownerId', '=', asUuid(viewerId))])
+        : eb('asset.isFavorite', '=', true);
+      predicates.push(isFavorite.eq ? favorite : eb.not(favorite));
+    }
+
+    const exif = exifPredicates(assets, branch);
+    if (exif.length > 0) {
+      predicates.push(
+        eb.exists(eb.selectFrom('asset_exif').whereRef('asset_exif.assetId', '=', 'asset.id').where(assets.and(exif))),
+      );
+    }
+    return eb.and(predicates);
+  };
+
+  const { or, ...branch } = filter;
+  return or ? eb.and([matches(branch), eb.or(or.map((branch) => matches(branch)))]) : matches(branch);
 }
 
 // ordering is deliberately left to the caller so aggregate-only consumers (counts, stats)

@@ -31,6 +31,7 @@ import {
   isPrivateMode,
   requireElevatedPermission,
   requirePrivateMode,
+  requireVisibleTags,
   toPrivateScope,
 } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
@@ -372,7 +373,7 @@ export class SearchService extends BaseService {
       throw new BadRequestException('Shared link access is only allowed in combination with an albumIds filter');
     }
 
-    await this.requireVisibleTags(auth, collectFilterIds(filter, 'tagIds'));
+    await requireVisibleTags(this.accessRepository, auth, collectFilterIds(filter, 'tagIds'));
 
     const albumIds = collectFilterIds(filter, 'albumIds');
     const [userIds] = await Promise.all([
@@ -424,19 +425,6 @@ export class SearchService extends BaseService {
     throw new BadRequestException('Either `query` or `queryAssetId` must be set');
   }
 
-  /** a hidden tag does not exist while private mode is locked, so filtering by it is refused like an unknown tag */
-  private async requireVisibleTags(auth: AuthDto, tagIds?: string[] | null) {
-    if (!tagIds || tagIds.length === 0 || isPrivateMode(auth)) {
-      return;
-    }
-
-    const owned = await this.accessRepository.tag.checkOwnerAccess(auth.user.id, new Set(tagIds), true);
-    const visible = await this.accessRepository.tag.checkOwnerAccess(auth.user.id, owned, false);
-    if (visible.size < owned.size) {
-      throw new BadRequestException(`Not found or no ${Permission.TagRead} access`);
-    }
-  }
-
   /**
   Whose assets a flat search covers: a search in albums covers everything in them, whoever added it,
   like the album page does; otherwise the user and their timeline partners. Albums named to search in
@@ -452,7 +440,7 @@ export class SearchService extends BaseService {
     }
 
     await this.requireAccess({ auth, ids: dto.albumIds, permission: Permission.AlbumRead });
-    await this.requireVisibleTags(auth, searchedTagIds(dto));
+    await requireVisibleTags(this.accessRepository, auth, searchedTagIds(dto));
     return undefined;
   }
 
@@ -467,7 +455,7 @@ export class SearchService extends BaseService {
     visibility?: AssetVisibility,
     tagIds?: string[] | null,
   ): Promise<string[]> {
-    await this.requireVisibleTags(auth, tagIds);
+    await requireVisibleTags(this.accessRepository, auth, tagIds);
 
     // Locked assets are personal. Never include partner IDs, regardless of A's elevated session.
     if (visibility === AssetVisibility.Locked) {

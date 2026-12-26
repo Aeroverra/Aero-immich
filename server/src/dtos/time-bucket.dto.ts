@@ -1,6 +1,7 @@
 import { createZodDto } from '@immich/nestjs-standard-schema/zod';
 import z from 'zod';
 import { BBoxSchema } from 'src/dtos/bbox.dto.js';
+import { SearchFilterSchema } from 'src/dtos/search.dto.js';
 import { AssetOrderBySchema, AssetOrderSchema, AssetVisibilitySchema } from 'src/enum.js';
 import { stringToBool } from 'src/validation.js';
 
@@ -70,6 +71,22 @@ const TimeBucketQueryBaseSchema = z
       .optional()
       .describe('Bounding box coordinates as west,south,east,north (WGS84)')
       .meta({ example: '11.075683,49.416711,11.117589,49.454875' }),
+    filter: z
+      .string()
+      .transform((value, ctx) => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          ctx.issues.push({ code: 'custom', message: 'filter must be a JSON encoded SearchFilter', input: value });
+          return z.NEVER;
+        }
+      })
+      .pipe(SearchFilterSchema)
+      .optional()
+      .describe(
+        'Only assets that match this structured search filter, as a JSON encoded SearchFilter. Not supported for shared links.',
+      )
+      .meta({ example: '{"type":{"eq":"VIDEO"},"rating":{"gte":4}}' }),
   })
   .meta({ id: 'TimeBucketDto' });
 
@@ -81,11 +98,43 @@ const TimeBucketAssetSchema = TimeBucketQueryBaseSchema.extend({
     .meta({ example: '2024-01-01T00:00:00.000Z' }),
 }).meta({ id: 'TimeBucketAssetDto' });
 
+export enum TimelineFacet {
+  Type = 'type',
+  Favorite = 'favorite',
+  Rating = 'rating',
+  Person = 'person',
+  Tag = 'tag',
+  City = 'city',
+  Camera = 'camera',
+  Lens = 'lens',
+}
+
+const TimelineFacetSchema = z
+  .enum(TimelineFacet)
+  .describe('What to group the assets of a timeline by')
+  .meta({ id: 'TimelineFacet' });
+
+const TimelineFacetRequestSchema = TimeBucketQueryBaseSchema.omit({ key: true, slug: true })
+  .extend({ facet: TimelineFacetSchema })
+  .meta({ id: 'TimelineFacetDto' });
+
 const stackTupleSchema = z.array(z.string()).length(2).nullable();
 
 export class TimeBucketDto extends createZodDto(TimeBucketSchema) {}
 
 export class TimeBucketAssetDto extends createZodDto(TimeBucketAssetSchema) {}
+
+export class TimelineFacetDto extends createZodDto(TimelineFacetRequestSchema) {}
+
+export class TimelineFacetResponseDto extends createZodDto({
+  id: z.uuidv4().optional().describe('ID of the person or tag'),
+  value: z
+    .string()
+    .nullable()
+    .describe('Asset type, "true"/"false", rating, name, city, camera model or lens; null when the assets have none'),
+  parent: z.string().nullable().optional().describe('Country of the city, or make of the camera'),
+  count: z.int().describe('Number of assets, a stack counts once when stacks are collapsed').meta({ example: 42 }),
+}) {}
 
 export class TimeBucketAssetResponseDto extends createZodDto({
   id: z.array(z.string()).describe('Array of asset IDs in the time bucket'),
