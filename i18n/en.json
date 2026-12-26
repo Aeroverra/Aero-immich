@@ -269,7 +269,7 @@
     "machine_learning_pet_recognition_min_score_description": "Minimum confidence score for a dog or cat to be detected, from 0.1 to 1. Lower values find more pets but may also find things that are not pets.",
     "machine_learning_pet_recognition_model": "Pet recognition model",
     "machine_learning_pet_recognition_model_base": "Base (350 MB): good balance",
-    "machine_learning_pet_recognition_model_description": "Larger models are better at telling dogs apart, but are slower and use more memory. For cats the difference is small. After changing the model, run Missing on Pet Detection to read all photos again. Pets keep their names.",
+    "machine_learning_pet_recognition_model_description": "Larger models are better at telling pets apart, but are slower and use more memory. After changing the model, run Missing on Pet Detection to read all photos again. Pets keep their names.",
     "machine_learning_pet_recognition_model_large": "Large (1.2 GB): most accurate, slowest",
     "machine_learning_pet_recognition_model_small": "Small (90 MB): fastest, least accurate",
     "machine_learning_settings": "Machine Learning Settings",

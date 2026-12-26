@@ -143,7 +143,7 @@ const setup = async () => {
   };
   const getMissing = async () => {
     const ids: string[] = [];
-    for await (const { id } of ctx.get(AssetJobRepository).streamForDetectPetsJob(false, 'pet-recognition-base')) {
+    for await (const { id } of ctx.get(AssetJobRepository).streamForDetectPetsJob(false, 'pet-recognition-large')) {
       ids.push(id);
     }
     return ids;
@@ -190,8 +190,8 @@ describe(PetService.name, () => {
 
       const pets = await getPets(id);
       expect(pets).toEqual([
-        expect.objectContaining({ species: 'dog', modelName: 'pet-recognition-base', personGroupId: null }),
-        expect.objectContaining({ species: 'cat', modelName: 'pet-recognition-base', personGroupId: null }),
+        expect.objectContaining({ species: 'dog', modelName: 'pet-recognition-large', personGroupId: null }),
+        expect.objectContaining({ species: 'cat', modelName: 'pet-recognition-large', personGroupId: null }),
       ]);
       expect(jobs.queueAll).toHaveBeenCalledWith([
         { name: JobName.PetRecognitionQueueAll, data: { force: false } },

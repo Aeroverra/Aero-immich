@@ -126,12 +126,12 @@ final Map<String, Map<String, Object?>> openApiPatches = {
       modelName: 'large-v3-turbo',
     ).toJson(),
     'petRecognition': AdminConfigPetRecognitionDto(
-      detectionModelName: 'rfdetr-nano',
+      detectionModelName: 'rfdetr-small',
       enabled: false,
-      maxDistance: 0.45,
+      maxDistance: 0.5,
       minFaces: 3,
       minScore: 0.5,
-      modelName: 'pet-recognition-base',
+      modelName: 'pet-recognition-large',
     ).toJson(),
   },
   'UserConfigMachineLearningDto': {

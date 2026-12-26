@@ -188,10 +188,10 @@ const updatedConfig = Object.freeze<SystemConfig>({
     },
     petRecognition: {
       enabled: false,
-      detectionModelName: 'rfdetr-nano',
+      detectionModelName: 'rfdetr-small',
       minScore: 0.5,
-      modelName: 'pet-recognition-base',
-      maxDistance: 0.45,
+      modelName: 'pet-recognition-large',
+      maxDistance: 0.5,
       minFaces: 3,
     },
     videoTranscription: {

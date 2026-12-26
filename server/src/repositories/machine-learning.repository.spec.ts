@@ -289,8 +289,8 @@ describe(MachineLearningRepository.name, () => {
       expect(received).toContain(
         JSON.stringify({
           'pet-recognition': {
-            detection: { modelName: 'rfdetr-nano', options: { minScore: 0.5 } },
-            recognition: { modelName: 'pet-recognition-base' },
+            detection: { modelName: 'rfdetr-small', options: { minScore: 0.5 } },
+            recognition: { modelName: 'pet-recognition-large' },
           },
         }),
       );

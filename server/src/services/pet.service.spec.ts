@@ -12,7 +12,7 @@ const newPet = (dto: Record<string, unknown> = {}) => ({
   sourceType: SourceType.MachineLearning,
   embedding: '[1]',
   species: PetSpecies.Dog,
-  modelName: 'pet-recognition-base',
+  modelName: 'pet-recognition-large',
   ownerId: 'user-1',
   visibility: AssetVisibility.Timeline,
   fileCreatedAt: new Date('2024-01-01'),
@@ -57,7 +57,7 @@ describe(PetService.name, () => {
 
       await sut.handleQueueDetectPets({ force: false });
 
-      expect(mocks.assetJob.streamForDetectPetsJob).toHaveBeenCalledWith(false, 'pet-recognition-base');
+      expect(mocks.assetJob.streamForDetectPetsJob).toHaveBeenCalledWith(false, 'pet-recognition-large');
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.AssetDetectPets, data: { id: 'asset-1' } }]);
       expect(mocks.pet.deleteDetected).not.toHaveBeenCalled();
     });
