@@ -16,6 +16,9 @@ const readBody = async (request: IncomingMessage) => {
   return Buffer.concat(chunks).toString();
 };
 
+const detectPets = (sut: MachineLearningRepository, folder: string) =>
+  sut.detectPets(join(folder, 'preview.jpeg'), defaults.machineLearning.petRecognition);
+
 describe(MachineLearningRepository.name, () => {
   let sut: MachineLearningRepository;
   let logger: LoggingRepository;
@@ -276,6 +279,35 @@ describe(MachineLearningRepository.name, () => {
       });
       expect(received).not.toContain('facial-recognition');
     });
+  });
+
+  describe('detectPets', () => {
+    it('should ask for the pets of an image with both models', async () => {
+      reply = { 'pet-recognition': [], imageHeight: 10, imageWidth: 20 };
+
+      await expect(detectPets(sut, folder)).resolves.toEqual({ pets: [], imageHeight: 10, imageWidth: 20 });
+      expect(received).toContain(
+        JSON.stringify({
+          'pet-recognition': {
+            detection: { modelName: 'rfdetr-nano', options: { minScore: 0.5 } },
+            recognition: { modelName: 'pet-recognition-base' },
+          },
+        }),
+      );
+    });
+
+    it.each([
+      { code: 422, isUnhealthy: false },
+      { code: 500, isUnhealthy: true },
+    ])(
+      'should fail, and only leave a service that does not know pets healthy: $code',
+      async ({ code, isUnhealthy }) => {
+        status = code;
+
+        await expect(detectPets(sut, folder)).rejects.toThrow('failed for all URLs');
+        expect(vi.mocked(logger.log).mock.calls.some(([message]) => message.includes('unhealthy'))).toBe(isUnhealthy);
+      },
+    );
   });
 
   it('should mark the server unhealthy when another request fails', async () => {
