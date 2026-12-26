@@ -55,6 +55,7 @@ import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
+import { ReviewRepository } from 'src/repositories/review.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { ServerInfoRepository } from 'src/repositories/server-info.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
@@ -139,6 +140,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   PluginRepository,
   ProcessRepository,
   ResourceRepository,
+  ReviewRepository,
   SearchRepository,
   ServerInfoRepository,
   SessionRepository,
@@ -217,6 +219,7 @@ export class BaseService {
     protected pluginRepository: PluginRepository,
     protected processRepository: ProcessRepository,
     protected resourceRepository: ResourceRepository,
+    protected reviewRepository: ReviewRepository,
     protected searchRepository: SearchRepository,
     protected serverInfoRepository: ServerInfoRepository,
     protected sessionRepository: SessionRepository,
@@ -304,6 +307,7 @@ export class BaseService {
       ctx.pluginRepository,
       ctx.processRepository,
       ctx.resourceRepository,
+      ctx.reviewRepository,
       ctx.searchRepository,
       ctx.serverInfoRepository,
       ctx.sessionRepository,

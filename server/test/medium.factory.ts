@@ -67,6 +67,7 @@ import { PersonUserRepository } from 'src/repositories/person-user.repository.js
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
+import { ReviewRepository } from 'src/repositories/review.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
 import { SharedLinkAssetRepository } from 'src/repositories/shared-link-asset.repository.js';
@@ -733,6 +734,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case PersonRepository:
     case PersonUserRepository:
     case PersonSuggestionRepository:
+    case ReviewRepository:
     case SearchRepository:
     case SessionRepository:
     case SharedLinkRepository:

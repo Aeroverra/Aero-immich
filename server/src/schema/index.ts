@@ -66,6 +66,7 @@ import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetOcrAuditTable } from 'src/schema/tables/asset-ocr-audit.table.js';
 import { AssetOcrTable } from 'src/schema/tables/asset-ocr.table.js';
 import { AssetQualityTable } from 'src/schema/tables/asset-quality.table.js';
+import { AssetReviewTable } from 'src/schema/tables/asset-review.table.js';
 import { AssetTranscriptSegmentTable, AssetTranscriptTable } from 'src/schema/tables/asset-transcript.table.js';
 import { AssetUploadTable } from 'src/schema/tables/asset-upload.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
@@ -164,6 +165,7 @@ export class ImmichDatabase {
     AssetDeletedChecksumTable,
     AssetFaceAttributeTable,
     AssetQualityTable,
+    AssetReviewTable,
     AssetOcrTable,
     AssetOcrAuditTable,
     AssetTable,
@@ -322,6 +324,7 @@ export interface DB {
   asset_deleted_checksum: AssetDeletedChecksumTable;
   asset_face_attribute: AssetFaceAttributeTable;
   asset_quality: AssetQualityTable;
+  asset_review: AssetReviewTable;
   asset_ocr: AssetOcrTable;
   asset_ocr_audit: AssetOcrAuditTable;
   asset_upload: AssetUploadTable;

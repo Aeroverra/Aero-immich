@@ -2756,6 +2756,69 @@ export type QueueJobResponseDto = {
     /** Job creation timestamp */
     timestamp: number;
 };
+export type ReviewUpdateDto = {
+    /** Asset IDs to update */
+    ids?: string[];
+    /** True when they were looked at and kept, false to review them again */
+    isReviewed: boolean;
+    /** First day of the month, in the local time of the photos (e.g. 2024-05-01) */
+    month?: string;
+};
+export type ReviewUpdateResponseDto = {
+    /** Assets that changed, to take the update back */
+    ids: string[];
+};
+export type ReviewAssetDto = {
+    /** City it was taken in */
+    city: string | null;
+    /** Country it was taken in */
+    country: string | null;
+    /** File size in bytes */
+    fileSizeInByte: number | null;
+    /** Height in pixels */
+    height: number | null;
+    /** Asset ID */
+    id: string;
+    /** Is favorite */
+    isFavorite: boolean;
+    /** When it was taken, in local time as if it was UTC */
+    localDateTime: string;
+    /** Original file name */
+    originalFileName: string;
+    /** Why it is in the queue, empty for a month */
+    reasons: ReviewReason[];
+    /** Number of items in its stack, 0 when it is not in one */
+    stackCount: number;
+    /** Thumbhash, base64 encoded */
+    thumbhash: string | null;
+    "type": AssetTypeEnum;
+    /** Width in pixels */
+    width: number | null;
+};
+export type ReviewAssetsResponseDto = {
+    /** What is left to review */
+    assets: ReviewAssetDto[];
+    /** How many are left in all */
+    total: number;
+};
+export type ReviewMonthResponseDto = {
+    /** First day of the month, in the local time of the photos (e.g. 2024-05-01) */
+    month: string;
+    /** How many of them were reviewed */
+    reviewed: number;
+    /** Photos and videos in the month, a stack counts once */
+    total: number;
+};
+export type ReviewStatisticsResponseDto = {
+    /** Groups of duplicates */
+    duplicates: number;
+    /** Photos to review that look blurry or too dark */
+    lowQuality: number;
+    /** How many of them were reviewed */
+    reviewed: number;
+    /** Photos and videos in the timeline, a stack counts once */
+    total: number;
+};
 export type SearchExploreItem = {
     data: AssetResponseDto;
     /** Explore value */
@@ -8452,6 +8515,77 @@ export function getQueueJobs({ name, status }: {
     }));
 }
 /**
+ * Mark assets as reviewed
+ */
+export function updateReviewAssets({ reviewUpdateDto }: {
+    reviewUpdateDto: ReviewUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ReviewUpdateResponseDto;
+    }>("/review/assets", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: reviewUpdateDto
+    })));
+}
+/**
+ * Get blurry and dark photos
+ */
+export function getReviewLowQuality({ sensitivity, size }: {
+    sensitivity?: ReviewSensitivity;
+    size?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ReviewAssetsResponseDto;
+    }>(`/review/low-quality${QS.query(QS.explode({
+        sensitivity,
+        size
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Get months to review
+ */
+export function getReviewMonths(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ReviewMonthResponseDto[];
+    }>("/review/months", {
+        ...opts
+    }));
+}
+/**
+ * Get what is left to review in a month
+ */
+export function getReviewMonth({ month }: {
+    month: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ReviewAssetsResponseDto;
+    }>(`/review/months/${encodeURIComponent(month)}`, {
+        ...opts
+    }));
+}
+/**
+ * Get review statistics
+ */
+export function getReviewStatistics({ sensitivity }: {
+    sensitivity?: ReviewSensitivity;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ReviewStatisticsResponseDto;
+    }>(`/review/statistics${QS.query(QS.explode({
+        sensitivity
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Retrieve assets by city
  */
 export function getAssetsByCity(opts?: Oazapfts.RequestOpts) {
@@ -11225,6 +11359,15 @@ export enum JobName {
     TakeoutScanPart = "TakeoutScanPart",
     TakeoutAnalyzeExport = "TakeoutAnalyzeExport",
     TakeoutRun = "TakeoutRun"
+}
+export enum ReviewSensitivity {
+    Low = "low",
+    Medium = "medium",
+    High = "high"
+}
+export enum ReviewReason {
+    Blurry = "blurry",
+    Dark = "dark"
 }
 export enum SearchOrderField {
     FileCreatedAt = "fileCreatedAt",

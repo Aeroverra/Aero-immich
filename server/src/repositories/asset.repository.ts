@@ -222,7 +222,7 @@ the stack is represented by its primary asset when that passes and otherwise by 
 first), so every stack shows once and disappears only when no member passes. Members are private together, so the
 privacy of the row itself applies to all of them.
 */
-const isStackRepresentative = (
+export const isStackRepresentative = (
   eb: ExpressionBuilder<DB, 'asset'>,
   scope: PrivateScope,
   filters: StackMemberFilters = {},

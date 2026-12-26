@@ -36,6 +36,7 @@ import { PersonSuggestionService } from 'src/services/person-suggestion.service.
 import { PersonService } from 'src/services/person.service.js';
 import { PluginService } from 'src/services/plugin.service.js';
 import { QueueService } from 'src/services/queue.service.js';
+import { ReviewService } from 'src/services/review.service.js';
 import { SearchService } from 'src/services/search.service.js';
 import { ServerService } from 'src/services/server.service.js';
 import { SessionService } from 'src/services/session.service.js';
@@ -104,6 +105,7 @@ export const services = [
   PersonSuggestionService,
   PluginService,
   QueueService,
+  ReviewService,
   SearchService,
   ServerService,
   SessionService,

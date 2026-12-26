@@ -13187,6 +13187,293 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/review/assets": {
+      "put": {
+        "description": "Mark assets, or everything in a month, as reviewed or not. The response lists the assets that changed, so the update can be taken back.",
+        "operationId": "updateReviewAssets",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewUpdateResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Mark assets as reviewed",
+        "tags": [
+          "Review"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/review/low-quality": {
+      "get": {
+        "description": "Retrieve photos that look blurry or too dark and were not reviewed yet, the worst first.",
+        "operationId": "getReviewLowQuality",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sensitivity",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewSensitivity",
+              "default": "medium"
+            }
+          },
+          {
+            "description": "Number of photos, worst first",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewAssetsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get blurry and dark photos",
+        "tags": [
+          "Review"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/review/months": {
+      "get": {
+        "description": "Retrieve the months of the timeline, newest first, with how much of each was reviewed.",
+        "operationId": "getReviewMonths",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReviewMonthResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get months to review",
+        "tags": [
+          "Review"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/review/months/{month}": {
+      "get": {
+        "description": "Retrieve the photos and videos of a month that were not reviewed yet, in the order they were taken.",
+        "operationId": "getReviewMonth",
+        "parameters": [
+          {
+            "description": "First day of the month, in the local time of the photos (e.g. 2024-05-01)",
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewAssetsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get what is left to review in a month",
+        "tags": [
+          "Review"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/review/statistics": {
+      "get": {
+        "description": "Retrieve how much of the timeline was reviewed and how much each review queue holds.",
+        "operationId": "getReviewStatistics",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sensitivity",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewSensitivity",
+              "default": "medium"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStatisticsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get review statistics",
+        "tags": [
+          "Review"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "asset.statistics",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/search/cities": {
       "get": {
         "description": "Retrieve a list of assets with each asset belonging to a different city. This endpoint is used on the places pages to show a single thumbnail for each city the user has assets in.",
@@ -23293,6 +23580,10 @@
     {
       "description": "Queues and background jobs are used for processing tasks asynchronously. Queues can be paused and resumed as needed.",
       "name": "Queues"
+    },
+    {
+      "description": "Go through what is in the timeline: what was not looked at yet, month by month, and photos that look blurry or too dark.",
+      "name": "Review"
     },
     {
       "description": "Endpoints related to searching assets via text, smart search, optical character recognition (OCR), and other filters like person, album, and other metadata. Search endpoints usually support pagination and sorting.",
@@ -34867,6 +35158,256 @@
         "required": [
           "lastImportFileName",
           "lastUpdate"
+        ],
+        "type": "object"
+      },
+      "ReviewAssetDto": {
+        "properties": {
+          "city": {
+            "description": "City it was taken in",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "description": "Country it was taken in",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fileSizeInByte": {
+            "description": "File size in bytes",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height": {
+            "description": "Height in pixels",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Asset ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "isFavorite": {
+            "description": "Is favorite",
+            "type": "boolean"
+          },
+          "localDateTime": {
+            "description": "When it was taken, in local time as if it was UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "originalFileName": {
+            "description": "Original file name",
+            "type": "string"
+          },
+          "reasons": {
+            "description": "Why it is in the queue, empty for a month",
+            "items": {
+              "$ref": "#/components/schemas/ReviewReason"
+            },
+            "type": "array"
+          },
+          "stackCount": {
+            "description": "Number of items in its stack, 0 when it is not in one",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "thumbhash": {
+            "description": "Thumbhash, base64 encoded",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/AssetTypeEnum"
+          },
+          "width": {
+            "description": "Width in pixels",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "city",
+          "country",
+          "fileSizeInByte",
+          "height",
+          "id",
+          "isFavorite",
+          "localDateTime",
+          "originalFileName",
+          "reasons",
+          "stackCount",
+          "thumbhash",
+          "type",
+          "width"
+        ],
+        "type": "object"
+      },
+      "ReviewAssetsResponseDto": {
+        "properties": {
+          "assets": {
+            "description": "What is left to review",
+            "items": {
+              "$ref": "#/components/schemas/ReviewAssetDto"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many are left in all",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ReviewMonthResponseDto": {
+        "properties": {
+          "month": {
+            "description": "First day of the month, in the local time of the photos (e.g. 2024-05-01)",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "type": "string"
+          },
+          "reviewed": {
+            "description": "How many of them were reviewed",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Photos and videos in the month, a stack counts once",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "reviewed",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ReviewReason": {
+        "description": "Why a photo may not be worth keeping",
+        "enum": [
+          "blurry",
+          "dark"
+        ],
+        "type": "string"
+      },
+      "ReviewSensitivity": {
+        "description": "How soon a photo counts as blurry or too dark: low finds only the worst, high finds more",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "type": "string"
+      },
+      "ReviewStatisticsResponseDto": {
+        "properties": {
+          "duplicates": {
+            "description": "Groups of duplicates",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lowQuality": {
+            "description": "Photos to review that look blurry or too dark",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reviewed": {
+            "description": "How many of them were reviewed",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Photos and videos in the timeline, a stack counts once",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "duplicates",
+          "lowQuality",
+          "reviewed",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ReviewUpdateDto": {
+        "properties": {
+          "ids": {
+            "description": "Asset IDs to update",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "isReviewed": {
+            "description": "True when they were looked at and kept, false to review them again",
+            "type": "boolean"
+          },
+          "month": {
+            "description": "First day of the month, in the local time of the photos (e.g. 2024-05-01)",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isReviewed"
+        ],
+        "type": "object"
+      },
+      "ReviewUpdateResponseDto": {
+        "properties": {
+          "ids": {
+            "description": "Assets that changed, to take the update back",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
         ],
         "type": "object"
       },

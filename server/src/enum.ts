@@ -558,6 +558,28 @@ export enum SourceType {
 
 export const SourceTypeSchema = z.enum(SourceType).describe('Face detection source type').meta({ id: 'SourceType' });
 
+export enum ReviewReason {
+  Blurry = 'blurry',
+  Dark = 'dark',
+}
+
+export const ReviewReasonSchema = z
+  .enum(ReviewReason)
+  .describe('Why a photo may not be worth keeping')
+  .meta({ id: 'ReviewReason' });
+
+export enum ReviewSensitivity {
+  /** only the worst */
+  Low = 'low',
+  Medium = 'medium',
+  High = 'high',
+}
+
+export const ReviewSensitivitySchema = z
+  .enum(ReviewSensitivity)
+  .describe('How soon a photo counts as blurry or too dark: low finds only the worst, high finds more')
+  .meta({ id: 'ReviewSensitivity' });
+
 export enum PersonSuggestionKind {
   /** an unnamed person or a face without a person may be a named person */
   Named = 'named',
@@ -1546,6 +1568,7 @@ export enum ApiTag {
   People = 'People',
   Plugins = 'Plugins',
   Queues = 'Queues',
+  Review = 'Review',
   Search = 'Search',
   Server = 'Server',
   Sessions = 'Sessions',
