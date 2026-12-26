@@ -239,10 +239,11 @@
     return keyMap[key] || key;
   }
 
-  // the face filters are one side or the other, their label says which
+  // these filters are one side or the other, their label says which
   function getFaceFilterLabel(key: keyof SearchTerms, value: unknown) {
     const sides: Partial<Record<keyof SearchTerms, [string, string]>> = {
       onlyPersonIds: [$t('search_filter_only_people'), $t('search_filter_with_others')],
+      isFavorite: [$t('favorite'), $t('search_not_favorites')],
       hasPeople: [$t('search_filter_with_people'), $t('search_filter_no_people')],
       hasNamedFaces: [$t('search_filter_with_named_people'), $t('search_filter_no_named_people')],
       hasUnnamedFaces: [$t('search_filter_with_unnamed_faces'), $t('search_filter_no_unnamed_faces')],

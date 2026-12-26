@@ -24,7 +24,7 @@
   shape="round"
   color={active ? 'primary' : 'secondary'}
   variant="outline"
-  class="{active ? '' : 'bg-transparent'} {className}"
+  class="max-sm:min-h-10 {active ? '' : 'bg-transparent'} {className}"
   leadingIcon={checked && active ? mdiCheck : leadingIcon}
   {...rest}
 >

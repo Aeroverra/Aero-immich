@@ -27,8 +27,13 @@
   });
 </script>
 
-<main class="relative h-dvh overflow-hidden px-2 pt-(--navbar-height) max-md:pt-(--navbar-height-md) md:px-6">
-  <Timeline enableRouting={true} {options} assetInteraction={assetMultiSelectManager} />
+<main class="relative h-dvh overflow-hidden px-2 pt-(--navbar-height) md:px-6">
+  <Timeline
+    enableRouting={true}
+    {options}
+    filterScope={{ title: partner.name ?? '' }}
+    assetInteraction={assetMultiSelectManager}
+  />
 </main>
 
 {#if assetMultiSelectManager.selectionActive}

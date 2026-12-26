@@ -2,6 +2,7 @@
   import DetailPanelBookmarks from '#lib/components/asset-viewer/DetailPanelBookmarks.svelte';
   import DetailPanelDate from '#lib/components/asset-viewer/DetailPanelDate.svelte';
   import DetailPanelDescription from '#lib/components/asset-viewer/DetailPanelDescription.svelte';
+  import DetailPanelFilters from '#lib/components/asset-viewer/DetailPanelFilters.svelte';
   import DetailPanelLocation from '#lib/components/asset-viewer/DetailPanelLocation.svelte';
   import DetailPanelMetadata from '#lib/components/asset-viewer/DetailPanelMetadata.svelte';
   import DetailPanelPeople from '#lib/components/asset-viewer/DetailPanelPeople.svelte';
@@ -197,6 +198,7 @@
       {#each visibleSections as section (section)}
         {@render sectionSnippets[section]()}
       {/each}
+      <div class="px-2"><DetailPanelFilters {asset} {assetFaces} /></div>
     </div>
   {/if}
 {/if}

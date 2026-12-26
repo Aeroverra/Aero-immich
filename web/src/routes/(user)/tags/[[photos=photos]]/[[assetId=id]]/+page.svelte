@@ -78,6 +78,7 @@
         enableRouting={true}
         bind:timelineManager
         {options}
+        filterScope={{ title: tag.value, tagId: tag.id }}
         assetInteraction={assetMultiSelectManager}
         withStacked
       >

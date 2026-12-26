@@ -56,6 +56,7 @@ type SearchDisplayFilters = {
   isNotInAlbum: boolean;
   isArchive: boolean;
   isFavorite: boolean;
+  isNotFavorite: boolean;
 };
 
 type SearchLocationFilter = {

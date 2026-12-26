@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getPagesProvider, getSettingsProvider } from '#lib/commands.ts';
+  import { getLibraryProviders, getPagesProvider, getSettingsProvider } from '#lib/commands.ts';
   import OnEvents from '#lib/components/OnEvents.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { eventManager } from '#lib/managers/event-manager.svelte.ts';
@@ -236,6 +236,8 @@
 
     <CommandPaletteProvider
       providers={[
+        // names are matched literally, so they go before the fuzzy page matches
+        ...getLibraryProviders($t),
         getPagesProvider($t),
         getSettingsProvider($t),
         defaultProvider({ name: $t('documentation'), types: ['doc', 'documentation'], actions: CORE_PAGE_COMMANDS }),

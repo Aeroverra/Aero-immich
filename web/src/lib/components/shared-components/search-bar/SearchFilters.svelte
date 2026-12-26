@@ -5,8 +5,10 @@
   import { getAllAlbumsQuery } from '#lib/queries/album.query.ts';
   import { createQuery } from '#lib/queries/client.ts';
   import { getAllTagsQuery } from '#lib/queries/tag.query.ts';
+  import type { SearchFilter } from '#lib/types.ts';
+  import type { SearchTerms } from '#lib/utils/page-filter-search.ts';
   import { type PersonResponseDto } from '@immich/sdk';
-  import { Button, Text } from '@immich/ui';
+  import { Button } from '@immich/ui';
   import {
     mdiAccount,
     mdiCalendarBlank,
@@ -33,6 +35,7 @@
   import SearchPeopleSection from './SearchPeopleSection.svelte';
   import SearchPrivateSection from './SearchPrivateSection.svelte';
   import SearchRatingsSection from './SearchRatingsSection.svelte';
+  import SearchSuggestions from './SearchSuggestions.svelte';
   import SearchTagsSection from './SearchTagsSection.svelte';
   import SearchTextSection from './SearchTextSection.svelte';
   import {
@@ -55,7 +58,9 @@
     onClearSearchTerm: (searchTerm: string) => void;
     onClearAllSearchTerms: () => void;
     onActiveSelectionChange: (selectedId: string | undefined) => void;
-    onSearch: () => void;
+    onSearch: (options?: { queryType?: SearchFilter['queryType']; terms?: SearchTerms }) => void;
+    /** a suggestion was picked, which filters the page or opens another one */
+    onPick?: () => void;
   }
 
   let {
@@ -66,11 +71,16 @@
     onClearAllSearchTerms,
     onActiveSelectionChange,
     onSearch,
+    onPick = () => {},
   }: Props = $props();
 
   let searchHistory = $state<SearchHistorySection>();
+  let suggestions = $state<SearchSuggestions>();
+  const list = $derived(suggestions ?? searchHistory);
+  const text = $derived(searchManager.filter.query);
 
-  let activeFilter = $state('type');
+  // the sections stay folded until their pill is clicked
+  let activeFilter = $state<string>();
   let showAdvanced = $state(false);
   let peoplePromise = $state<Promise<PersonResponseDto[]>>();
   let people = $state<PersonResponseDto[]>();
@@ -161,6 +171,7 @@
   const advancedFiltersSet = $derived(
     searchManager.filter.display.isArchive ||
       searchManager.filter.display.isFavorite ||
+      searchManager.filter.display.isNotFavorite ||
       searchManager.filter.display.isNotInAlbum ||
       searchManager.filter.camera.make !== undefined ||
       searchManager.filter.camera.model !== undefined ||
@@ -168,6 +179,24 @@
       searchManager.filter.rating !== undefined ||
       searchManager.filter.isPrivate !== undefined,
   );
+
+  const showActions = $derived(
+    activeFilter !== undefined ||
+      showAdvanced ||
+      advancedFiltersSet ||
+      filters.some(({ name, activeTitle }) => name !== 'type' && Boolean(activeTitle())),
+  );
+
+  // one section at a time, so what was opened is in view
+  const toggleSection = (name: string) => {
+    activeFilter = activeFilter === name ? undefined : name;
+    showAdvanced = false;
+  };
+
+  const toggleAdvanced = () => {
+    showAdvanced = !showAdvanced;
+    activeFilter = undefined;
+  };
 
   const clear = () => {
     searchManager.reset();
@@ -199,125 +228,131 @@
   });
 
   export function moveSelection(increment: 1 | -1) {
-    if (searchHistory) {
-      searchHistory.moveSelection(increment);
-    }
+    list?.moveSelection(increment);
   }
 
   export function clearSelection() {
-    if (searchHistory) {
-      searchHistory.clearSelection();
-    }
+    list?.clearSelection();
   }
 
   export function selectActiveOption() {
-    if (searchHistory) {
-      searchHistory.selectActiveOption();
+    list?.selectActiveOption();
+  }
+
+  /** open the page of the active suggestion, a recent search has only one thing to do */
+  export function openActiveOption() {
+    if (suggestions) {
+      suggestions.openActiveOption();
+    } else {
+      searchHistory?.selectActiveOption();
     }
   }
 </script>
 
-<div role="listbox" {id}>
-  {#if isOpen}
-    <div
-      transition:fly={{ y: 25, duration: 250 }}
-      class="absolute z-1 flex max-h-[80svh] w-full flex-col rounded-b-3xl bg-white shadow-[0_8px_20px_rgba(0,0,0,0.12)] transition-all dark:bg-immich-dark-gray dark:text-gray-300"
-    >
-      <!-- the filters scroll inside the panel, the search button below them stays in reach -->
-      <div
-        class="min-h-0 flex-1 immich-scrollbar overflow-y-auto overscroll-contain pb-5"
-        data-testid="search-filters-scroll"
-      >
-        <SearchHistorySection
-          bind:this={searchHistory}
-          {onSelectSearchTerm}
-          {onClearSearchTerm}
-          {onClearAllSearchTerms}
-          {onActiveSelectionChange}
-        />
-        <div class="px-5">
-          <Text class="py-5" fontWeight="medium" aria-hidden={true}>{$t('filter_by')}</Text>
-          <div class="flex flex-wrap gap-2">
-            {#each filters as item (item.name)}
-              <SearchButton
-                active={activeFilter === item.name || Boolean(item.activeTitle())}
-                leadingIcon={item.icon}
-                class={activeFilter === item.name ? 'border-2' : undefined}
-                onclick={() => (activeFilter = item.name)}
-              >
-                {item.activeTitle() ?? item.title}
-              </SearchButton>
-            {/each}
-          </div>
-        </div>
-        {#if activeFilter}
-          <div class="px-5 pt-5">
-            {#if activeFilter === 'type'}
-              <SearchTextSection />
-            {:else if activeFilter === 'people'}
-              <SearchPeopleSection
-                bind:title={peopleNames}
-                bind:excludedTitle={excludedPeopleNames}
-                parentPromise={peoplePromise}
-              />
-            {:else if activeFilter === 'date'}
-              <SearchDateSection />
-            {:else if activeFilter === 'places'}
-              <SearchLocationSection />
-            {:else if activeFilter === 'tags'}
-              <SearchTagsSection bind:title={tagsTitle} />
-            {:else if activeFilter === 'albums'}
-              <SearchAlbumsSection />
-            {:else if activeFilter === 'media'}
-              <SearchMediaSection />
-            {/if}
-          </div>
+{#if isOpen}
+  <!-- short at first, so the suggestions fit above the keyboard of a phone -->
+  <div
+    transition:fly={{ y: 25, duration: 250 }}
+    class="absolute z-1 flex w-full flex-col overflow-hidden rounded-b-3xl bg-white shadow-[0_8px_20px_rgba(0,0,0,0.12)] transition-all dark:bg-immich-dark-gray dark:text-gray-300 {activeFilter ||
+    showAdvanced
+      ? 'max-h-[80svh]'
+      : 'max-h-[80svh] max-sm:max-h-[50svh]'}"
+    data-testid="search-panel"
+  >
+    <!-- the list and the filters scroll inside the panel, the search button below them stays in reach -->
+    <div class="min-h-0 flex-1 immich-scrollbar overflow-y-auto overscroll-contain" data-testid="search-filters-scroll">
+      <div role="listbox" {id} aria-label={$t('search_your_photos')}>
+        {#if text.trim()}
+          <SearchSuggestions bind:this={suggestions} {text} {onActiveSelectionChange} {onSearch} {onPick} />
+        {:else}
+          <SearchHistorySection
+            bind:this={searchHistory}
+            {onSelectSearchTerm}
+            {onClearSearchTerm}
+            {onClearAllSearchTerms}
+            {onActiveSelectionChange}
+          />
         {/if}
-        <div
-          class="grid transition-[grid-template-rows] duration-200 ease-in-out {showAdvanced
-            ? 'grid-rows-[1fr]'
-            : 'grid-rows-[0fr]'}"
-          inert={!showAdvanced}
-        >
-          <div class="overflow-hidden">
-            <div class="my-5 h-px w-full bg-light-200 dark:bg-dark-600"></div>
-            <div class="px-5">
-              <SearchCameraSection />
-              {#if authManager.authenticated && authManager.preferences.ratings.enabled}
-                <SearchRatingsSection />
-              {/if}
-              <SearchDisplaySection />
-              {#if privateModeManager.enabled}
-                <SearchPrivateSection />
-              {/if}
-            </div>
-          </div>
-        </div>
       </div>
-      <div class="h-px w-full shrink-0 bg-light-200 dark:bg-dark-600"></div>
-      <div class="flex shrink-0 flex-wrap gap-2 p-5">
-        <Button
-          size="small"
-          variant={advancedFiltersSet ? 'outline' : 'ghost'}
+      <div
+        role="group"
+        aria-label={$t('filter_by')}
+        class="flex scrollbar-hidden gap-2 overflow-x-auto px-5 py-4 sm:flex-wrap"
+        data-testid="search-filter-pills"
+      >
+        {#each filters as item (item.name)}
+          <SearchButton
+            active={activeFilter === item.name || Boolean(item.activeTitle())}
+            leadingIcon={item.icon}
+            class="shrink-0 {activeFilter === item.name ? 'border-2' : ''}"
+            aria-expanded={activeFilter === item.name}
+            onclick={() => toggleSection(item.name)}
+          >
+            {item.activeTitle() ?? item.title}
+          </SearchButton>
+        {/each}
+        <SearchButton
+          active={showAdvanced || advancedFiltersSet}
           leadingIcon={mdiTune}
           trailingIcon={showAdvanced ? mdiChevronUp : mdiChevronDown}
-          onclick={() => (showAdvanced = !showAdvanced)}
+          class="shrink-0"
+          aria-expanded={showAdvanced}
+          onclick={toggleAdvanced}
         >
           {$t('advanced_filters')}
-        </Button>
-        <div class="flex-1"></div>
+        </SearchButton>
+      </div>
+      {#if activeFilter}
+        <div class="px-5 pt-1 pb-5">
+          {#if activeFilter === 'type'}
+            <SearchTextSection />
+          {:else if activeFilter === 'people'}
+            <SearchPeopleSection
+              bind:title={peopleNames}
+              bind:excludedTitle={excludedPeopleNames}
+              parentPromise={peoplePromise}
+            />
+          {:else if activeFilter === 'date'}
+            <SearchDateSection />
+          {:else if activeFilter === 'places'}
+            <SearchLocationSection />
+          {:else if activeFilter === 'tags'}
+            <SearchTagsSection bind:title={tagsTitle} />
+          {:else if activeFilter === 'albums'}
+            <SearchAlbumsSection />
+          {:else if activeFilter === 'media'}
+            <SearchMediaSection />
+          {/if}
+        </div>
+      {/if}
+      {#if showAdvanced}
+        <div class="px-5 pb-5">
+          <SearchCameraSection />
+          {#if authManager.authenticated && authManager.preferences.ratings.enabled}
+            <SearchRatingsSection />
+          {/if}
+          <SearchDisplaySection />
+          {#if privateModeManager.enabled}
+            <SearchPrivateSection />
+          {/if}
+        </div>
+      {/if}
+    </div>
+    {#if showActions}
+      <div class="h-px w-full shrink-0 bg-light-200 dark:bg-dark-600"></div>
+      <div class="flex shrink-0 justify-end gap-2 px-5 py-3" data-testid="search-actions">
         <Button
           size="small"
           shape="round"
           variant="outline"
           color="secondary"
-          class="bg-transparent"
+          class="bg-transparent max-sm:min-h-10"
           onclick={() => clear()}
         >
           {$t('clear_all')}
         </Button>
-        <Button size="small" shape="round" onclick={() => onSearch()}>{$t('search')}</Button>
+        <Button size="small" shape="round" class="max-sm:min-h-10" onclick={() => onSearch()}>{$t('search')}</Button>
       </div>
-    </div>
-  {/if}
-</div>
+    {/if}
+  </div>
+{/if}

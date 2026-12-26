@@ -6,12 +6,15 @@
   import TimelineAssetViewer from '#lib/components/timeline/TimelineAssetViewer.svelte';
   import TimelineKeyboardActions from '#lib/components/timeline/actions/TimelineKeyboardActions.svelte';
   import { focusAsset } from '#lib/components/timeline/actions/focus-actions.ts';
+  import FilterBar from '#lib/components/timeline/filter-bar/FilterBar.svelte';
+  import FilterEmpty from '#lib/components/timeline/filter-bar/FilterEmpty.svelte';
   import HotModuleReload from '#lib/elements/HotModuleReload.svelte';
   import Portal from '#lib/elements/Portal.svelte';
   import Skeleton from '#lib/elements/Skeleton.svelte';
   import type { AssetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { pageFilterManager, type PageFilterScope } from '#lib/managers/page-filter-manager.svelte.ts';
   import { isIntersecting } from '#lib/managers/timeline-manager/internal/intersection-support.svelte.ts';
   import type { TimelineDay } from '#lib/managers/timeline-manager/timeline-day.svelte.ts';
   import { TimelineManager } from '#lib/managers/timeline-manager/timeline-manager.svelte.ts';
@@ -28,6 +31,7 @@
   import { mediaQueryManager } from '#lib/stores/media-query-manager.svelte.ts';
   import { isGroupingAutoStacks } from '#lib/utils/asset-utils.ts';
   import { isAssetViewerRoute, navigate } from '#lib/utils/navigation.ts';
+  import { isPageFilterNavigation } from '#lib/utils/page-filter.ts';
   import { getTimes, toTimelineAsset, type ScrubberListener } from '#lib/utils/timeline-util.ts';
   import {
     type AlbumResponseDto,
@@ -50,6 +54,8 @@
     enableRouting: boolean;
     timelineManager?: TimelineManager;
     options?: TimelineManagerOptions;
+    /** show a bar to filter the timeline with, this is what it filters */
+    filterScope?: PageFilterScope;
     assetInteraction: AssetMultiSelectManager;
     withStacked?: boolean;
     showArchiveIcon?: boolean;
@@ -81,6 +87,7 @@
     enableRouting,
     timelineManager: boundTimelineManager = $bindable(),
     options,
+    filterScope,
     assetInteraction,
     withStacked = false,
     showArchiveIcon = false,
@@ -100,12 +107,23 @@
   boundTimelineManager = timelineManager;
   onDestroy(() => timelineManager.destroy());
   // wherever stacks are collapsed, stacks created automatically follow the user preference
-  const timelineOptions = $derived(
+  const baseOptions = $derived(
     options?.withStacked && options.withAutoStacked === undefined && !isGroupingAutoStacks()
       ? { ...options, withAutoStacked: false }
       : options,
   );
+  const timelineFilter = $derived(filterScope ? pageFilterManager.value : undefined);
+  const timelineOptions = $derived(timelineFilter ? { ...baseOptions, filter: timelineFilter } : baseOptions);
   $effect(() => timelineOptions && void timelineManager.updateOptions(timelineOptions));
+
+  // photos changed and may (not) match the filter any more; the viewer keeps its place until it is closed
+  $effect(() => {
+    if (!timelineManager.isOutdated || assetViewerManager.isViewing || assetInteraction.selectionActive) {
+      return;
+    }
+    const timeout = setTimeout(() => void timelineManager.reset(), 500);
+    return () => clearTimeout(timeout);
+  });
 
   const onAssetReturn = async (asset: AssetResponseDto) => {
     timelineManager.upsertAssets([toTimelineAsset(asset)]);
@@ -263,7 +281,7 @@
   // and a new route is being navigated to. It will never be called on direct
   // navigations by the browser.
   beforeNavigate(({ from, to, shallow, type }) => {
-    if (shallow && type === 'goto') return;
+    if ((shallow && type === 'goto') || isPageFilterNavigation(from, to)) return;
 
     timelineManager.suspendTransitions = true;
     const isNavigatingToAssetViewer = isAssetViewerRoute(to);
@@ -273,8 +291,9 @@
 
   // afterNavigate is only called after navigation to a new URL, {complete} will resolve
   // after successful navigation.
-  afterNavigate(({ complete, shallow, type }) => {
-    if (shallow && type === 'goto') return;
+  afterNavigate(({ complete, from, to, shallow, type }) => {
+    // a changed filter keeps the scroll position, see TimelineManager.updateOptions
+    if ((shallow && type === 'goto') || isPageFilterNavigation(from, to)) return;
 
     void complete.finally(() => {
       const isAssetViewerPage = isAssetViewerRoute(page);
@@ -611,6 +630,10 @@
   {onEscape}
 />
 
+{#if filterScope && baseOptions}
+  <FilterBar {timelineManager} options={baseOptions} scope={filterScope} disabled={assetInteraction.selectionActive} />
+{/if}
+
 {#if timelineManager.months.length > 0}
   <Scrubber
     {timelineManager}
@@ -640,7 +663,12 @@
 <!-- Right margin MUST be equal to the width of scrubber -->
 <section
   id="asset-grid"
-  class={['h-full scrollbar-hidden overflow-y-auto outline-none', { 'm-0': isEmpty }, { 'ms-0': !isEmpty }]}
+  class={[
+    filterScope ? 'h-[calc(100%-(--spacing(11)))]' : 'h-full',
+    'scrollbar-hidden overflow-y-auto outline-none',
+    { 'm-0': isEmpty },
+    { 'ms-0': !isEmpty },
+  ]}
   style:margin-inline-end={(usingMobileDevice ? 0 : scrubberWidth) + 'px'}
   tabindex="-1"
   bind:clientHeight={timelineManager.viewportHeight}
@@ -659,7 +687,11 @@
       {@render children?.()}
       {#if isEmpty}
         <!-- (optional) empty placeholder -->
-        {@render empty?.()}
+        {#if filterScope && timelineFilter}
+          <FilterEmpty scope={filterScope} />
+        {:else}
+          {@render empty?.()}
+        {/if}
       {/if}
     </section>
 

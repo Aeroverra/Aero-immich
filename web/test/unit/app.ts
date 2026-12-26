@@ -1,4 +1,5 @@
 import type { IntegrityReport } from '@immich/sdk';
+import { expect } from 'vitest';
 import { locators, page, userEvent, type Locator } from 'vitest/browser';
 
 declare module 'vitest/browser' {
@@ -27,7 +28,15 @@ export const createApp = () => {
   const purchasePanel = dialog.filter({
     has: page.getByRole('heading', { name: 'purchase_panel_title', exact: true }),
   });
-  const searchFilters = page.getByRole('listbox').first();
+  const searchFilters = page.getByTestId('search-panel');
+  // a combobox closes when it is out of view, and without styles the filters above it are very tall
+  const openSearchCombobox = async (label: string) => {
+    const combobox = searchFilters.getByRole('combobox', { name: label, exact: true });
+    await expect.element(combobox).toBeInTheDocument();
+    combobox.element().scrollIntoView({ block: 'center' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await combobox.click();
+  };
   const tagsSection = () => page.getByTestId('search-tags-section');
   const albumsSection = () => page.getByTestId('search-albums-section');
 
@@ -82,7 +91,12 @@ export const createApp = () => {
         await searchFilters.getByRole('button', { name, exact: true }).click();
       },
       // the People section's name filter has a search button too, the panel's own comes last
-      submit: () => searchFilters.getByRole('button', { name: 'search', exact: true }).last().click(),
+      submit: async () => {
+        const button = searchFilters.getByRole('button', { name: 'search', exact: true }).last();
+        // leaving a combobox swaps its icon, which moves the button away from the pointer without styles
+        (button.element() as HTMLElement).focus();
+        await button.click();
+      },
       startDate: page.getByRole('spinbutton'),
       // the taken range; the upload range below it has the same presets
       customDateButton: searchFilters
@@ -90,11 +104,11 @@ export const createApp = () => {
         .getByRole('button', { name: 'search_filter_date_custom', exact: true }),
       showAdvanced: () => searchFilters.getByRole('button', { name: 'advanced_filters' }).click(),
       pick: async (label: string, option: string) => {
-        await searchFilters.getByRole('combobox', { name: label, exact: true }).click();
+        await openSearchCombobox(label);
         await page.getByRole('option', { name: option, exact: true }).click();
       },
       combobox: (label: string) => searchFilters.getByRole('combobox', { name: label, exact: true }),
-      openCombobox: (label: string) => searchFilters.getByRole('combobox', { name: label, exact: true }).click(),
+      openCombobox: openSearchCombobox,
       option: (name: string) => page.getByRole('option', { name, exact: true }),
       removeChipButtons: page.getByRole('button', { name: 'remove_filter', exact: true }),
       tags: {

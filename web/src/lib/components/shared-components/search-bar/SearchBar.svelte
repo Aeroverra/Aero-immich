@@ -1,21 +1,27 @@
 <script lang="ts">
   import { focusOutside } from '#lib/actions/focus-outside.ts';
+  import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import { Route } from '#lib/route.ts';
   import { searchStore } from '#lib/stores/search.svelte.ts';
+  import type { SearchFilter } from '#lib/types.ts';
   import { handlePromiseError } from '#lib/utils.ts';
-  import { IconButton, shortcuts } from '@immich/ui';
+  import { getSearchTextTerm, type SearchTerms } from '#lib/utils/page-filter-search.ts';
+  import { IconButton, commandPaletteManager, modalManager, shortcuts } from '@immich/ui';
   import { mdiClose, mdiMagnify } from '@mdi/js';
   import { onDestroy, tick } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { goto } from '$app/navigation';
   import SearchFilters from './SearchFilters.svelte';
   import { getSearchTypePlaceholder, isPopoverContent } from './search-bar-utils';
 
   type Props = {
     grayTheme: boolean;
+    /** a search was started, or a suggestion was picked */
+    onDone?: () => void;
   };
 
-  let { grayTheme }: Props = $props();
+  let { grayTheme, onDone }: Props = $props();
 
   let showClearIcon = $derived(searchManager.filter.query.length > 0);
   let placeholder = $derived(
@@ -33,10 +39,59 @@
     searchStore.isSearchEnabled = false;
   });
 
-  const handleSearch = async () => {
+  // the command palette listens for this key on the page as well, so it is taken before it gets there
+  const onSlash = (event: KeyboardEvent) => {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+      return;
+    }
+    const target = event.target;
+    const isTyping =
+      target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
+    if (isTyping || !input?.checkVisibility() || assetViewerManager.isViewing || modalManager.isOpen()) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    focus();
+  };
+
+  export function focus() {
+    input?.focus();
+    input?.select();
+  }
+
+  const finish = () => {
     closeDropdown();
     searchStore.isSearchEnabled = false;
+    onDone?.();
+  };
+
+  const handleSearch = async () => {
+    finish();
     await searchManager.submit();
+  };
+
+  const onSearch = ({ queryType, terms }: { queryType?: SearchFilter['queryType']; terms?: SearchTerms } = {}) => {
+    const text = searchManager.filter.query;
+    if (text.trim()) {
+      saveSearchTerm(text);
+    }
+    if (terms) {
+      finish();
+      handlePromiseError(goto(Route.search({ ...terms, ...getSearchTextTerm(searchManager.filter.queryType, text) })));
+      return;
+    }
+    if (queryType) {
+      // for this search only, the preferred type is set with the filters
+      searchManager.filter.queryType = queryType;
+    }
+    handlePromiseError(handleSearch());
+  };
+
+  const onPick = () => {
+    searchManager.filter.query = '';
+    finish();
+    input?.blur();
   };
 
   const clearSearchTerm = (searchTerm: string) => {
@@ -114,9 +169,23 @@
     searchFilters?.selectActiveOption();
   };
 
+  const onOpenOption = (event: KeyboardEvent) => {
+    if (!selectedId) {
+      return;
+    }
+
+    event.preventDefault();
+    searchFilters?.openActiveOption();
+  };
+
   const onInput = () => {
     openDropdown();
     searchFilters?.clearSelection();
+  };
+
+  const openPalette = () => {
+    closeDropdown();
+    commandPaletteManager.open(searchManager.filter.query || undefined);
   };
 
   const openDropdown = () => {
@@ -134,7 +203,7 @@
   };
 </script>
 
-<svelte:window {@attach shortcuts([{ shortcut: { ctrl: true, key: 'k' }, onShortcut: () => input?.select() }])} />
+<svelte:window onkeydowncapture={onSlash} />
 
 <div class="relative z-auto w-full" {@attach focusOutside({ onFocusOut })} tabindex="-1">
   <form
@@ -164,10 +233,11 @@
         bind:value={searchManager.filter.query}
         bind:this={input}
         onfocus={openDropdown}
+        onclick={openDropdown}
         oninput={onInput}
         role="combobox"
-        aria-controls={listboxId}
-        aria-activedescendant={selectedId ?? ''}
+        aria-controls={showSuggestions ? listboxId : undefined}
+        aria-activedescendant={selectedId}
         aria-expanded={showSuggestions}
         aria-autocomplete="list"
         {@attach shortcuts([
@@ -175,6 +245,11 @@
           { shortcut: { key: 'ArrowUp' }, onShortcut: () => onArrow(-1) },
           { shortcut: { key: 'ArrowDown' }, onShortcut: () => onArrow(1) },
           { shortcut: { key: 'Enter' }, onShortcut: onEnter, preventDefault: false },
+          { shortcut: { key: 'Enter', ctrl: true }, onShortcut: onOpenOption, preventDefault: false },
+          { shortcut: { key: 'Enter', meta: true }, onShortcut: onOpenOption, preventDefault: false },
+          // the palette leaves keys typed in a field alone, so it is opened from here
+          { shortcut: { key: 'k', ctrl: true }, onShortcut: openPalette },
+          { shortcut: { key: 'k', meta: true }, onShortcut: openPalette },
           { shortcut: { key: 'ArrowDown', alt: true }, onShortcut: openDropdown },
         ])}
       />
@@ -187,7 +262,8 @@
         onClearSearchTerm={(searchTerm) => clearSearchTerm(searchTerm)}
         onSelectSearchTerm={(searchTerm) => handlePromiseError(onHistoryTermClick(searchTerm))}
         onActiveSelectionChange={(id) => (selectedId = id)}
-        onSearch={() => handleSearch()}
+        {onSearch}
+        {onPick}
       />
     </div>
 

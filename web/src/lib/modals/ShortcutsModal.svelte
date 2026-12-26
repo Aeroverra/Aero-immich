@@ -31,8 +31,8 @@
         { key: ['g'], action: $t('navigate_to_time') },
         { key: ['x'], action: $t('select') },
         { key: ['Esc'], action: $t('back_close_deselect') },
-        { key: ['Ctrl', 'k'], action: $t('search_your_photos') },
-        { key: ['Ctrl', '⇧', 'k'], action: $t('open_the_search_filters') },
+        { key: ['/'], action: $t('search_your_photos') },
+        { key: ['Ctrl', 'k'], action: $t('open_command_palette') },
       ],
       actions: [
         { key: ['f'], action: $t('favorite_or_unfavorite_photo') },

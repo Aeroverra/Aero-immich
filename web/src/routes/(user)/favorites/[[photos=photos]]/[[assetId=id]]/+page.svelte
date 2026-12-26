@@ -38,6 +38,7 @@
     withStacked={true}
     bind:timelineManager
     {options}
+    filterScope={{ title: data.meta.title }}
     assetInteraction={assetMultiSelectManager}
   >
     {#snippet empty()}

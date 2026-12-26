@@ -1,9 +1,26 @@
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
-import { readPreloadedQuery } from '#lib/queries/client.ts';
+import { getAllAlbumsQuery } from '#lib/queries/album.query.ts';
+import { queryClient, readPreloadedQuery } from '#lib/queries/client.ts';
 import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
+import { searchPersonQuery } from '#lib/queries/search.query.ts';
+import { getAllTagsQuery } from '#lib/queries/tag.query.ts';
 import { Route } from '#lib/route.ts';
 import { copyToClipboard } from '#lib/utils.ts';
-import { ThemePreference, defaultProvider, screencastManager, themeManager, type ActionItem } from '@immich/ui';
+import {
+  getSuggestionRoute,
+  suggestAlbums,
+  suggestPeople,
+  suggestTags,
+  type SearchSuggestion,
+} from '#lib/utils/search-suggestions.ts';
+import {
+  ThemePreference,
+  defaultProvider,
+  screencastManager,
+  themeManager,
+  type ActionItem,
+  type ActionProvider,
+} from '@immich/ui';
 import {
   mdiAccountMultipleOutline,
   mdiAccountOutline,
@@ -27,6 +44,7 @@ import {
   mdiStateMachine,
   mdiSync,
   mdiTagMultipleOutline,
+  mdiTagOutline,
   mdiThemeLightDark,
   mdiToolboxOutline,
   mdiTrashCanOutline,
@@ -246,3 +264,70 @@ export const getSettingsProvider = ($t: MessageFormatter) => {
 
   return defaultProvider({ name: $t('command'), actions: settings });
 };
+
+const PALETTE_DEBOUNCE_MS = 150;
+
+/** Looks for something while a text is typed. The palette shows whatever answers last, so an outdated search never answers. */
+const suggestionProvider = (
+  options: Omit<ActionProvider, 'onSearch'> & { icon: string; $if?: () => boolean },
+  getSuggestions: (text: string) => Promise<SearchSuggestion[]>,
+): ActionProvider => {
+  const { icon, $if, ...provider } = options;
+  let latest = 0;
+
+  return {
+    ...provider,
+    onSearch: (query) => {
+      const id = ++latest;
+      const text = query?.trim();
+      // also asked on every key press outside of the palette, without a text
+      if (!text || !authManager.authenticated || authManager.isSharedLink || $if?.() === false) {
+        return [];
+      }
+
+      return new Promise<ActionItem[]>((resolve) => {
+        const answer = (items: ActionItem[]) => {
+          if (id === latest) {
+            resolve(items);
+          }
+        };
+        setTimeout(() => {
+          if (id !== latest) {
+            return;
+          }
+          getSuggestions(text)
+            .then((suggestions) =>
+              answer(
+                suggestions.map((suggestion) => ({
+                  title: suggestion.label,
+                  description: suggestion.detail,
+                  icon,
+                  href: getSuggestionRoute(suggestion),
+                })),
+              ),
+            )
+            .catch(() => answer([]));
+        }, PALETTE_DEBOUNCE_MS);
+      });
+    },
+  };
+};
+
+/** The people, albums and tags of the user */
+export const getLibraryProviders = ($t: MessageFormatter): ActionProvider[] => [
+  suggestionProvider({ name: $t('people'), types: ['person', 'people'], icon: mdiAccountOutline }, async (name) =>
+    suggestPeople(await queryClient.query(searchPersonQuery({ name, withHidden: false })), name),
+  ),
+  suggestionProvider({ name: $t('albums'), types: ['album', 'albums'], icon: mdiImageAlbum }, async (name) =>
+    suggestAlbums(await queryClient.query(getAllAlbumsQuery()), name),
+  ),
+  suggestionProvider(
+    {
+      name: $t('tags'),
+      types: ['tag', 'tags'],
+      icon: mdiTagOutline,
+      $if: () => authManager.authenticated && authManager.preferences.tags.enabled,
+    },
+    async (name) => suggestTags(await queryClient.query(getAllTagsQuery()), name),
+  ),
+];

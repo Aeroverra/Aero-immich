@@ -32,7 +32,14 @@
 </script>
 
 <UserPageLayout hideNavbar={assetMultiSelectManager.selectionActive} title={data.meta.title} scrollbar={false}>
-  <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager} withStacked>
+  <Timeline
+    enableRouting={true}
+    bind:timelineManager
+    {options}
+    filterScope={{ title: data.meta.title }}
+    assetInteraction={assetMultiSelectManager}
+    withStacked
+  >
     {#snippet empty()}
       <EmptyPlaceholder text={$t('no_archived_assets_message')} class="mx-auto mt-10" />
     {/snippet}

@@ -71,7 +71,13 @@ type ScrollAnchor = {
 Options that only filter or group the same timeline. When nothing else changes, the user stays where they are
 instead of starting over at the top.
 */
-const REFILTER_OPTIONS = new Set<string>(['withStacked', 'withAutoStacked', 'withPartners', 'withCoordinates']);
+const REFILTER_OPTIONS = new Set<string>([
+  'withStacked',
+  'withAutoStacked',
+  'withPartners',
+  'withCoordinates',
+  'filter',
+]);
 
 const isRefilter = (previous: TimelineManagerOptions, next: TimelineManagerOptions) => {
   const keys = new Set([...Object.keys(previous), ...Object.keys(next)]) as Set<keyof TimelineManagerOptions>;
@@ -103,6 +109,8 @@ export class TimelineManager extends VirtualScrollManager {
   });
 
   isInitialized = $state(false);
+  /** assets changed in a way that only the server can match with the filter, so the timeline has to load again */
+  isOutdated = $state(false);
   isScrollingOnLoad = false;
   months: TimelineMonth[] = $state([]);
   albumAssets: Set<string> = new SvelteSet();
@@ -132,11 +140,11 @@ export class TimelineManager extends VirtualScrollManager {
   #scrollableElement: HTMLElement | undefined = $state();
   #unsubscribes: Array<() => void> = [];
   /**
-  The anchor of the last restore that had to use a stand-in asset, and where that stand-in was put. While the
-  stand-in is still exactly there (the user did not scroll), the next reload anchors on the original asset again,
-  so toggling a filter away and back returns to the very same asset instead of drifting to its stand-in.
+  The anchor of the last restore, and the asset (itself or a stand-in) that was put in its place. While that asset is
+  still exactly there (the user did not scroll), the next reload anchors on the original asset again, so toggling a
+  filter away and back returns to the very same asset instead of drifting to its stand-in.
   */
-  #replacedAnchor: { anchor: ScrollAnchor; assetId: string; assetOffset: number } | undefined;
+  #lastAnchor: { anchor: ScrollAnchor; assetId?: string; assetOffset: number } | undefined;
 
   get showAssetOwners() {
     return userPreferencesManager.showAssetOwners;
@@ -159,6 +167,7 @@ export class TimelineManager extends VirtualScrollManager {
           const timelineAsset = toTimelineAsset(asset);
           if (this.#options.albumId || this.#options.personId) {
             this.#updateAssets([timelineAsset]);
+            this.isOutdated = !!this.#options.filter;
           } else {
             this.upsertAssets([timelineAsset]);
           }
@@ -188,6 +197,7 @@ export class TimelineManager extends VirtualScrollManager {
           this.update(ids, (asset) => {
             asset.isFavorite = isFavorite;
           });
+          this.isOutdated = !!this.#options.filter;
         },
         AssetsDelete: (assetIds) => this.removeAssets(assetIds),
         AssetsArchive: (assetIds) => this.update(assetIds, (asset) => (asset.visibility = AssetVisibility.Archive)),
@@ -413,11 +423,15 @@ export class TimelineManager extends VirtualScrollManager {
 
   async #reload(options: TimelineManagerOptions, { keepScrollPosition = false } = {}) {
     this.suspendTransitions = true;
+    this.isOutdated = false;
     let anchor = keepScrollPosition ? this.#captureScrollAnchor() : undefined;
-    const replaced = this.#replacedAnchor;
-    this.#replacedAnchor = undefined;
-    if (anchor && replaced && this.#isStillAt(replaced.assetId, replaced.assetOffset)) {
-      anchor = replaced.anchor;
+    const last = this.#lastAnchor;
+    this.#lastAnchor = undefined;
+    // a short timeline has nothing above its top to anchor on, the asset it stands in for still counts
+    if (keepScrollPosition && last && this.#isStillAt(last.assetId, last.assetOffset)) {
+      // the anchored asset itself can have changed since, for example made private
+      const current = anchor?.asset?.id === last.anchor.asset?.id ? anchor?.asset : undefined;
+      anchor = current ? { ...last.anchor, asset: current } : last.anchor;
     }
     try {
       // the init task only disconnects when it is cancelled mid-flight; an executed task is simply re-armed,
@@ -481,8 +495,14 @@ export class TimelineManager extends VirtualScrollManager {
     return anchor;
   }
 
-  /** whether the asset still sits at this offset from the viewport top, i.e. the user did not scroll since */
-  #isStillAt(assetId: string, offset: number) {
+  /**
+  whether the asset still sits at this offset from the viewport top, i.e. the user did not scroll since.
+  Without an asset the timeline had nothing to show, which leaves nothing to scroll either
+  */
+  #isStillAt(assetId: string | undefined, offset: number) {
+    if (!assetId) {
+      return this.months.length === 0;
+    }
     for (const month of this.months) {
       const position = month.isLoaded ? month.findAssetAbsolutePosition(assetId) : undefined;
       if (position) {
@@ -503,6 +523,7 @@ export class TimelineManager extends VirtualScrollManager {
     const month =
       getTimelineMonthByDate(this, anchor.yearMonth) ?? findClosestTimelineMonthForDate(this.months, anchor.yearMonth);
     if (!month) {
+      this.#lastAnchor = { anchor, assetOffset: 0 };
       return;
     }
 
@@ -517,11 +538,10 @@ export class TimelineManager extends VirtualScrollManager {
         const position = assetId ? month.findAssetAbsolutePosition(assetId) : undefined;
         if (position) {
           this.scrollTo(position.top - anchor.assetOffset);
-          if (assetId !== anchor.asset.id) {
-            // where the stand-in really landed: near the end of a shorter timeline the scroll position is clamped
-            const assetOffset = position.top - this.visibleWindow.top;
-            this.#replacedAnchor = { anchor, assetId: assetId!, assetOffset };
-          }
+          // where the asset really landed: near the end of a shorter timeline the scroll position is clamped.
+          // Also when it is the anchor itself, the first asset of its row can be another one now
+          const assetOffset = position.top - this.visibleWindow.top;
+          this.#lastAnchor = { anchor, assetId: assetId!, assetOffset };
           return;
         }
       }
@@ -676,12 +696,20 @@ export class TimelineManager extends VirtualScrollManager {
 
   upsertAssets(assets: TimelineAsset[]) {
     const notUpdated = this.#updateAssets(assets);
+    if (this.#options.filter && assets.length > 0) {
+      this.isOutdated = true;
+      return;
+    }
     const notExcluded = notUpdated.filter((asset) => !this.isExcluded(asset));
     this.addAssetsUpsertSegments([...notExcluded]);
   }
 
   upsertAssetsFromLiveEvent(assets: TimelineAsset[]) {
     const notUpdated = this.#updateAssets(assets);
+    if (this.#options.filter && assets.length > 0) {
+      this.isOutdated = true;
+      return;
+    }
     const insertable = notUpdated.filter((asset) => this.canInsertAssetFromLiveEvent(asset));
     this.addAssetsUpsertSegments(insertable);
   }

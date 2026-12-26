@@ -388,7 +388,7 @@
 />
 
 <main
-  class="relative z-0 h-dvh overflow-hidden px-2 pt-(--navbar-height) md:px-6 md:pt-(--navbar-height-md)"
+  class="relative z-0 h-dvh overflow-hidden px-2 pt-(--navbar-height) md:px-6"
   {@attach scrollMemoryClearer({
     routeStartsWith: Route.people(),
     beforeClear: () => {
@@ -403,6 +403,9 @@
       {person}
       bind:timelineManager
       {options}
+      filterScope={viewMode === PersonPageViewMode.VIEW_ASSETS
+        ? { title: person.name || $t('page_filter_scope_person'), personId: person.id }
+        : undefined}
       assetInteraction={assetMultiSelectManager}
       isSelectionMode={viewMode === PersonPageViewMode.SELECT_PERSON}
       singleSelect={viewMode === PersonPageViewMode.SELECT_PERSON}

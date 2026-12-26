@@ -1,5 +1,6 @@
 import { assetCacheManager } from '#lib/managers/AssetCacheManager.svelte.ts';
 import { Route } from '#lib/route.ts';
+import { PAGE_FILTER_PARAM } from '#lib/utils/page-filter.ts';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import type { RouteId } from '$app/types';
@@ -25,7 +26,7 @@ export function getAssetInfoFromParam({ assetId, slug, key }: { assetId?: string
   return assetId ? assetCacheManager.getAsset({ id: assetId, slug, key }, false) : undefined;
 }
 
-function currentUrlWithoutAsset() {
+export function currentUrlWithoutAsset() {
   // This contains special casing for the /photos/:assetId route, which hangs directly
   // off / instead of a subpath, unlike every other asset-containing route.
   if (isPhotosRoute(page.route.id)) {
@@ -55,7 +56,8 @@ function replaceScrollTarget(url: string, searchParams?: AssetGridRouteSearchPar
   const { at: assetId } = searchParams || { at: null };
 
   if (!assetId) {
-    return parsed.pathname;
+    const filter = page.url.searchParams.get(PAGE_FILTER_PARAM);
+    return parsed.pathname + (filter ? '?' + new URLSearchParams({ [PAGE_FILTER_PARAM]: filter }).toString() : '');
   }
 
   const params = new URLSearchParams(page.url.search);

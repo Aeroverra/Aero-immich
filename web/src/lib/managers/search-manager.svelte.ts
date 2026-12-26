@@ -13,11 +13,14 @@ const QUERY_TYPE_STORAGE_KEY = 'searchQueryType';
 
 class SearchManager {
   #filter = $state<SearchFilter>(this.#fromQuery({}));
+  /** suggestions loaded before this moment may name something that is hidden now */
+  suggestionsChangedAt = $state(0);
 
   constructor() {
     eventManager.on({
       // the server rejects an explicit private filter while the mode is off, and keeping it would leak the choice
       PrivateModeChange: (enabled) => {
+        this.suggestionsChangedAt = Date.now();
         if (!enabled) {
           this.#filter.isPrivate = undefined;
         }
@@ -114,6 +117,7 @@ class SearchManager {
       display: {
         isArchive: searchQuery.visibility === AssetVisibility.Archive,
         isFavorite: searchQuery.isFavorite ?? false,
+        isNotFavorite: searchQuery.isFavorite === false,
         isNotInAlbum: 'isNotInAlbum' in searchQuery && (searchQuery.isNotInAlbum ?? false),
       },
       mediaType:
@@ -166,7 +170,7 @@ class SearchManager {
         ? this.#toLocalDayISO(this.filter.date.uploadedBefore, 'end')
         : undefined,
       visibility: this.filter.display.isArchive ? AssetVisibility.Archive : undefined,
-      isFavorite: this.filter.display.isFavorite || undefined,
+      isFavorite: this.filter.display.isFavorite || (this.filter.display.isNotFavorite ? false : undefined),
       isNotInAlbum: this.filter.display.isNotInAlbum || undefined,
       // assets outside every album are in none of these albums
       albumIds:

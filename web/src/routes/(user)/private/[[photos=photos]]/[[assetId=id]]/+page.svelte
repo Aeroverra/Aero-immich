@@ -39,7 +39,14 @@
 <OnEvents {onPrivateModeChange} />
 
 <UserPageLayout title={data.meta.title} hideNavbar={assetMultiSelectManager.selectionActive} scrollbar={false}>
-  <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager} withStacked>
+  <Timeline
+    enableRouting={true}
+    bind:timelineManager
+    {options}
+    filterScope={{ title: data.meta.title }}
+    assetInteraction={assetMultiSelectManager}
+    withStacked
+  >
     {#snippet empty()}
       <EmptyPlaceholder text={$t('no_private_photos_message')} title={$t('nothing_here_yet')} class="mx-auto mt-10" />
     {/snippet}

@@ -3,6 +3,7 @@ import { queryClient } from '#lib/queries/client.ts';
 import { getAllPeopleQuery } from '#lib/queries/person.query.ts';
 import type { SearchFilter } from '#lib/types.ts';
 import { handleError } from '#lib/utils/handle-error.ts';
+import type { PageFilterField } from '#lib/utils/page-filter.ts';
 import { type AlbumResponseDto, type PersonResponseDto, type TagResponseDto } from '@immich/sdk';
 import { DateTime } from 'luxon';
 import { t } from 'svelte-i18n';
@@ -116,6 +117,29 @@ export const getSearchTypeTitle = (type: string) => {
       return;
     }
   }
+};
+
+/** The name of a page filter that could not be carried over to a search */
+export const getDroppedFilterTitle = (field: PageFilterField) => {
+  const $t = get(t);
+  const titles: Record<PageFilterField, string> = {
+    type: $t('media_type'),
+    isFavorite: $t('favorite'),
+    rating: $t('rating'),
+    personIds: $t('people'),
+    hasPeople: $t('people'),
+    tagIds: $t('tags'),
+    hasTags: $t('tags'),
+    localDateTime: $t('date'),
+    country: $t('country'),
+    city: $t('city'),
+    make: $t('camera_brand'),
+    model: $t('camera_model'),
+    lensModel: $t('lens_model'),
+    albumIds: $t('albums'),
+    hasAlbums: $t('albums'),
+  };
+  return titles[field];
 };
 
 export const getSearchTypePlaceholder = (type: string) => {

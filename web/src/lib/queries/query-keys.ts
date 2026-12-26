@@ -16,6 +16,7 @@ import type {
   getSearchSuggestions,
   getTimeBucket,
   getTimeBuckets,
+  getTimelineFacets,
   getUsersForPeople,
   reverseGeocode,
   searchMemories,
@@ -196,6 +197,7 @@ export const QueryKeys = {
   // timeline
   timeBuckets: (params: Parameters<typeof getTimeBuckets>[0]) => ['timeline', 'buckets', params],
   timeBucket: (params: Parameters<typeof getTimeBucket>[0]) => ['timeline', 'bucket', params],
+  timelineFacets: (params: Parameters<typeof getTimelineFacets>[0]) => ['timeline', 'facets', params],
 
   // users
   users: () => ['users'],

@@ -9,6 +9,7 @@
   import ViewSwitcherButton from '#lib/components/timeline/ViewSwitcherButton.svelte';
   import SkipLink from '#lib/elements/SkipLink.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { pageFilterManager } from '#lib/managers/page-filter-manager.svelte.ts';
   import { privateModeManager } from '#lib/managers/private-mode-manager.svelte.ts';
   import PrivateModePinModal from '#lib/modals/PrivateModePinModal.svelte';
   import { createQuery } from '#lib/queries/client.ts';
@@ -20,6 +21,7 @@
   import { handleError } from '#lib/utils/handle-error.ts';
   import { ActionButton, Button, IconButton, Logo, modalManager } from '@immich/ui';
   import {
+    mdiArrowLeft,
     mdiBellBadge,
     mdiBellOutline,
     mdiLockOpenVariantOutline,
@@ -28,7 +30,7 @@
     mdiMenu,
     mdiTrayArrowUp,
   } from '@mdi/js';
-  import { type Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { page } from '$app/state';
   import ThemeButton from '../ThemeButton.svelte';
@@ -48,6 +50,21 @@
   let shouldShowAccountInfoPanel = $state(false);
   let shouldShowNotificationPanel = $state(false);
   let innerWidth: number = $state(0);
+  // on a phone the search bar covers the navigation bar while it is open
+  let isSearchOpen = $state(false);
+  let searchBar = $state<SearchBar>();
+
+  // the search page would leave the page that a suggestion can filter
+  const onSearchClick = async (event: MouseEvent) => {
+    if (!pageFilterManager.isAvailable) {
+      return;
+    }
+    event.preventDefault();
+    isSearchOpen = true;
+    await tick();
+    searchBar?.focus();
+  };
+
   const query = createQuery(getNotificationsQuery);
   const unreadCount = $derived(query.data?.length ?? 0);
   const hasUnreadNotifications = $derived(unreadCount > 0);
@@ -102,8 +119,24 @@
       </a>
     </div>
     <div class="flex justify-between gap-4 pe-2 sm:pe-6 lg:gap-8">
-      <div class="hidden w-full max-w-5xl flex-1 sm:block tall:ps-0">
-        <SearchBar grayTheme={true} />
+      <div
+        class="w-full max-w-5xl flex-1 tall:ps-0 {isSearchOpen
+          ? 'max-sm:absolute max-sm:inset-x-0 max-sm:top-0 max-sm:z-2 max-sm:flex max-sm:h-(--navbar-height-md) max-sm:items-center max-sm:gap-1 max-sm:bg-light max-sm:px-2'
+          : 'max-sm:hidden'}"
+      >
+        {#if isSearchOpen}
+          <IconButton
+            shape="round"
+            color="secondary"
+            variant="ghost"
+            size="medium"
+            class="shrink-0 sm:hidden"
+            icon={mdiArrowLeft}
+            aria-label={$t('back')}
+            onclick={() => (isSearchOpen = false)}
+          />
+        {/if}
+        <SearchBar bind:this={searchBar} grayTheme={true} onDone={() => (isSearchOpen = false)} />
       </div>
 
       <section class="flex w-full place-items-center justify-end gap-0 sm:w-auto sm:gap-1 md:gap-2">
@@ -114,6 +147,7 @@
           size="medium"
           icon={mdiMagnify}
           href={Route.search()}
+          onclick={onSearchClick}
           id="search-button"
           class="sm:hidden"
           aria-label={$t('go_to_search')}

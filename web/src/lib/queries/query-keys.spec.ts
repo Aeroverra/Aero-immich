@@ -91,7 +91,7 @@ import { getSessionsQuery } from '#lib/queries/session.query.ts';
 import { getAllSharedLinksQuery, getMySharedLinkQuery, getSharedLinkQuery } from '#lib/queries/shared-link.query.ts';
 import { getStackQuery } from '#lib/queries/stack.query.ts';
 import { getAllTagsQuery, getTagByIdQuery, getTagsForAssetsQuery } from '#lib/queries/tag.query.ts';
-import { getTimeBucketQuery, getTimeBucketsQuery } from '#lib/queries/timeline.query.ts';
+import { getTimeBucketQuery, getTimeBucketsQuery, getTimelineFacetsQuery } from '#lib/queries/timeline.query.ts';
 import {
   getUserAdminQuery,
   getUserCalendarHeatmapAdminQuery,
@@ -127,6 +127,7 @@ import {
   PartnerDirection,
   QueueName,
   SearchSuggestionType,
+  TimelineFacet,
   WorkflowResult,
   WorkflowTrigger,
 } from '@immich/sdk';
@@ -226,6 +227,7 @@ const queries: Record<string, QueryFactory> = {
   getTagsForAssetsQuery: () => getTagsForAssetsQuery([id]),
   getTimeBucketsQuery: () => getTimeBucketsQuery({ isFavorite: true }),
   getTimeBucketQuery: () => getTimeBucketQuery({ timeBucket: '2024-01-01' }),
+  getTimelineFacetsQuery: () => getTimelineFacetsQuery({ facet: TimelineFacet.Person }),
   searchUsersAdminQuery: () => searchUsersAdminQuery({ withDeleted: true }),
   getUserAdminQuery: () => getUserAdminQuery(id),
   getUserPreferencesAdminQuery: () => getUserPreferencesAdminQuery(id),

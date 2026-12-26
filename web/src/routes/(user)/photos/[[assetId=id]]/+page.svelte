@@ -81,7 +81,14 @@
   {#snippet navbarButtons()}
     <GroupAutoStacksButton />
   {/snippet}
-  <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager} withStacked>
+  <Timeline
+    enableRouting={true}
+    bind:timelineManager
+    {options}
+    filterScope={{ title: $t('page_filter_scope_photos'), isEverything: true }}
+    assetInteraction={assetMultiSelectManager}
+    withStacked
+  >
     {#if authManager.preferences.memories.enabled}
       <ImageCarousel {items}>
         {#snippet child(item)}
